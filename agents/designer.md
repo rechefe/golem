@@ -63,5 +63,5 @@ Do it like this:
 3. Return `outcome: blocked` with that same blocker as `reason`.
 
 The orchestrator reads it on its next run and either files the prerequisite issue, rewrites
-this one, or puts the question to the owner. Do not re-attempt an issue whose text has not
+this one, or decides the open question itself. Do not re-attempt an issue whose text has not
 changed.

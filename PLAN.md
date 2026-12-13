@@ -64,11 +64,17 @@ splits the problem:
 Designer and verifier work from the same spec in separate runs and never read each other's
 lane. Mismatches become spec clarifications. Role instructions live in `agents/`.
 
-### Owner gates (the only things that reach the owner)
+### No owner gates (since 2026-12-13)
 
-- Behaviour-changing spec PRs to `main` (enforced by CODEOWNERS on `spec/`).
-- An issue stuck after 3 failed attempts (label `status:stuck`).
-- Weakened or deleted properties: listed in the weekly digest, no ping.
+The project runs fully autonomously; nothing waits for the owner.
+
+- Every PR, behaviour-changing spec PRs included, merges when `ci` is green and the reviewer
+  approves (`reviewer.yaml`).
+- An issue stuck after 3 failed attempts, a blocked issue, and any open design question are
+  decided by the orchestrator, which records each one in a `Decision:` comment.
+- Weakened or deleted properties: listed in the weekly digest.
+- The agents' own rules (`.github/`, `agents/`, `CLAUDE.md`, `PLAN.md`) stay off limits to
+  every agent: `reviewer.yaml` refuses an agent PR that touches them.
 
 ### Budget
 

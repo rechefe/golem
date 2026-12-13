@@ -53,7 +53,8 @@ jobs:
     environment: agents
     timeout-minutes: 45
     permissions:
-      contents: read
+      # write: an approved agent PR is merged by this job (no owner merge gate since 2026-12-13).
+      contents: write
       pull-requests: write
       issues: write
       statuses: write
@@ -108,10 +109,30 @@ jobs:
             spec|designer|verifier)
               case "$author" in 'claude[bot]'|app/claude) agent=true ;; esac ;;
           esac
-          echo "PR #$N: role=$role author=$author agent=$agent"
+          bot=false
+          case "$author" in 'claude[bot]'|app/claude) bot=true ;; esac
+          echo "PR #$N: role=$role author=$author agent=$agent bot=$bot"
           echo "role=$role"   >> "$GITHUB_OUTPUT"
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
           echo "agent=$agent" >> "$GITHUB_OUTPUT"
+          echo "bot=$bot"     >> "$GITHUB_OUTPUT"
+          # The agents' own rules are off limits to the agents. An approved bot PR merges with
+          # no human review, so a bot PR that touches them is refused here, before Claude runs,
+          # and never reaches the merge step. This workflow always runs from main, so a PR
+          # cannot edit this guard away.
+          if [ "$bot" = true ]; then
+            touched=$(gh pr diff "$N" -R "$GITHUB_REPOSITORY" --name-only \
+              | grep -E '^(\.github/|agents/|CLAUDE\.md$|PLAN\.md$)' || true)
+            if [ -n "$touched" ]; then
+              echo "Bot PR touches protected paths:"; echo "$touched"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              gh api "repos/$GITHUB_REPOSITORY/statuses/$(jq -r .headRefOid /tmp/pr.json)" \
+                -f state=failure -f context=reviewer -f description="Agent PR changes the agents' own rules"
+              gh pr comment "$N" -R "$GITHUB_REPOSITORY" --body \
+                "This PR changes files no agent may change (\`.github/\`, \`agents/\`, \`CLAUDE.md\`, \`PLAN.md\`), so it cannot merge. Drop those changes, or close the PR and file an issue describing what should change."
+              exit 1
+            fi
+          fi
 
       - name: Checkout main (trusted)
         if: steps.pr.outputs.skip != 'true'
@@ -216,25 +237,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${VERDICT:-}" = approve ]; then
-            # `|| true`: the label is created by setup.yaml, which is `workflow_dispatch`-only
-            # and must be re-run after this merges. The ping is what matters and must not be
-            # lost to a missing label.
-            # Not `| grep -q`: it exits at the first match, which can SIGPIPE `gh`, and
-            # under `pipefail` that takes the else branch -- posting the second ping this
-            # guard exists to prevent.
-            queued=$(gh pr view "$NUM" -R "$GITHUB_REPOSITORY" --json labels \
-                       --jq '[.labels[].name] | index("status:owner") // "no"')
-            if [ "$queued" != no ]; then
-              echo "PR #$NUM is already in the owner's queue; not pinging again."
-              exit 0
-            fi
-            if ! gh pr edit "$NUM" -R "$GITHUB_REPOSITORY" --add-label status:owner; then
-              gh label create status:owner -R "$GITHUB_REPOSITORY" --color 0e8a16 --force \
-                --description "Green and approved: the owner's queue" || true
-              gh pr edit "$NUM" -R "$GITHUB_REPOSITORY" --add-label status:owner || true
-            fi
-            gh pr comment "$NUM" -R "$GITHUB_REPOSITORY" --body \
-              "@rechefe green and approved — ready for you. Review: $RUN_URL"
+            # Merging is handled by the "Merge on approval" step below.
             exit 0
           fi
 
@@ -244,13 +247,13 @@ jobs:
           # `status:stuck` with nothing wrong in the agent's work.
           if [ "${VERDICT:-}" != request_changes ]; then
             gh pr comment "$NUM" -R "$GITHUB_REPOSITORY" --body \
-              "@rechefe the reviewer finished without a verdict, so this PR is not moving on its own. Nothing was charged against issue #${ISSUE:-?}'s attempts. Re-run the reviewer, or dispatch it with \`gh workflow run reviewer.yaml -f pr=$NUM\`. Run: $RUN_URL"
+              "The reviewer finished without a verdict, so this PR is not moving on its own. Nothing was charged against issue #${ISSUE:-?}'s attempts. The orchestrator re-dispatches the review on its next run (\`gh workflow run reviewer.yaml -f pr=$NUM\`). Run: $RUN_URL"
             exit 0
           fi
 
           if [ -z "${ISSUE:-}" ]; then
             gh pr comment "$NUM" -R "$GITHUB_REPOSITORY" --body \
-              "@rechefe the reviewer requested changes, and this PR has no \`Closes #<issue>\` line, so the loop cannot find the agent to send it back to. Review: $RUN_URL"
+              "The reviewer requested changes, and this PR has no \`Closes #<issue>\` line, so the loop cannot find the agent to send it back to. The orchestrator takes it from here. Review: $RUN_URL"
             exit 0
           fi
           # Same guard `rework.yaml` applies. A blocked PR is a draft and drafts are never
@@ -260,11 +263,32 @@ jobs:
           if [ "$(gh issue view "$ISSUE" -R "$GITHUB_REPOSITORY" --json labels \
                     --jq '[.labels[].name] | index("status:blocked") // "no"')" != no ]; then
             gh pr comment "$NUM" -R "$GITHUB_REPOSITORY" --body \
-              "Changes requested, but issue #$ISSUE is \`status:blocked\` — an agent already judged it impossible as written, so the loop stops here. @rechefe the orchestrator's step 3 decides what happens next. Review: $RUN_URL"
+              "Changes requested, but issue #$ISSUE is \`status:blocked\` — an agent already judged it impossible as written, so the loop stops here. The orchestrator's step 3 decides what happens next. Review: $RUN_URL"
             exit 0
           fi
           echo "request_changes on PR #$NUM -> agent ($ROLE) on issue #$ISSUE"
           gh workflow run agent.yaml -R "$GITHUB_REPOSITORY" -f role="$ROLE" -f issue="$ISSUE"
+
+      # No owner merge gate (since 2026-12-13): an approved PR by the agent app merges itself.
+      # This covers agent PRs and the orchestrator's spec batch PR. The required checks still
+      # gate the merge; `--auto` waits for any that are pending, and the plain merge is the
+      # fallback when GitHub refuses auto-merge because the PR is already mergeable.
+      - name: Merge on approval
+        if: '!cancelled() && steps.pr.outputs.skip != ''true'' && steps.pr.outputs.bot == ''true'' && steps.verdict.outputs.verdict == ''approve'''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUM: ${{ steps.pr.outputs.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          gh pr edit "$NUM" -R "$GITHUB_REPOSITORY" --remove-label status:owner >/dev/null 2>&1 || true
+          if gh pr merge "$NUM" -R "$GITHUB_REPOSITORY" --squash --auto --delete-branch \
+             || gh pr merge "$NUM" -R "$GITHUB_REPOSITORY" --squash --delete-branch; then
+            gh pr comment "$NUM" -R "$GITHUB_REPOSITORY" --body "Approved; merging. Review: $RUN_URL"
+          else
+            gh pr comment "$NUM" -R "$GITHUB_REPOSITORY" --body \
+              "Approved, but the merge was refused. The orchestrator checks it on its next run. Review: $RUN_URL"
+          fi
 
       - name: Fail on a non-approval
         if: '!cancelled() && steps.pr.outputs.skip != ''true'''

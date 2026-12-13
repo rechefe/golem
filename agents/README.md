@@ -43,9 +43,9 @@ flowchart TD
     rw -->|"ci red: dispatches the agent"| agent
     rw -->|"ci green: dispatches the reviewer"| rev["reviewer.yaml"]
     rev -->|"request_changes: dispatches the agent"| agent
-    rev -->|"approve: labels status:owner, pings"| gate(["owner merges"])
+    rev -->|"approve"| gate(["merges itself"])
     agent -->|"outcome: blocked"| blocked(["draft PR, status:blocked, orchestrator decides"])
-    agent -->|"4th attempt"| stuck(["status:stuck, owner pinged"])
+    agent -->|"4th attempt"| stuck(["status:stuck, orchestrator decides"])
     gate --> done(["issue closed"])
 ```
 
@@ -70,10 +70,12 @@ identifies the agent PR by its head branch, and dispatches the next actor within
 | `rework.yaml` | `ci` red | dispatch `agent.yaml` on the PR's issue, same role |
 | `rework.yaml` | `ci` green | dispatch `reviewer.yaml` on that PR |
 | `reviewer.yaml` | `request_changes` | dispatch `agent.yaml`, same role |
-| `reviewer.yaml` | no verdict at all — a crash, a timeout | ping the owner and stop; nothing is charged to the issue |
-| `reviewer.yaml` | `approve` | label the PR `status:owner` and ping the owner |
+| `reviewer.yaml` | no verdict at all — a crash, a timeout | comment and stop; the orchestrator re-dispatches the review; nothing is charged to the issue |
+| `reviewer.yaml` | `approve` | merge the PR (squash, auto-merge once required checks pass) |
 
-So the owner's queue is only ever PRs that are green **and** approved.
+So a PR reaches `main` only when it is green **and** approved, with no human in the loop
+(since 2026-12-13). An agent PR that touches `.github/`, `agents/`, `CLAUDE.md` or `PLAN.md`
+is refused before review.
 
 **The verdict half lives in `reviewer.yaml`, not in `rework.yaml`.** A reviewer run reaches
 `workflow_run` with no reliable handle on its PR: a run `rework.yaml` dispatched points at the
@@ -151,11 +153,11 @@ stateDiagram-v2
 |---|---|
 | `status:ready` | Fully specified, waiting for dispatch. |
 | `status:running` | An agent has it. |
-| `status:stuck` | 3 attempts used; the owner is pinged. |
+| `status:stuck` | 3 attempts used; the orchestrator rewrites, splits or closes it. |
 | `status:blocked` | An agent reported the issue cannot be done as written. The orchestrator's step 3 decides. |
-| `status:owner` | On a PR: green and approved, waiting for the owner. |
+| `status:owner` | Retired (2026-12-13): approved PRs now merge themselves. |
 | `agent:spec` / `agent:designer` / `agent:verifier` | Dispatch. Adding it **starts a run**. |
-| `spec:behaviour` | A spec PR that waits for the owner. |
+| `spec:behaviour` | A spec PR that changes behaviour; merges on reviewer approval. |
 
 On the label path, adding `agent:<role>` is the only thing that starts work — a manual
 `workflow_dispatch` is the other way in, and bypasses the guard entirely; see the trust
@@ -271,11 +273,11 @@ flowchart TD
     q -->|"no — it only removes ambiguity"| clar["commit to spec-provisional"]
     q -->|"yes, or unsure"| beh["branch spec/ISSUE-slug, PR to main, label spec:behaviour"]
     clar --> read["designer and verifier read spec from spec-provisional,<br/>so they proceed immediately"]
-    beh --> ownr["waits for the owner; CODEOWNERS enforces it"]
+    beh --> ownr["merges when the reviewer approves it"]
 ```
 
-"When unsure which kind a change is, it is a behaviour change." Clarifications flow without
-the owner; behaviour changes are an owner gate.
+"When unsure which kind a change is, it is a behaviour change." Clarifications batch to
+`main` through the reviewer; behaviour changes get their own PR and their own review.
 
 ## The reviewer, and why it looks strange
 
