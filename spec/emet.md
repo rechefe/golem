@@ -462,6 +462,114 @@ reset does not cancel them.
 A one-hot over the bits of a vector is written as a list of bit-selects; emet has no vector
 form.
 
+## Counter encoding
+
+`$t` and `$n` are values in edges. The `L_t` and `L_n` registers of the sketches above are one
+way to hold them; this section fixes a second way and says exactly when each is used, because
+the flat pair is sometimes too wide to prove and the choice cannot be left to the implementer:
+a property compiles to one monitor, the same one for everyone.
+
+**Nothing here changes what a property means.** No syntax is added, and every pattern's
+definition in edges is untouched — a v0 property means what its pattern section says it means,
+before and after this section. What is fixed is which registers the compiler emits to count
+with.
+
+### Why there is a second encoding
+
+With a 16-bit `divisor`, `UTX-HSK-003`'s count `10 * T + 1` reaches 655361, so `L_t` and `L_n`
+are 20 bits and the check edge is a 20-bit comparison against a product of a free input. On
+that monitor `abc pdr` returns neither a proof nor a counterexample; the same requirement over
+a two-register pair proves unbounded in under a minute, because no register ever holds the
+product (measured both ways in `formal/emet/README.md` §4). The difference is the encoding
+alone, so the encoding is specified here rather than discovered per block.
+
+### Periodic counts
+
+A count is **periodic** when it is written `k * X + c`, where
+
+- `k` is an integer literal ≥ 1,
+- `c` is the integer literal `0` or `1`, and `+ c` may be omitted for `c = 0`,
+- `X` is a single port, `let` or `sample` name — not a compound expression.
+
+It counts `k` whole periods of `X`, then `c` further edges. `10 * T + 1` is periodic with
+k = 10, X = `T`, c = 1; `10 * T` is periodic with c = 0; `2 * divisor + 3` is not (c is 3) and
+neither is `8 * (len + 1)` (X is compound — name it with a `sample` and the count becomes
+periodic).
+
+A property is compiled with the **pair encoding** when its pattern's count is periodic *and*
+every occurrence of `$t` and `$n` anywhere in the property — in the pattern's condition, its
+release, and in every `cover` — matches a row of this table, with `i` an integer literal ≥ 0
+and `X` the same name the count uses:
+
+| written      | means                              | compiled to                                                       |
+|--------------|------------------------------------|-------------------------------------------------------------------|
+| `$t <= i * X` | the firing is within period i      | `L_q < i`                                                          |
+| `$t > i * X`  | the firing is past period i        | `L_q >= i`                                                         |
+| `$t == $n`    | the firing is at its check edge    | `c = 1`: `L_q == k && L_r == 0`; `c = 0`: `L_q == k-1 && L_r == L_p` |
+| `$t != $n`    | the firing is not at its check edge | the negation of the row above                                     |
+
+Every other property — a non-periodic count, or a periodic one with a `$t` the table does not
+cover — keeps the flat `L_t`/`L_n` counter exactly as its pattern section gives it. The two
+encodings are observably identical at the monitor's ports; the table's right-hand column is a
+rewriting, not an approximation, and each row is exact for every value `X` can take.
+
+Style rules 6 and 7 below already steer every author into these forms: write `10 * T`, not
+`10 * divisor + 10`, and compare `$t` against a multiplied constant rather than dividing it.
+A property that reads naturally in emet is a property that proves unbounded.
+
+### The pair
+
+For a firing of a periodic count, in place of `L_t` and `L_n`:
+
+```verilog
+  reg [Wq-1:0] L_q = 0;   // whole periods of X elapsed; Wq holds the literal k
+  reg [Wx-1:0] L_r = 0;   // edges into the current period, 0 .. L_p
+  reg [Wx-1:0] L_p;       // X - 1 at the firing edge; Wx is the width of X
+```
+
+with the representation invariant, at every edge of the firing,
+
+```
+  $t == L_q * (L_p + 1) + L_r + 1
+```
+
+and the firing block of `at` (`within`, `hold`) with its counter half replaced by:
+
+```verilog
+    if (L_retire)    L_busy <= 1'b0;
+    else if (L_busy) begin
+      if (L_r == L_p) begin L_q <= L_q + 1'b1; L_r <= 0; end
+      else                                     L_r <= L_r + 1'b1;
+    end
+    if (L_fire) begin
+      L_busy <= 1'b1;
+      L_q    <= 0;
+      L_r    <= 0;
+      L_p    <= (<X>) - 1;
+      L_s_<name> <= (<sample expr>);
+    end
+    L__overlap: assert (!(L_fire && L_busy && !L_retire));
+    L__range:   assert (!L_fire || (<X>) >= 1);
+```
+
+`L_q` and `L_r` are 0 at the firing edge's successor, where `$t` is 1, and `L_p` is `X - 1`
+throughout, so the invariant holds from the first edge of the window. The widths are what make
+this worth doing: `L_q` is as wide as the literal `k` (4 bits for `k = 10`), `L_r` and `L_p` as
+wide as `X` — never as wide as the product.
+
+The firing's retirement and window are the same conditions the pattern section gives, with
+`L_t == L_n` read through the table: `L_retire` for `at` is
+`L_busy && (emet_reset || <$t == $n>)`, the window of `at` and `within` is
+`L_live && <$t == $n>`, `hold`'s window is `L_live` unchanged, and `__fired` covers
+`L_live && <$t == $n>` for `at` and `hold`.
+
+**`__range` is a period check, not a count check.** For a periodic count the compiler emits
+`(<X>) >= 1` where the flat encoding emits `k * X + c >= 1` — the same check for `c = 0`, and a
+stricter one for `c = 1`, which the flat form satisfies even at `X = 0`. That is deliberate:
+a count written as `k` periods of `X` claims `X` is a period, and a period of zero edges is a
+spec bug in the requirement, not a trace the monitor should accept. `X - 1` therefore never
+underflows, and needs no `__range` check of its own.
+
 ## The cover directive
 
 ```emet
@@ -580,6 +688,11 @@ Named so that no one has to guess whether they exist:
   look — see `UTX-FRM-001`) or it keeps a prose Acceptance line and a hand-written monitor.
 - `onehot`/`mutex` take a list of conditions, not a vector.
 - Properties are per-unit; there is no way to relate two units' signals.
+- **No way to state a proof depth**, and none is wanted: how deep a check is proven is a
+  property of the block, not of the property language, so a bound is a **Proof bound** line in
+  the block spec (`README.md`, "Proof obligations") and emet has no syntax for one. A unit
+  whose properties will not converge unbounded is first a question about its counters
+  ("Counter encoding" above); only when that is exhausted is it a question about depth.
 
 ## Worked examples
 

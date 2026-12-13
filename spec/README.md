@@ -47,3 +47,25 @@ flow constraint, a prohibition on what the harness may assume — the requiremen
 **Acceptance** line instead. Requirements written before emet still carry Acceptance lines;
 they are converted file by file, and until a file is converted its Acceptance lines are its
 checks.
+
+**Proof obligations**: every check is discharged by an **unbounded** proof unless the block
+spec says otherwise, and it says otherwise in one place only — a **Proof bound** line. The line
+sits in the block's preamble, where it binds every check in the file, or directly under one
+requirement, where it binds that requirement's check alone, and reads:
+
+> **Proof bound**: 40 edges — one full frame at `divisor = 3`, plus the idle edge after it.
+
+A number of edges, then why that number reaches the behaviour the check is about. Both halves
+are required: a bound with no justification is a spec bug, and so is a justification that does
+not name what the bound reaches. This line is the whole of PLAN.md's "proven unbounded, or to a
+stated depth justified in the spec" — a SymbiYosys job, generated or hand-written, takes its
+depth from here and from nowhere else.
+
+Two consequences, both deliberate:
+
+- A Proof bound is **not a check** and never replaces one. It bounds how far the check named
+  above it is proven, and a requirement still has exactly one emet block or one Acceptance
+  line.
+- A job that will not converge where the spec states no bound is **a defect to report, not a
+  bound to invent**. The bound is the spec's call, because it is the spec that knows which
+  traces matter; an agent that meets a non-converging proof opens an issue against the block.

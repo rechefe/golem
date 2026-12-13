@@ -123,6 +123,13 @@ $n` is the check edge k+10T+1, where this property asserts `ready`, and `valid` 
 an accept edge. It asserts nothing; it is the witness that the retire-at-the-check-edge rule
 leaves back-to-back frames reachable.
 
+**Note**: `10 * T + 1` reaches 655361, but no register in the monitor ever holds that number.
+The count is periodic in `T` and `$t` is used only as `$t == $n`, so this property compiles to
+the pair encoding of `emet.md`, "Counter encoding": a 4-bit count of whole bit periods and a
+counter the width of `T` within one. The same holds for UTX-HSK-002 and UTX-FRM-001, whose
+`$t <= i * T` chain is the other recognised form. This file states no **Proof bound**
+(`README.md`, "Proof obligations"), so every check in it is proven unbounded.
+
 ### UTX-HSK-004 — Ready holds while idle
 
 **Statement**: Once `ready = 1`, it stays 1 at every following edge up to and including the
