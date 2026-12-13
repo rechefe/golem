@@ -91,6 +91,8 @@ for the compiler's own checks (`__overlap`, `__range`, `__fired`); never write o
 - Where emet cannot express the check — a pin map, a synthesis or flow constraint, a
   requirement about what the *harness* may not assume (`UTX-FRM-002`), a bound the block's
   *environment* must respect — the prose **Acceptance** line stays and there is no emet block.
+  That list is illustrative; `README.md`, "Which check a requirement gets" is the exhaustive
+  one.
 
 A requirement with neither, or with both, is a spec bug; the reviewer treats it as one.
 
@@ -585,12 +587,17 @@ Named so that no one has to guess whether they exist:
   is either decomposable into these six patterns (`$t` plus `sample`s reach further than they
   look — see `UTX-FRM-001`) or it keeps a prose Acceptance line and a hand-written monitor.
 - `onehot`/`mutex` take a list of conditions, not a vector.
-- **No unbounded `hold`.** "`<cond>` from here on until a named cause" has no pattern. `hold`
-  is bounded by a count, and `stable` is the nearest thing and is not it: `stable` holds the
-  value its expression *had at the trigger edge*, so a requirement of the form "after reset
-  this port reads `0` until some cause changes it" cannot be written as `stable` — at the reset
-  edge the port still holds its pre-reset value, which is the one `stable` would then require.
-  A requirement of that shape keeps a prose Acceptance line.
+- **No single pattern for "from here on until a named cause".** `hold` is bounded by a count,
+  and `stable` triggered at the anchoring edge is not the substitute it looks like: V is the
+  value the expression *had at the trigger edge* ("The execution model"), so
+  `stable port after clear until <cause>` requires the **pre-reset** value, not the reset one.
+  What the language has instead is a decomposition, in two properties: an `at` property that
+  anchors the value at the edge after the cause, and a **value-triggered**
+  `stable X after (X == V && !release) until release`, which re-arms at every edge where
+  `X == V` and so requires V by construction. `UTX-RST-001` and `UTX-HSK-004` are the worked
+  pair, and `UTX-HSK-004`'s second Note is the limit of what the pair claims. The shape is
+  unwritable only when the anchor's trigger or the release condition is not nameable in the
+  unit; a requirement in that position keeps a prose Acceptance line.
 - Properties are per-unit **and per-port**: the only signals a property can name are the unit's
   declared ports and the `let`s and `sample`s derived from them (the remaining operands,
   `$t`, `$n` and integer literals, are not signals — see "Expressions"). A signal internal to

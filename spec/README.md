@@ -52,7 +52,15 @@ it.
 
 ## Which check a requirement gets
 
-A requirement's check is an **emet block** when all four of these hold, and a prose
+These tests apply to what a check would have to **prove** — the requirement's Statement — and
+not to whatever prose stands under it today. A prose Acceptance line is often a
+*corroboration*: an observable consequence that is evidence for the Statement without being the
+whole of it. A frame arriving on a pin is evidence that the pin is wired to the block that
+frames it, but the Statement is the wiring; promote the corroboration to an emet block and the
+check proves something narrower than the requirement while reading as though it proved all
+of it.
+
+A requirement's check is an **emet block** when all five of these hold, and a prose
 **Acceptance** line when any one of them fails:
 
 1. **It is a property of the trace.** The check says what the block's signals do over time.
@@ -70,54 +78,71 @@ A requirement's check is an **emet block** when all four of these hold, and a pr
    requirement declares out of contract. A property that merely *needs* an input constrained
    puts that constraint in its own trigger and passes this test; a check that **is** the
    constraint keeps its Acceptance line, and names the proofs that take it as an assumption.
-3. **Every signal it names is nameable in the unit.** A property names the ports the block's
-   `unit` block declares — one per row of its interface table — the `let`s and `sample`s
-   derived from them, `$t`, `$n` and literals, and nothing else; the compiled monitor is wired
-   to those nets and no others (`emet.md`, "The compiled monitor", "Limitations of v0"). A
-   check that names a signal internal to the block, or a signal of a different block, cannot be
-   written at all.
+3. **Every signal it names is a port of the block's Verilog module.** A property names that
+   module's ports, the `let`s and `sample`s derived from them, `$t`, `$n` and literals, and
+   nothing else; the compiled monitor is wired to those nets and no others (`emet.md`, "The
+   compiled monitor", "Limitations of v0"). A check that names a signal internal to the module,
+   or a signal of a different block, cannot be written at all. The test is on the module's
+   ports, not on whether the block spec has a `unit` block yet: a spec gains that block when
+   its first requirement passes these tests, so a missing one decides nothing.
 4. **It fits one of the six patterns without auxiliary state** (`emet.md`, "Limitations of
    v0").
+5. **It is not already proven at the ports it belongs to.** A check has one normative home.
+   Where what this requirement would assert is already a property of another block, at that
+   block's own ports, the requirement here keeps prose that names where (`emet.md`, "What
+   happens to the Acceptance line"). Two normative copies of one check drift, and the copy
+   further from the signals it constrains is the one that goes stale.
 
 A requirement that fails any one of these keeps its Acceptance line **whole**, even where part
 of its check would have fitted. A check is never both an emet block and prose, so splitting one
-would either leave its prose half unproven or state its emet half twice, and two normative
-copies of one check drift.
+would either leave its prose half unproven or state its emet half twice — the same drift test 5
+turns away, inside one requirement instead of across two.
 
 ## Which files carry emet
 
-| Spec file    | Checks                                                                 |
-|--------------|------------------------------------------------------------------------|
-| `uart_tx.md` | emet throughout. One prose exception, `UTX-FRM-002`, which says why.    |
-| `top.md`     | Prose throughout. No emet block and no `unit` block, by decision.       |
-| `emet.md`    | Not a block spec. The compiler never reads it; nothing in it is a check. |
+| Spec file    | Checks                                                              |
+|--------------|---------------------------------------------------------------------|
+| `uart_tx.md` | emet throughout. One prose exception, `UTX-FRM-002`, which says why. |
+| `top.md`     | Prose throughout. No emet block and no `unit` block, by decision.    |
+
+**emet is the default.** A block spec with no row here carries an emet block wherever the tests
+above allow one, so a missing row is not an open question; a row is how a file-wide exception
+gets recorded. `emet.md` has no row because it is not a block spec (see **Files**).
 
 ### Why `top.md` is prose
 
 **By decision, not because nobody has converted it yet**, and this is settled: do not re-raise
-it as unfinished conversion work. What decides it is the four tests above, applied to the
-*shapes* the file's checks take rather than to a list of IDs — so a `TOP-*` requirement written
-later is decided by the tests too, and not by whether it was named here.
+it as unfinished conversion work. What decides it is the five tests above, applied to the
+*shapes* a `TOP-*` Statement takes rather than to a list of IDs — so a `TOP-*` requirement
+written later is decided by the tests too, and not by whether it was named here.
 
-`top.md` today is **v1, gate wiring**: two live requirements. `TOP-CLK-001` checks one clock
-net over the netlist (test 1) and the `rst_n` → `clear` relation, which names `clear` (test
-3). `TOP-PIN-001`'s check is the gate pin map (test 1), corroborated at the pads by a frame
-that `UTX-FRM-001` already proves at `golem_uart_tx`'s own ports — where an emet block for it
-would be a second normative copy of one check. The MAS v1 top level is much larger (25
-requirements, landing with #53) and adds no shape that passes:
+Worked on the two requirements the v1 gate wiring carries, each by its Statement. `TOP-CLK-001`
+states that `clk` drives every block's `clock` (test 1, the netlist) and that `clear` is
+`not rst_n` (test 3: `clear` is not a port of `tt_um_rechefe_golem`). `TOP-PIN-001` states a
+pin map (test 1, connectivity). Each carries a behavioural Acceptance line, and each of those
+is a corroboration of its Statement rather than the Statement itself: a frame on `uo_out[0]` at
+434 cycles per bit is `UTX-FRM-001`, and the UART reaching its reset state is `UTX-RST-001`,
+both already proven at `golem_uart_tx`'s own ports — test 5 as well, and the reason an emet
+block here would be a second copy of a `UTX-*` property rather than a check of the wiring. (#53
+withdraws `TOP-PIN-001` and restates `TOP-CLK-001` as one clock domain, moving `clear` to
+`TOP-RST-001`; the tests reach the same answer for both, and for the 25 requirements it adds.)
 
-- **Netlist checks** — a clock report naming exactly one clock net; no flip-flop with a
-  connected asynchronous set or reset; every path from a pad reaching the core through a
-  synchroniser chain; where an invert cell sits in that chain; "every output port is driven
-  directly by a flip-flop"; "`ena` appears in the generated Verilog only in a port list".
-  Test 1: properties of the synthesised netlist, not of a trace.
+Every shape a `TOP-*` Statement takes fails at least one test:
+
+- **Netlist and generated-source checks** — a clock report naming exactly one clock net; no
+  flip-flop with a connected asynchronous set or reset; every path from a pad reaching the core
+  through a synchroniser chain; where an invert cell sits in that chain; "every output port is
+  driven directly by a flip-flop"; "`ena` appears in the generated Verilog only in a port
+  list". Test 1: properties of the design's text or of the synthesised netlist, not of a trace.
 - **Flow config** — `info.yaml`'s `clock_hz`, `src/config.json`'s `CLOCK_PERIOD`, and timing
   closure at the target period. Test 1.
 - **Pin maps** — which block's port the top level connects to a named pin, and the negative
   half, which blocks may drive or read it. Test 1: connectivity.
 - **Prohibitions on the property set itself** — "no `TOP-*` property constrains the value of a
   synchroniser stage", "no property or test constrains `t_co`". Test 1: the absence of a
-  constraint, which is `UTX-FRM-002`'s case as well.
+  constraint. (`UTX-FRM-002` fails test 1 for the same reason but is not the same case: it
+  prohibits an assumption a *harness* may make, these prohibit a constraint the *property set*
+  may carry. No property inside a set can state either.)
 - **A latency stated as a difference between two designs** — the pad-to-pad timing of a fixed
   core path moving later by exactly `L_in + L_out` once the synchronisers and output registers
   land. Test 1: it compares two traces of two designs, so it is a property of neither.
@@ -125,16 +150,18 @@ requirements, landing with #53) and adds no shape that passes:
   obligation on the environment, which the `HST-*` proofs take as an assumption and emet cannot
   write.
 - **Anything stated at a signal the top level does not expose** — `clear`; a synchroniser
-  stage; "the value the core reads during cycle `c+d`"; an output reset value that holds until
-  a cause `SEQ-*` or `FIF-*` owns; a core path's own cost `N`, which the block providing the
-  path states. Test 3: none of these is a port of `tt_um_rechefe_golem`.
-- **"… and at every edge after it, until a named cause"** — the output pins' reset values.
-  Test 4: no unbounded `hold`, and `stable` is not the substitute it looks like (`emet.md`,
-  "Limitations of v0").
+  stage; "the value the core reads during cycle `c+d`"; a core path's own cost `N`, which the
+  block providing the path states. Test 3: none of these is a port of `tt_um_rechefe_golem`.
+- **An output pin's reset value, holding "until" a named cause** — `uio_oe`, `uio_out`, `ATTN`
+  and MISO out of reset. The *shape* is writable: an `at` property anchoring the value, plus a
+  value-triggered `stable` that re-arms while the value holds, which is how `UTX-RST-001` and
+  `UTX-HSK-004` cover `ready` between them (`emet.md`, "Limitations of v0"). Test 3 is what
+  stops it here, not the shape — the anchor is `clear` and the releases are causes `SEQ-*` and
+  `FIF-*` own, and none of those is a port of `tt_um_rechefe_golem`.
 
 So the whole file stays in one check language rather than mixing two. The open emet holes do
 not decide this either way: the initial-state anchor (#22) and the proof bound (#49) are both
-real, but every check above fails a test that neither of them touches, so closing both would
-leave the file exactly where it is. A different answer needs a change to emet — an `assume`, a
-way to name a signal below the top level's ports, an unbounded `hold` — and not a conversion
-pass over the file.
+real, but every Statement above fails a test that neither of them touches, so closing both
+would leave the file exactly where it is. A different answer needs a change to emet — an
+`assume`, or a way to name a signal below the top level's own ports — and not a conversion pass
+over the file.
