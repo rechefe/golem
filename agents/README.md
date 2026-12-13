@@ -34,7 +34,7 @@ app merges itself (`reviewer.yaml`, `merge` job); the orchestrator decides stuck
 issues and open design questions in `Decision:` comments; and a bot PR that changes anything
 outside its role's lane (an allowlist from `CLAUDE.md`, "Lanes", plus `.gitignore`) is
 refused before review. The merge is made with `GITHUB_TOKEN`, which starts no `push` run, so
-the `merge` job dispatches `ci`, `docs` and `gds` on `main` itself. Agent pushes go out
+the `merge` job dispatches `ci` and `docs` on `main` itself (`gds` keeps its nightly run). Agent pushes go out
 as `claude[bot]` (`agent.yaml` checks out with `persist-credentials: false`), so gap 3 below
 describes the history, not the current push identity. Where older text in this file mentions
 the owner, read it as history.
@@ -81,7 +81,7 @@ identifies the agent PR by its head branch, and dispatches the next actor within
 | `rework.yaml` | `ci` green | dispatch `reviewer.yaml` on that PR |
 | `reviewer.yaml` | `request_changes` | dispatch `agent.yaml`, same role |
 | `reviewer.yaml` | no verdict at all — a crash, a timeout | comment and stop; the orchestrator re-dispatches the review; nothing is charged to the issue |
-| `reviewer.yaml` | `approve` | squash-merge the PR (checks are already green), then run `ci`, `docs` and `gds` on `main` |
+| `reviewer.yaml` | `approve` | squash-merge the PR (checks are already green), then run `ci` and `docs` on `main` |
 
 So a PR reaches `main` only when it is green **and** approved, with no human in the loop
 (since 2026-12-13). An agent PR may change only the lane its branch prefix names, an

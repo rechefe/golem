@@ -146,7 +146,7 @@ jobs:
             # every role: agents add build outputs to it, and it cannot change a tracked file.
             files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$N/files?per_page=100" --paginate \
                       --jq '.[] | .filename, (.previous_filename // empty)')
-            [ -n "$files" ] || { echo "Empty file list for PR #$N; refusing to guess."; exit 1; }
+            [ -n "$files" ] || { echo "Empty file list for PR #$N; refusing to guess."; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 1; }
             outside=$(grep -vE "$lane" <<<"$files" | grep -vE '^\.gitignore$' || true)
             if [ -n "$outside" ]; then
               echo "Bot PR ($role) changes paths outside its lane:"; echo "$outside"
@@ -365,7 +365,9 @@ jobs:
             gh pr comment "$NUM" -R "$R" --body "Approved and merged. Review: $RUN_URL"
             # A merge made with GITHUB_TOKEN starts no `push` run, so `main` would never be
             # checked after an agent merge. A dispatch is the one event that token can start.
-            for wf in ci.yaml docs.yaml gds.yaml; do gh workflow run "$wf" -R "$R" --ref main || true; done
+            # `gds` stays on its daily cron: it takes about an hour and area and timing are
+            # properties of `main`, not of one merge.
+            for wf in ci.yaml docs.yaml; do gh workflow run "$wf" -R "$R" --ref main || true; done
             # The spec batch is squash-merged, so `spec-provisional` would keep its old commits
             # and drift from `main` until the next batch conflicts. Reset it onto `main`, but
             # only if nothing was pushed to it after the reviewed commit.
