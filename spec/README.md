@@ -8,7 +8,7 @@ checks against it; nothing here is inferred from the RTL.
 | File          | Block                                          |
 |---------------|------------------------------------------------|
 | `uart_tx.md`  | UART transmitter (Hardcaml gate block)         |
-| `top.md`      | Tiny Tapeout top-level pin mapping             |
+| `top.md`      | Tiny Tapeout top level: pin map, clock, reset, synchronisers, pad latency |
 
 ## Conventions
 
