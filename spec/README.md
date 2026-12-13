@@ -59,8 +59,8 @@ Every check that does carry one is discharged by an **unbounded** proof unless t
 says otherwise, and it says otherwise in one place only — a **Proof bound** line. The line sits
 in the block's preamble, where it binds every proof obligation in the file, or directly under one
 requirement, where it binds that requirement's check alone and overrides the preamble's for that
-requirement.
-At most one of each; two preamble bounds, or two under one requirement, is a spec bug.
+requirement. At most one of each; two preamble bounds, or two under one requirement, is a spec
+bug.
 
 **The line has exactly one form**, because a generated job reads its depth from it (below) and a
 tool cannot be asked to parse an example:
