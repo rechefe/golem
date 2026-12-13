@@ -5,16 +5,18 @@ written as a property of a clocked interface is written in emet. No syntax and n
 meaning has changed since the freeze. Two things in "Expressions" have: `a - b` is max(wa,wb)
 bits rather than wa, and an arithmetic `__range` check is live wherever its own expression is
 evaluated rather than in the property's check window — both so that a width rests on shape
-alone. Three cases the file used to leave unstated are now compiler errors rather than silent
+alone. Four cases the file used to leave unstated are now compiler errors rather than silent
 reinterpretations: an overflowing sized literal, an operand of `!`, `&&`, `||` or `->` wider
-than one bit, and a replication count that is zero or not a literal. A fourth is a failed check
-rather than a compiler error, because its operand need not be a constant: `a / b` and `a % b`
-carry a `__range` check that `b` is at least 1, the same shape a subtraction's has. No property
-in `spec/` is written any of those ways — none divides at all — and none of them changes
-meaning. Two things are additions rather than changes, and a compiler author diffing their own
-against this file should read them: how an expression's **maximum** is computed, which is what
-fixes `Wn` where the file used to pin it with an example and an assertion, and the label
-`<LABEL>__range_<k>` for an arithmetic check, which the file used to leave unnamed.
+than one bit, a replication count that is zero or not a literal, and a unit's `reset` expression
+wider than one bit, which "Conditions are one bit" had left off its list. A fifth is a failed
+check rather than a compiler error, because its operand need not be a constant: `a / b` and
+`a % b` carry a `__range` check that `b` is at least 1, the same shape a subtraction's has. No
+property in `spec/` is written any of those ways — none divides at all, and `UTX`'s reset is the
+one-bit port `clear` — and none of them changes meaning. Two things are additions rather than
+changes, and a compiler author diffing their own against this file should read them: how an
+expression's **maximum** is computed, which is what fixes `Wn` where the file used to pin it
+with an example and an assertion, and the labels `<LABEL>__range_<k>` and
+`emet_reset__range_<k>` for an arithmetic check, which the file used to leave unnamed.
 
 emet is small on purpose: six pattern types and one directive, one compile target, and no way
 to say anything that a plain-Verilog monitor cannot check. A property written here means the
@@ -346,15 +348,17 @@ the property's own check, and is not read off where the expression sits in the p
 | the `<expr>` of `stable`                  | the firing edge, and `L_live`                |
 | an `invariant`, an `onehot`/`mutex` entry | `emet_started`                               |
 | a `cover` condition                       | the cover window: `L_busy` or `emet_started` |
+| the unit's `reset` expression             | `emet_started`                               |
 | a `let`                                   | every window above that its uses sit in      |
 
 The firing edge is `L_fire` in the patterns that have one and `emet_started && (<trigger>)` in
-`stable`. Every window named is the one "The six patterns" emits for that position, so every
-row is a reading of the rule above and not an exception to it — and three rows are wider than
-the check sitting beside them: a trigger is read at every edge, because the firing is
-`emet_started && (<trigger>)`; `within`'s `<cond>` is read by the discharge `L_hit` at every
-live edge and not only at the deadline; and `stable`'s `<expr>` is latched at the firing edge
-and compared at every live edge. Pinning the check to the evaluation is the whole of it:
+`stable`. Every window named is the one the compiler emits for that position — "The six
+patterns" for the rows inside a property, and the shared `wire emet_reset = <expr>;` for the
+unit's — so every row is a reading of the rule above and not an exception to it, and three rows
+are wider than the check sitting beside them: a trigger is read at every edge, because the
+firing is `emet_started && (<trigger>)`; `within`'s `<cond>` is read by the discharge `L_hit` at
+every live edge and not only at the deadline; and `stable`'s `<expr>` is latched at the firing
+edge and compared at every live edge. Pinning the check to the evaluation is the whole of it:
 `sample X = a - b;` latches at the firing edge, and a check that fired later would be testing
 operands the latched value never saw — and a subtraction in a trigger that underflows is itself
 what suppresses, or spuriously causes, the firing in whose window a later check would have
@@ -364,19 +368,45 @@ The `<trigger>` row is what a division needs and a subtraction did not. A subtra
 produces x, so both harnesses always agree on whether a trigger fired, and only the check's
 timing was ever at stake; a division by zero makes them disagree about the firing itself. Take
 `at 5 after (a / b == 3): c;` with `b` held at 0 for the whole trace. In simulation `a / b` is
-x, so the trigger is x, so `L_fire` is x and `if (L_fire)` takes the else branch: the property
-never fires and no window ever opens. In formal there is no x, the divider has some total value
+x, so the trigger is x, so `L_fire` is x and `if (L_fire)` takes no branch: the property never
+fires and no window ever opens. In formal there is no x, the divider has some total value
 which may equal 3, and the property fires. A `b >= 1` check pinned to the firing edge, or to the
 window that firing opens, would therefore fail in formal and never evaluate in simulation — the
 very disagreement this section exists to prevent, wearing the face of a property that passes.
 Pinned to `emet_started` the check applies at every edge from edge 2 on and fails at the first
 of them in both, whether or not anything fired.
 
+Every other row closes the same way, and the general form of the argument is short: a monitor's
+windows are built from `emet_started`, `L_busy`, `L_live`, `L_t` and `L_n`, and those are x-free
+unless a partial operator a spec wrote reaches one of them — in which case that operator's own
+check is live where the compiler evaluates it, which is at or before the first edge at which the
+two harnesses' windows can part. That is what "the check has already failed at that edge, in
+both" rests on.
+
+The `reset` row is the one position that belongs to no property. A unit's `reset` expression is
+read combinationally, by every signal that cancels or retires a firing, so a `-`, `/` or `%` in
+it — or in a unit-level `let` that the reset expression reaches — is a check of the **unit** and
+not of any one property, live at `emet_started`. That window is every edge at which any check in
+the module applies, and every window in the table implies it, so this one check also covers that
+operator's uses inside properties. A unit block with no properties compiles to no monitor
+(case 3 of "At most one `unit` block per block spec") and so to no check, which hides nothing:
+there is no property for it to be hiding from.
+
+The stakes there are higher than anywhere else in the table, which is why the check belongs to
+the unit rather than to each property that reads the reset. With `reset (a / b) == 1;` and `b`
+held at 0, simulation has `emet_reset` x, so `L_live` and `L_retire` are x for every property in
+the module: a window that is x evaluates nothing, `if (W)` never reaches its condition, and so
+every triggered check in the unit silently stops checking while `emet_fail` stays 0. Formal,
+having no x, would prove all of them. One check at `emet_started` is what makes that trace a
+failure in both.
+
 Each of these checks has a label of its own, `<LABEL>__range_<k>` with `k` numbered from 1 in
 source order over the partial operators a property writes, so none of them collides with the
-`<LABEL>__range` that "Counts are at least 1" emits for `count >= 1`. One operator is one check
-whatever its window: a subtraction inside a `let` that is used in two positions is one check
-over both of their windows.
+`<LABEL>__range` that "Counts are at least 1" emits for `count >= 1`. The unit's are
+`emet_reset__range_<k>`, numbered the same way over the unit block; `emet_` is the compiler's
+own prefix (`emet_started`, `emet_reset`, `emet_fail`) and no property's label begins with it.
+One operator is one check whatever its window: a subtraction inside a `let` that is used in two
+positions is one check over both of their windows.
 
 The rule is about the expressions a spec writes and not about the Verilog the compiler writes
 for its own bookkeeping; the `onehot`/`mutex` codegen is the one place that relies on a wrap,
@@ -423,12 +453,13 @@ expression — so the range is computed as explicitly as the width is. Every exp
   larger of max_a and max_b. `a - b`, `a / b` and `a % b` take max_a, which none of them can
   exceed: for `/` and `%` because "Arithmetic does not wrap" above puts their divisor at 1 or
   more, and with `b >= 1` both `a / b <= a` and `a % b <= a` — the remainder is `a` itself when
-  `b > a` and is below `b` otherwise. max_a is the tight bound for `-` and, at a divisor of 1,
-  for `/`; for `%` it is tight only where some legal divisor exceeds the dividend, since `a % 1`
-  is 0, and where max_b − 1 is below max_a it is an overestimate, which widens `Wn` and never
-  narrows it. Had a zero divisor been given a value rather than a failed check, max_a would not
-  bound `/` and `%` at all: the obvious candidate, the all-ones that Verilog's x reads as, is
-  2^wa − 1.
+  `b > a` and is below `b` otherwise. max_a is the tight bound for `-` where the right operand
+  can be 0 — `$t - 1` cannot, and attains max_t − 1 — and for `/` at a divisor of 1; for `%` it
+  is tight only where some legal divisor exceeds the dividend, since `a % 1` is 0, and where
+  max_b − 1 is below max_a it is an overestimate, which widens `Wn` and never narrows it. Had a
+  zero divisor been given a value rather than a failed check, max_a would not bound `/` and `%`
+  at all: the obvious candidate is the all-ones a divider in hardware conventionally returns,
+  which is 2^wa − 1 — not Verilog's own answer, which is the x this file declines to redefine.
 - Four forms are not monotone in their operands' maxima and take instead the largest value
   their own width admits, 2^w − 1 for a result `w` bits wide: `~a`, and the bitwise `a & b`,
   `a | b`, `a ^ b`.
@@ -448,8 +479,10 @@ not the 50 a 32-bit unsized literal would give. Narrowing from the count express
 shape gives it, so a structural width always covers the value range underneath it.
 
 **Conditions are one bit.** The expression in an `invariant`, a trigger, a release, a pattern
-body, an `onehot`/`mutex` entry or a `cover` must be 1 bit wide. Compare wider expressions
-explicitly: `invariant state` is a compiler error, `invariant state == 3'd2` is a property.
+body, an `onehot`/`mutex` entry, a `cover` or a unit's `reset` must be 1 bit wide. Compare wider
+expressions explicitly: `invariant state` is a compiler error, `invariant state == 3'd2` is a
+property, and `reset divisor;` is an error for the same reason as the first — the compiler reads
+a reset the way it reads any other condition.
 
 **So are the operands of `!`, `&&`, `||` and `->`.** The same rule one level down, and it is
 deliberate: `invariant state && ready` is a compiler error exactly as `invariant state` is,
