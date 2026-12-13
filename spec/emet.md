@@ -5,18 +5,20 @@ written as a property of a clocked interface is written in emet. No syntax and n
 meaning has changed since the freeze. Two things in "Expressions" have: `a - b` is max(wa,wb)
 bits rather than wa, and an arithmetic range check is live wherever its own expression is
 evaluated rather than in the property's check window — both so that a width rests on shape
-alone. Five cases the file used to leave unstated are now compiler errors rather than silent
+alone. Six cases the file used to leave unstated are now compiler errors rather than silent
 reinterpretations: an overflowing sized literal, an operand of `!`, `&&`, `||` or `->` wider
 than one bit, a replication count that is zero or not a literal, a `unit` block's `reset`
-expression wider than one bit, and a select index that is not a literal, is not below the width
-of what it selects from, or — in a part-select — is written low bound first. A sixth is a failed
-check rather than a compiler error, because its operand need not be a constant: `a / b` and
-`a % b` carry a range check that `b` is at least 1, the same shape a subtraction's has. No
-property or `unit` block in `spec/` is written any of those ways — none divides at all, and every
-select it writes is a literal index in range — and none of them changes meaning. One thing is an
-addition rather than a change, and a compiler author diffing their own against this file should
-read it: how an expression's **maximum** is computed, which is what fixes `Wn` where the file
-used to pin it with an example and an assertion.
+expression wider than one bit, a reference cycle among `let`s, and a select index that is not a
+literal, is not below the width of what it selects from, or — in a part-select — is written low
+bound first. A seventh is a failed check rather than a compiler error, because its operand need
+not be a constant: `a / b` and `a % b` carry a range check that `b` is at least 1, the same shape
+a subtraction's has. No property or `unit` block in `spec/` is written any of those ways — none
+divides at all, and every select it writes is a literal index in range — and none of them changes
+meaning. Two things are additions rather than changes, and a compiler author diffing
+their own against this file should read them: how an expression's **maximum** is computed, which
+is what fixes `Wn` where the file used to pin it with an example and an assertion, and that a
+`let` may name another declared after it, in the `unit` block and in a property alike — which is
+what makes the cycle an error worth naming.
 
 One of the compiler's own labels has changed, and it now reaches checks the file used to leave
 unnamed. One block can owe more than one range check — one for a `<count>`, one for each partial
@@ -206,8 +208,8 @@ unit UTX golem_uart_tx {
 - `unit <NAME> <verilog-module>` — `<NAME>` is the block's requirement-ID prefix (`UTX`) and
   `<verilog-module>` is the module the monitor watches.
 - `clock <port>;` — the clock. Required; implicitly a 1-bit input.
-- `reset <expr>;` — the reset condition, in terms of the unit's ports. Optional; without it no
-  firing is ever cancelled.
+- `reset <expr>;` — the reset condition, in terms of the unit's ports and its unit-level `let`s.
+  Optional; without it no firing is ever cancelled.
 - `in`/`out <port> <width>;` — one line per row of the interface table, widths in bits,
   scalars are width 1. `in` and `out` are both inputs of the monitor; the direction is there so
   the block and the table can be read against each other. They must agree: the table is what a
@@ -215,8 +217,10 @@ unit UTX golem_uart_tx {
 - `let <name> = <expr>;` — a named abbreviation, available to every property in the file. Its
   expression may use the unit's ports and another unit-level `let`, declared before it or after
   it: the declarations above have no order, and the `reset <expr>` may use a `let` the same way.
-  A reference cycle among them is a spec bug and the compiler reports it — a `let` defined from
-  itself, directly or around a ring, denotes no value.
+  A property-level `let` may name another in its own block the same way, before it or after it;
+  only a `sample` is restricted to names declared above it. A reference cycle among `let`s is a
+  spec bug and the compiler reports it — one defined from itself, directly or around a ring,
+  denotes no value.
 
 **At most one `unit` block per block spec**, and every property in that file attaches to it.
 All four cases are decided, so that none of them is settled by what a compiler happens to do:
@@ -385,9 +389,10 @@ The firing edge is `L_fire` in the patterns that have one and `emet_started && (
 edge the monitor runs, exactly as a trigger is. A `let` has no window of its own, only its uses'
 — a property-level `let` used in a count and in the body is live at both, and a **unit-level**
 `let` is used wherever a property reads it, so its window is the `||` of all of those. A use is
-read **through** another `let`: a unit-level `let` that a property reaches only by naming a second
-unit-level `let` defined from it is used in that property's windows exactly as one the property
-names directly, because the value the property evaluates is the first `let`'s. The `reset <expr>`
+read **through** another `let`, in either scope: a `let` that a property reaches only by naming a
+second one defined from it — a unit-level `let` through another unit-level `let`, or through one
+of the property's own — is used in that property's windows exactly as one the property names
+directly, because the value the property evaluates is the first `let`'s. The `reset <expr>`
 is a use site too, with the window its own row gives, so a `let` the reset alone uses is live at
 `emet_started` by the rule. A `let` nothing reads at all — a unit-level one that no property and
 no `reset` reaches, and a property-level one its own property never names — is live at
@@ -460,8 +465,8 @@ block's range checks alongside a `<count>`'s, next.
 **Range checks are numbered.** One block can owe several of these checks, and two of them can be
 live in the same window: `at a - b after trig: c;` owes `count >= 1` and `a >= b`, both at the
 firing edge, and `invariant (a - b) + (c - d) < 8;` owes two over W, the property's check window
-("The six patterns"). So each one is a check of its
-own with a name of its own: the k-th check a block owes is `<OWNER>__range<k>`, where
+("The six patterns"). So each one is a check of its own with a name of its own: the k-th check a
+block owes is `<OWNER>__range<k>`, where
 
 - `<OWNER>` is that block's name in generated Verilog — a property's label for a check the
   property writes, in its pattern, its covers or one of its own `let`s and `sample`s, and the
@@ -845,7 +850,8 @@ edge from edge 2 on.
 not an exception: that expression is evaluated over the cover window, so its range check is live
 there ("Arithmetic does not wrap"), and that check belongs to the property and not to the cover
 — a divide by zero in a scenario one asked to see is still a divide by zero. It is numbered with
-the property's other range checks, after those of the pattern statement ("Range checks are
+the property's other range checks, after those of its declarations and of its pattern statement,
+where it has one ("Range checks are
 numbered").
 
 - Formal: W = the property's cover window (`L_busy`, or `emet_started`), and the compiler
