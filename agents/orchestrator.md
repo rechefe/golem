@@ -79,13 +79,12 @@ pick the smaller change.
 7. **Spec batch**: keep one open PR from `spec-provisional` to `main` titled
    `Spec clarifications batch`, its body listing each clarification with its issue link.
    It goes through the reviewer like any PR and merges itself on approval.
-8. **Stalled PRs**: an open, non-draft PR by the agent app whose head commit has green `ci`
-   but no `reviewer` status, or a review that ended without a verdict, or an approval whose
-   merge was refused for a reason other than a conflict. For a missing review or one with no
-   verdict, dispatch a fresh review with `gh workflow run reviewer.yaml -f pr=<n>` (at most
-   once per PR per day). For an approved PR — merge refused, or still open after 6 hours with
-   green checks — do not review it again: run `gh pr merge <n> --squash` once and, if it is
-   refused, say why in a comment. A PR that conflicts with `main`: send it back to its agent
+8. **Stalled PRs**: the `unstick` job in `orchestrator.yaml` runs before you and already
+   re-dispatched the review for every bot PR with green `ci` and no usable verdict (no
+   `reviewer` status, no verdict, or approved but still open); do not dispatch or merge
+   anything yourself. What is left is yours: an open bot PR whose `reviewer` status is a
+   failure saying it changes files outside its lane, or whose merge was refused for a
+   conflict. A PR that conflicts with `main`: send it back to its agent
    (add its `agent:<role>` label) to merge `main` in. A PR refused for changing files outside
    its lane is the agent's to fix; send it back the same way. The spec batch PR has no agent
    label and no issue: if it conflicts with `main`, file a `Role: spec` issue (`status:ready`)

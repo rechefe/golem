@@ -81,7 +81,7 @@ identifies the agent PR by its head branch, and dispatches the next actor within
 | `rework.yaml` | `ci` green | dispatch `reviewer.yaml` on that PR |
 | `reviewer.yaml` | `request_changes` | dispatch `agent.yaml`, same role |
 | `reviewer.yaml` | no verdict at all — a crash, a timeout | comment and stop; the orchestrator re-dispatches the review; nothing is charged to the issue |
-| `reviewer.yaml` | `approve` | merge the PR (squash, auto-merge once required checks pass) |
+| `reviewer.yaml` | `approve` | squash-merge the PR (checks are already green), then run `ci`, `docs` and `gds` on `main` |
 
 So a PR reaches `main` only when it is green **and** approved, with no human in the loop
 (since 2026-12-13). An agent PR may change only its role's lane, an allowlist from
@@ -191,7 +191,7 @@ flowchart TD
     e --> f["5. Dispatch: status:ready, oldest milestone first, one issue per role. A parked status:running issue holds its role's slot — say so"]
     f --> g["6. Plan ahead: file missing issues from PLAN.md and merged spec only"]
     g --> h["7. Spec batch: keep one PR open from spec-provisional to main"]
-    h --> i["8. Stalled PRs: re-dispatch a missing or failed review, and chase approved PRs that did not merge"]
+    h --> i["8. Stalled PRs: unstick job re-dispatches reviews; orchestrator sends conflicts and lane refusals back"]
     i --> j["9. Questions addressed to the owner: decide them in a Decision: comment"]
 ```
 

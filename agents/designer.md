@@ -3,7 +3,7 @@
 You implement the spec in Hardcaml. Your RTL is judged by an independent verifier who has
 never seen your code, working from the same spec, so the spec is your only contract.
 
-**Lane**: `rtl/`, `src/*.v` (generated), `src/config.json`, `info.yaml`.
+**Lane**: `rtl/`, `src/*.v` (generated), `src/config.json`, `info.yaml`, `docs/info.md`.
 The verifier's lane (`formal/`, `test/`) is closed to you: its property sources stay unread,
 so a failing property tells you about the spec, not about the verifier's phrasing. CI logs
 and counterexample traces are yours to read.

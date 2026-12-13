@@ -64,6 +64,7 @@ jobs:
       agent: ${{ steps.pr.outputs.agent }}
       number: ${{ steps.pr.outputs.number }}
       branch: ${{ steps.pr.outputs.branch }}
+      sha: ${{ steps.pr.outputs.sha }}
       role: ${{ steps.pr.outputs.role }}
       issue: ${{ steps.pr.outputs.issue }}
       verdict: ${{ steps.verdict.outputs.verdict }}
@@ -336,13 +337,13 @@ jobs:
           BRANCH: ${{ needs.reviewer.outputs.branch }}
           ROLE: ${{ needs.reviewer.outputs.role }}
           ISSUE: ${{ needs.reviewer.outputs.issue }}
+          head: ${{ needs.reviewer.outputs.sha }}
           AGENT: ${{ needs.reviewer.outputs.agent }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -uo pipefail
           R="$GITHUB_REPOSITORY"
           gh pr edit "$NUM" -R "$R" --remove-label status:owner >/dev/null 2>&1 || true
-          head=$(gh pr view "$NUM" -R "$R" --json headRefOid --jq .headRefOid)
           # `spec-provisional` is long-lived: designer and verifier read the spec from it and
           # the spec agent pushes to it. Deleting it on merge would stop every run.
           del=--delete-branch
@@ -350,10 +351,14 @@ jobs:
           # A plain merge, not `--auto`. This job runs only after `ci` was green (rework.yaml
           # dispatches the review then) and the `reviewer` status was just posted, so every
           # required check should already pass; the retries cover GitHub recomputing the merge
-          # state. `--match-head-commit` refuses a commit pushed after the review.
+          # state. `--match-head-commit` gets the SHA the reviewer read, so a commit pushed
+          # after the review is refused, not merged unreviewed.
           merged=false
           for try in 1 2 3; do
+            [ -n "$head" ] || break
             if gh pr merge "$NUM" -R "$R" --squash --match-head-commit "$head" $del; then merged=true; break; fi
+            # A failure after the merge itself (for example the branch delete) still merged.
+            [ "$(gh pr view "$NUM" -R "$R" --json state --jq .state)" = MERGED ] && { merged=true; break; }
             sleep 20
           done
           if [ "$merged" = true ]; then
@@ -368,8 +373,12 @@ jobs:
               now=$(gh api "repos/$R/git/ref/heads/spec-provisional" --jq .object.sha)
               if [ "$now" = "$head" ]; then
                 main=$(gh api "repos/$R/git/ref/heads/main" --jq .object.sha)
-                gh api -X PATCH "repos/$R/git/refs/heads/spec-provisional" -f sha="$main" -F force=true >/dev/null \
-                  && echo "spec-provisional reset to main ($main)"
+                if gh api -X PATCH "repos/$R/git/refs/heads/spec-provisional" -f sha="$main" -F force=true >/dev/null; then
+                  echo "spec-provisional reset to main ($main)"
+                else
+                  gh pr comment "$NUM" -R "$R" --body \
+                    "Merged, but resetting \`spec-provisional\` onto \`main\` was refused. The next batch PR may conflict; the orchestrator handles that (step 8)."
+                fi
               else
                 gh pr comment "$NUM" -R "$R" --body \
                   "\`spec-provisional\` moved after this review, so it was not reset onto \`main\`. The next batch PR may conflict; the orchestrator handles that (step 8)."

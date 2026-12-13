@@ -21,6 +21,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Stalled bot PRs, handled without Claude: the orchestrator agent's `gh` runs on the agent
+  # app's token, whose rights come from the app installation, so it is not relied on to
+  # dispatch workflows. This job re-dispatches the review (and with it the `merge` job) for a
+  # bot PR with green required checks and no usable verdict: no `reviewer` status, a review
+  # that ended without a verdict, or an approval that is still open an hour later.
+  unstick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
+      checks: read
+      actions: write
+    steps:
+      - name: Re-dispatch reviews for stalled bot PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          cutoff=$(date -u -d '1 hour ago' +%FT%TZ)
+          gh api "repos/$R/pulls?state=open&per_page=100" \
+              --jq '.[] | select(.draft | not) | select(.user.type == "Bot") | "\(.number) \(.head.sha)"' |
+          while read -r n sha; do
+            checks=$(gh api "repos/$R/commits/$sha/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.conclusion == "success") | .name | select(. == "rtl" or . == "sim" or . == "formal")] | unique | length')
+            [ "$checks" -ge 3 ] || continue
+            rev=$(gh api "repos/$R/commits/$sha/status" \
+              --jq '[.statuses[] | select(.context == "reviewer")][0] // {} | "\(.state // "none")|\(.description // "")|\(.updated_at // "")"')
+            IFS='|' read -r state desc at <<<"$rev"
+            case "$state" in
+              none) why="no review" ;;
+              failure) [ "$desc" = "Reviewer did not return a verdict" ] || continue; why="no verdict" ;;
+              success) [[ "$at" < "$cutoff" ]] || continue; why="approved but still open" ;;
+              *) continue ;;
+            esac
+            echo "PR #$n: $why; dispatching the reviewer"
+            gh workflow run reviewer.yaml -R "$R" -f pr="$n" || echo "dispatch failed for #$n"
+          done
+
   orchestrate:
     runs-on: ubuntu-24.04
     environment: agents
