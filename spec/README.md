@@ -15,10 +15,12 @@ checks against it; nothing here is inferred from the RTL.
 
 **Requirement IDs** have the form `<BLOCK>-<AREA>-<NNN>`, e.g. `UTX-FRM-001`: `<BLOCK>` and
 `<AREA>` are two to four upper-case letters each and `<NNN>` is exactly three digits. That is
-the whole shape — it is stated here and nowhere else, and `emet.md`'s grammar and the compiler
-that reads it match it exactly, so a block whose usual name begins with a digit takes an
-alphabetic `<BLOCK>` of its own (10BASE-T's is `ETH`, never `10BT`). IDs are permanent: a
-removed requirement is marked **Withdrawn** with the date, never deleted or renumbered.
+the whole shape, and it is stated here and nowhere else: `emet.md`'s grammar gives `req-id` as
+a pointer back to this paragraph rather than as a second copy to drift from it, and the
+compiler that reads that grammar matches the shape above exactly. So a block whose usual name
+begins with a digit takes an alphabetic `<BLOCK>` of its own (10BASE-T's is `ETH`, never
+`10BT`). IDs are permanent: a removed requirement is marked **Withdrawn** with the date, never
+deleted or renumbered.
 
 **Every requirement** has three parts:
 
