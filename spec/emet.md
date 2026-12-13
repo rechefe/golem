@@ -22,8 +22,9 @@ One of the compiler's own labels has changed, and it now reaches checks the file
 unnamed. One block can owe more than one range check — one for a `<count>`, one for each partial
 operator the block writes — and the single `<LABEL>__range` could not be emitted twice in one
 module, so the checks are numbered, per block: the k-th is `<OWNER>__range<k>`, counting from 0
-in the order of the sites in that block's source, where `<OWNER>` is the property that writes the
-operator or the literal `emet` for one the `unit` block writes ("Range checks are numbered").
+in the order of the sites in that block's source, where `<OWNER>` is the block that owes the
+check — a property's label, or the literal `emet` for a check the `unit` block owes, in its
+`reset <expr>` or in a unit-level `let` ("Range checks are numbered").
 Every `at`, `within` and `hold` in `spec/` owes exactly one of them, its `count >= 1`, which is
 now `<LABEL>__range0`; none owes a second, because no property here subtracts or divides, and
 `UTX`'s `unit` block owes none. No requirement's meaning changes — a check keeps its window and
@@ -215,10 +216,10 @@ unit UTX golem_uart_tx {
 - `let <name> = <expr>;` — a named abbreviation, available to every property in the file. Its
   expression may use the unit's ports and another unit-level `let`, declared before it or after
   it: the declarations above have no order, and the `reset <expr>` may use a `let` the same way.
-  A property-level `let` may name another in its own block the same way, before it or after it;
-  only a `sample` is restricted to names declared above it. A reference cycle among `let`s is a
-  spec bug and the compiler reports it — one defined from itself, directly or around a ring,
-  denotes no value.
+  A property-level `let` may name another in its own block the same way, before it or after it.
+  The one order a declaration must respect is a `sample`'s on the *samples* it names, stated with
+  the `sample` bullet below. A reference cycle among `let`s is a spec bug and the compiler reports
+  it — one defined from itself, directly or around a ring, denotes no value.
 
 **At most one `unit` block per block spec**, and every property in that file attaches to it.
 All four cases are decided, so that none of them is settled by what a compiler happens to do:
@@ -252,8 +253,10 @@ A property block contains, in this order:
 - `let <name> = <expr>;` — an abbreviation local to the property. Unlike a `sample` it is
   combinational: it takes the value its signals have at the edge where it is used.
 - `sample <name> = <expr>;` — latched at the firing edge (above). Legal only in a property
-  whose pattern has a trigger. A `sample` may refer to a `let`, to a unit-level `let` and to a
-  sample declared before it, but never to `$t` or `$n`.
+  whose pattern has a trigger. A `sample` may refer to a `let` of either scope, declared before
+  it or after it, and to a sample declared before it, but never to `$t` or `$n`. The restriction
+  is on samples alone: a sample's value is latched from the samples already latched at that
+  firing edge, and a `let` is combinational and has no such order.
 - A block with no pattern statement is a **cover-only** block: its covers are evaluated at
   every edge from edge 2 on. This is how a requirement asks for a directed scenario without
   asserting anything new.
@@ -825,8 +828,7 @@ not an exception: that expression is evaluated over the cover window, so its ran
 there ("Arithmetic does not wrap"), and that check belongs to the property and not to the cover
 — a divide by zero in a scenario one asked to see is still a divide by zero. It is numbered with
 the property's other range checks, after those of its declarations and of its pattern statement,
-where it has one ("Range checks are
-numbered").
+where it has one ("Range checks are numbered").
 
 - Formal: W = the property's cover window (`L_busy`, or `emet_started`), and the compiler
   emits `LABEL_cover_<tag>: cover (<cond>);`. The `cover` task of the block's SymbiYosys job
