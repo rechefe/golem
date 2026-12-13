@@ -3,7 +3,9 @@
 #
 # Security:
 #  - Runs only when the label was added by an allowed actor AND the issue was written by one,
-#    so text from strangers never becomes a prompt.
+#    so text from strangers never becomes a prompt. `workflow_dispatch` skips that `if:`, so
+#    for dispatched runs (rework.yaml, reviewer.yaml, as github-actions[bot]) this rests on
+#    the author checks in those two callers. A new dispatcher must check the author too.
 #  - The Claude token lives in the `agents` environment, readable only from `main`.
 #  - claude-code-action re-checks that the actor has write access (bots only via allowed_bots).
 #
@@ -76,12 +78,18 @@ jobs:
           ROLE: ${{ steps.ctx.outputs.role }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # A `run:` step without `shell:` gets `bash -e`, not pipefail, so a failed `gh api`
+          # below would leave `jq` exiting 0 on empty input and reset the count to 1.
+          set -eo pipefail
+          # Invariant: gh paginates and slurps, jq filters, and the pipe fails closed.
           # `--paginate` without `--slurp` runs `--jq` per page, so past 30 comments this
           # emitted one number per page and `$((prev + 1))` became a bash arithmetic error --
           # on exactly the long-lived issues where the cap matters. `--slurp` gives one array
-          # of pages; `.[][]` flattens it.
+          # of pages; `.[][]` flattens it. gh >= 2.100 refuses `--slurp` together with `--jq`,
+          # so the filter runs in a separate `jq` (#32).
           prev=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --paginate --slurp \
-            --jq '[.[][] | select(.user.login=="github-actions[bot]" and (.body|startswith("Attempt ")))] | length')
+            | jq '[.[][] | select(.user.login=="github-actions[bot]" and (.body|startswith("Attempt ")))] | length')
+          [ -n "$prev" ] || { echo "comment count failed"; exit 1; }
           n=$((prev + 1))
           if [ "$n" -gt 3 ]; then
             gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --add-label status:stuck --remove-label "agent:$ROLE,status:running" || true
@@ -114,6 +122,9 @@ jobs:
       - name: Install OSS CAD Suite
         if: steps.attempt.outputs.go == 'true'
         uses: YosysHQ/setup-oss-cad-suite@c7845bc0d335c8076aa22047e85972caa8a916df # v4.1.0
+        with:
+          # Authenticated release lookup: shared runner IPs hit the unauthenticated API limit.
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install cocotb
         if: steps.attempt.outputs.go == 'true'
@@ -138,7 +149,9 @@ jobs:
         uses: anthropics/claude-code-action@cfc3eb22bfed5c26ef66e3223c982af27e4524de # v1.0.231
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          allowed_bots: claude
+          # github-actions: rework.yaml and reviewer.yaml dispatch with github.token, so their runs
+          # arrive as github-actions[bot] and were refused here before Claude started (#39).
+          allowed_bots: claude,github-actions
           display_report: true
           prompt: |
             You are the ${{ steps.ctx.outputs.role }} agent for ${{ github.repository }}.
@@ -224,7 +237,7 @@ jobs:
           # empty array yields the string "null", which passes `[ -n ]` and would DELETE
           # /comments/null.
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --paginate --slurp \
-            --jq "[.[][] | select(.user.login==\"github-actions[bot]\" and (.body|startswith(\"Attempt \")))] | last | .id // empty")
+            | jq -r '[.[][] | select(.user.login=="github-actions[bot]" and (.body|startswith("Attempt ")))] | last | .id // empty')
           [ -n "$id" ] && gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id" || true
 
       - name: Release dispatch label
