@@ -4,6 +4,10 @@
 #  - The workspace root is main (trusted CLAUDE.md, agents/). The PR head is checked out to
 #    pr-head/ as read-only material and nothing from it is executed.
 #  - Claude gets read tools and `gh pr` read/comment commands only; no general shell.
+#  - The review job's token is `contents: read`. Merging an approved PR happens in the
+#    separate `merge` job below, which runs no Claude and reads no PR content.
+#  - Both jobs run only when dispatched on the default branch (`if:` on each job), so a PR
+#    branch cannot be reviewed -- or merged -- by its own edited copy of this file.
 #  - PRs from forks never reach Claude: the check fails and the owner decides.
 #  - `github_token` is the job's own scoped token, NOT the Claude GitHub App. Anthropic's
 #    OIDC app-token exchange returned 401 here (it succeeds for the `issues`-triggered agent
@@ -49,12 +53,21 @@ concurrency:
 
 jobs:
   reviewer:
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     environment: agents
     timeout-minutes: 45
+    outputs:
+      skip: ${{ steps.pr.outputs.skip }}
+      bot: ${{ steps.pr.outputs.bot }}
+      agent: ${{ steps.pr.outputs.agent }}
+      number: ${{ steps.pr.outputs.number }}
+      branch: ${{ steps.pr.outputs.branch }}
+      role: ${{ steps.pr.outputs.role }}
+      issue: ${{ steps.pr.outputs.issue }}
+      verdict: ${{ steps.verdict.outputs.verdict }}
     permissions:
-      # write: an approved agent PR is merged by this job (no owner merge gate since 2026-12-13).
-      contents: write
+      contents: read
       pull-requests: write
       issues: write
       statuses: write
@@ -86,6 +99,7 @@ jobs:
           echo "number=$(jq -r .number /tmp/pr.json)" >> "$GITHUB_OUTPUT"
           echo "sha=$(jq -r .headRefOid /tmp/pr.json)" >> "$GITHUB_OUTPUT"
           branch="$(jq -r .headRefName /tmp/pr.json)"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
           role="${branch%%/*}"
           issue="$(jq -r '.body // ""' /tmp/pr.json | grep -oiE 'closes #[0-9]+' | head -n1 | grep -oE '[0-9]+' || true)"
           # A draft is never reviewed, on any path. A `[blocked]` PR is deliberately
@@ -111,28 +125,40 @@ jobs:
           esac
           bot=false
           case "$author" in 'claude[bot]'|app/claude) bot=true ;; esac
+          # Lane fence for the agent app's PRs. An approved bot PR merges with no human review,
+          # so a bot PR may change only its own role's lane (CLAUDE.md, "Lanes"). It is an
+          # allowlist, not a denylist: anything else -- the agents' own rules, `Makefile` (which
+          # defines every required check), `README.md`, `docs/` outside the TT datasheet -- is
+          # refused here, before Claude runs and before `agent`/`bot` are written, so no later
+          # step treats the PR as reviewable. `spec-provisional` is the spec batch branch.
+          if [ "$bot" = true ]; then
+            case "$role" in
+              spec|spec-provisional) lane='^spec/' ;;
+              designer) lane='^(rtl/|src/[^/]+\.v$|src/config\.json$|info\.yaml$|docs/info\.md$)' ;;
+              verifier) lane='^(formal/|test/)' ;;
+              *)        lane='^$' ;;
+            esac
+            outside=$(gh pr diff "$N" -R "$GITHUB_REPOSITORY" --name-only \
+              | grep -vE "$lane" | grep -vE '^\.gitignore$' || true)
+            if [ -n "$outside" ]; then
+              echo "Bot PR ($role) changes paths outside its lane:"; echo "$outside"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              gh api "repos/$GITHUB_REPOSITORY/statuses/$(jq -r .headRefOid /tmp/pr.json)" \
+                -f state=failure -f context=reviewer -f description="Agent PR changes files outside its lane"
+              list=$(sed 's/^/- `/; s/$/`/' <<<"$outside")
+              gh pr comment "$N" -R "$GITHUB_REPOSITORY" --body "This PR changes files outside the \`$role\` lane, so it cannot be reviewed or merged:
+
+          $list
+
+          Drop those changes from the PR. If the work needs them, move it inside the lane (for example a script under \`formal/\` rather than the root \`Makefile\`), or open an issue for the agent that owns those files."
+              exit 1
+            fi
+          fi
           echo "PR #$N: role=$role author=$author agent=$agent bot=$bot"
           echo "role=$role"   >> "$GITHUB_OUTPUT"
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
           echo "agent=$agent" >> "$GITHUB_OUTPUT"
           echo "bot=$bot"     >> "$GITHUB_OUTPUT"
-          # The agents' own rules are off limits to the agents. An approved bot PR merges with
-          # no human review, so a bot PR that touches them is refused here, before Claude runs,
-          # and never reaches the merge step. This workflow always runs from main, so a PR
-          # cannot edit this guard away.
-          if [ "$bot" = true ]; then
-            touched=$(gh pr diff "$N" -R "$GITHUB_REPOSITORY" --name-only \
-              | grep -E '^(\.github/|agents/|CLAUDE\.md$|PLAN\.md$)' || true)
-            if [ -n "$touched" ]; then
-              echo "Bot PR touches protected paths:"; echo "$touched"
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              gh api "repos/$GITHUB_REPOSITORY/statuses/$(jq -r .headRefOid /tmp/pr.json)" \
-                -f state=failure -f context=reviewer -f description="Agent PR changes the agents' own rules"
-              gh pr comment "$N" -R "$GITHUB_REPOSITORY" --body \
-                "This PR changes files no agent may change (\`.github/\`, \`agents/\`, \`CLAUDE.md\`, \`PLAN.md\`), so it cannot merge. Drop those changes, or close the PR and file an issue describing what should change."
-              exit 1
-            fi
-          fi
 
       - name: Checkout main (trusted)
         if: steps.pr.outputs.skip != 'true'
@@ -226,7 +252,7 @@ jobs:
       # points at the default branch, and `workflow_run.pull_requests` is empty on some runs.
       # Here the PR is already resolved, so the verdict acts on it directly.
       - name: Drive the agent PR on the verdict
-        if: '!cancelled() && steps.pr.outputs.agent == ''true'''
+        if: '!cancelled() && steps.pr.outputs.skip != ''true'' && steps.pr.outputs.agent == ''true'''
         env:
           GH_TOKEN: ${{ github.token }}
           NUM: ${{ steps.pr.outputs.number }}
@@ -269,29 +295,61 @@ jobs:
           echo "request_changes on PR #$NUM -> agent ($ROLE) on issue #$ISSUE"
           gh workflow run agent.yaml -R "$GITHUB_REPOSITORY" -f role="$ROLE" -f issue="$ISSUE"
 
-      # No owner merge gate (since 2026-12-13): an approved PR by the agent app merges itself.
-      # This covers agent PRs and the orchestrator's spec batch PR. The required checks still
-      # gate the merge; `--auto` waits for any that are pending, and the plain merge is the
-      # fallback when GitHub refuses auto-merge because the PR is already mergeable.
-      - name: Merge on approval
-        if: '!cancelled() && steps.pr.outputs.skip != ''true'' && steps.pr.outputs.bot == ''true'' && steps.verdict.outputs.verdict == ''approve'''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUM: ${{ steps.pr.outputs.number }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          set -uo pipefail
-          gh pr edit "$NUM" -R "$GITHUB_REPOSITORY" --remove-label status:owner >/dev/null 2>&1 || true
-          if gh pr merge "$NUM" -R "$GITHUB_REPOSITORY" --squash --auto --delete-branch \
-             || gh pr merge "$NUM" -R "$GITHUB_REPOSITORY" --squash --delete-branch; then
-            gh pr comment "$NUM" -R "$GITHUB_REPOSITORY" --body "Approved; merging. Review: $RUN_URL"
-          else
-            gh pr comment "$NUM" -R "$GITHUB_REPOSITORY" --body \
-              "Approved, but the merge was refused. The orchestrator checks it on its next run. Review: $RUN_URL"
-          fi
-
       - name: Fail on a non-approval
         if: '!cancelled() && steps.pr.outputs.skip != ''true'''
         env:
           VERDICT: ${{ steps.verdict.outputs.verdict }}
         run: '[ "${VERDICT:-}" = approve ]'
+
+  # No owner merge gate (since 2026-12-13): an approved PR by the agent app merges itself --
+  # agent PRs and the orchestrator's spec batch PR. A human's PR is reviewed and then waits
+  # for a human to merge it. Kept out of the review job so that the token holding
+  # `contents: write` never shares a job with Claude or with PR content.
+  merge:
+    needs: reviewer
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      needs.reviewer.outputs.skip != 'true' &&
+      needs.reviewer.outputs.bot == 'true' &&
+      needs.reviewer.outputs.verdict == 'approve'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    steps:
+      - name: Merge, or say why not
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUM: ${{ needs.reviewer.outputs.number }}
+          BRANCH: ${{ needs.reviewer.outputs.branch }}
+          ROLE: ${{ needs.reviewer.outputs.role }}
+          ISSUE: ${{ needs.reviewer.outputs.issue }}
+          AGENT: ${{ needs.reviewer.outputs.agent }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          R="$GITHUB_REPOSITORY"
+          gh pr edit "$NUM" -R "$R" --remove-label status:owner >/dev/null 2>&1 || true
+          # `spec-provisional` is long-lived: designer and verifier read the spec from it and
+          # the spec agent pushes to it. Deleting it on merge would stop every run.
+          del=--delete-branch
+          [ "$BRANCH" = spec-provisional ] && del=
+          # `--auto` waits for any required check still pending; the plain merge is the fallback
+          # when GitHub refuses auto-merge because the PR is already mergeable.
+          if gh pr merge "$NUM" -R "$R" --squash --auto $del || gh pr merge "$NUM" -R "$R" --squash $del; then
+            gh pr comment "$NUM" -R "$R" --body "Approved; merging. Review: $RUN_URL"
+            exit 0
+          fi
+          mergeable=$(gh pr view "$NUM" -R "$R" --json mergeable --jq .mergeable || echo UNKNOWN)
+          if [ "$mergeable" = CONFLICTING ] && [ "$AGENT" = true ] && [ -n "$ISSUE" ]; then
+            gh pr comment "$NUM" -R "$R" --body \
+              "Approved, but it conflicts with \`main\`. Sending it back to the $ROLE agent to merge \`main\` into the branch and resolve the conflict. Review: $RUN_URL"
+            gh workflow run agent.yaml -R "$R" -f role="$ROLE" -f issue="$ISSUE"
+          else
+            gh pr comment "$NUM" -R "$R" --body \
+              "Approved, but the merge was refused (mergeable: $mergeable). The orchestrator checks it on its next run. Review: $RUN_URL"
+          fi
+          exit 1

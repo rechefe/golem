@@ -68,13 +68,16 @@ lane. Mismatches become spec clarifications. Role instructions live in `agents/`
 
 The project runs fully autonomously; nothing waits for the owner.
 
-- Every PR, behaviour-changing spec PRs included, merges when `ci` is green and the reviewer
-  approves (`reviewer.yaml`).
+- Every PR by the agent app, behaviour-changing spec PRs and the spec batch included, merges
+  when `ci` is green and the reviewer approves (`reviewer.yaml`). A human's PR is reviewed the
+  same way and then waits for a human to merge it.
 - An issue stuck after 3 failed attempts, a blocked issue, and any open design question are
   decided by the orchestrator, which records each one in a `Decision:` comment.
 - Weakened or deleted properties: listed in the weekly digest.
-- The agents' own rules (`.github/`, `agents/`, `CLAUDE.md`, `PLAN.md`) stay off limits to
-  every agent: `reviewer.yaml` refuses an agent PR that touches them.
+- Each agent PR may change only its role's lane (`CLAUDE.md`, "Lanes"): `reviewer.yaml`
+  refuses one that touches anything else, so the agents' own rules (`.github/`, `agents/`,
+  `CLAUDE.md`, `PLAN.md`) and the `Makefile` that defines the required checks stay out of
+  their reach.
 
 ### Budget
 

@@ -81,9 +81,13 @@ pick the smaller change.
    It goes through the reviewer like any PR and merges itself on approval.
 8. **Stalled PRs**: an open, non-draft PR by the agent app whose head commit has green `ci`
    but no `reviewer` status, or a review that ended without a verdict, or an approval whose
-   merge was refused: dispatch a fresh review with `gh workflow run reviewer.yaml -f pr=<n>`
-   (at most once per PR per day). A PR that is still red after its issue's three attempts is
-   handled by step 2.
+   merge was refused for a reason other than a conflict: dispatch a fresh review with
+   `gh workflow run reviewer.yaml -f pr=<n>` (at most once per PR per day). An approved PR
+   still open after 6 hours with green checks: run `gh pr merge <n> --squash` once and, if it
+   is refused, say why in a comment. A PR that conflicts with `main`: send it back to its agent
+   (add its `agent:<role>` label) to merge `main` in. A PR refused for changing files outside
+   its lane is the agent's to fix; send it back the same way. A PR that is still red after its
+   issue's three attempts is handled by step 2.
 9. **Questions addressed to the owner**: a PR or issue comment that asks the owner to decide
    something (including older ones mentioning `@rechefe`) is yours to answer. Decide it in a
    `Decision:` comment and, if an agent must act on it, re-dispatch that agent.

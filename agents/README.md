@@ -29,6 +29,14 @@ repository; no agent runs in them.
 
 ## The whole loop
 
+**Since 2026-12-13 nothing in the loop waits for the owner.** An approved PR by the agent
+app merges itself (`reviewer.yaml`, `merge` job); the orchestrator decides stuck and blocked
+issues and open design questions in `Decision:` comments; and a bot PR that changes anything
+outside its role's lane (`CLAUDE.md`, "Lanes") is refused before review. Agent pushes go out
+as `claude[bot]` (`agent.yaml` checks out with `persist-credentials: false`), so gap 3 below
+describes the history, not the current push identity. Where older text in this file mentions
+the owner, read it as history.
+
 ```mermaid
 flowchart TD
     cron["schedule: 04:00 UTC daily"] --> orch
@@ -110,7 +118,7 @@ Four details carry the design:
 - **Only a real `request_changes` sends the agent back.** A reviewer that finished without a
   verdict — an OIDC 401, a timeout — did not judge the work, and charging that to the issue's
   three attempts would march a sound PR to `status:stuck` with nothing wrong in it. That case
-  pings the owner and stops. Nor is a draft ever reviewed: a `[blocked]` PR is deliberately
+  comments and stops; the orchestrator's step 8 re-dispatches the review. Nor is a draft ever reviewed: a `[blocked]` PR is deliberately
   incomplete, and `request_changes` on it would send the agent back at unchanged issue text.
 - **The reviewer had to become dispatch-only.** It was `pull_request_target`, and no such run
   was created for either of the agent's `GITHUB_TOKEN` pushes on `spec/3-workload-study` (gap 3
@@ -119,7 +127,8 @@ Four details carry the design:
 
 **The loop cannot run away**, and the attempt counter is the only thing making that true, so
 two rules protect it. `agent.yaml` counts `Attempt N/3` comments on the issue and, past the
-cap, labels it `status:stuck` and pings the owner instead of running. A blocked outcome
+cap, labels it `status:stuck` instead of running, and the orchestrator's step 2 rewrites,
+splits or closes it. A blocked outcome
 withdraws its own attempt comment — free to report a wall — and that is a hole in the bound
 unless the PR really is a draft: a non-draft PR left red would come back through `ci` red →
 agent → blocked → counter reset, forever. So the withdrawal happens only when a draft PR for
@@ -145,7 +154,7 @@ stateDiagram-v2
     running --> running: rework, PR red or request_changes
     running --> stuck: 3 attempts used
     running --> closed: PR merged — the label is not cleared
-    stuck --> [*]: owner decides
+    stuck --> [*]: orchestrator decides
     closed --> [*]
 ```
 
@@ -170,31 +179,33 @@ the orchestrator's step 1 now counts only runs that started an agent. See gap 6.
 
 ```mermaid
 flowchart TD
-    a["1. Budget: count agent runs in the last 24h that started an agent"] --> d["2. Stuck check: 3 attempts and no merged PR, label status:stuck, ping owner"]
-    d --> c["3. Blocked: read each status:blocked reason — file the prerequisite, rewrite the issue, or ask the owner. Never re-dispatch unchanged"]
+    a["1. Budget: count agent runs in the last 24h that started an agent"] --> d["2. Stuck check: 3 attempts and no merged PR, label status:stuck, then rewrite, split or close it"]
+    d --> c["3. Blocked: read each status:blocked reason — file the prerequisite, rewrite the issue, or decide the open question. Never re-dispatch unchanged"]
     c --> b{"at AGENT_RUNS_PER_DAY?"}
     b -->|"yes — skip steps 4 and 5"| g
     b -->|no| e["4. Rework: backstop for what rework.yaml's events missed"]
     e --> f["5. Dispatch: status:ready, oldest milestone first, one issue per role. A parked status:running issue holds its role's slot — say so"]
     f --> g["6. Plan ahead: file missing issues from PLAN.md and merged spec only"]
     g --> h["7. Spec batch: keep one PR open from spec-provisional to main"]
+    h --> i["8. Stalled PRs: re-dispatch a missing or failed review, and chase approved PRs that did not merge"]
+    i --> j["9. Questions addressed to the owner: decide them in a Decision: comment"]
 ```
 
 Two consequences worth internalising:
 
 - **One issue per role at a time.** If a spec issue is already `status:running`, no other spec
   issue is dispatched, however many are `status:ready`. Seven queued spec issues therefore
-  take about seven daily runs — and an issue parked on an owner decision holds the slot
-  indefinitely, which is why step 5 now says so out loud when it happens.
+  take about seven daily runs — and an issue whose PR has stalled holds the slot until step 5
+  unsticks it.
 - **Scope is not invented.** Step 6 may only draw on `PLAN.md` and requirements already merged
   into `spec/` on `main`.
 
 **On Sundays it has a second mode.** `orchestrator.yaml` branches on the day of the week — or
 on the `digest` boolean of a manual dispatch — and opens a `Digest YYYY-Www` issue: merged PRs
-per milestone, milestone status, agent runs against budget, open `status:stuck` issues, spec
-PRs awaiting the owner, and **every `## Weakened properties` section merged that week**. That
-last one matters: `CLAUDE.md` requires a PR that removes or loosens a property to declare it,
-and the digest is the only place those declarations reach a human.
+per milestone, milestone status, agent runs against budget, open `status:stuck` issues, every
+`Decision:` the orchestrator made, and **every `## Weakened properties` section merged that
+week**. That last one matters: `CLAUDE.md` requires a PR that removes or loosens a property to
+declare it, and the digest is where those declarations are collected.
 
 ## Inside a worker agent run
 
@@ -204,7 +215,7 @@ flowchart TD
     guard -->|"label not agent:*, or sender or issue author not trusted"| skip(["skipped"])
     guard -->|pass| count["count previous Attempt comments"]
     count --> n{"attempt > 3?"}
-    n -->|yes| stuck["label status:stuck, ping owner, stop"]
+    n -->|yes| stuck["label status:stuck, stop; the orchestrator decides"]
     n -->|no| post["comment: Attempt N/3 with the run URL"]
     post --> model{"which model?"}
     model -->|"spec, or 3rd attempt"| opus["Opus"]
@@ -386,7 +397,7 @@ git history and the open issues before trusting it.
    files, and `outcome: blocked` labels the issue `status:blocked`, withdraws the attempt
    comment so the block is free, and opens a draft `[blocked]` PR that `ci` skips and
    `rework.yaml` leaves alone. The orchestrator's step 3 decides: file the prerequisite,
-   rewrite the issue, or ask the owner. Issue #8 is the case that motivated it — a designer
+   rewrite the issue, or decide the open question. Issue #8 is the case that motivated it — a designer
    run that concluded `success`, opened no PR, and stranded its issue for a day, because the
    issue as written required `make ci` green while forbidding the `test/` edit that would
    make it so.
