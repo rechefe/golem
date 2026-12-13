@@ -1,7 +1,11 @@
 # emet — the property language
 
 Status: **v0.** Frozen at the 2026-10-10 milestone. Every check in this directory that can be
-written as a property of a clocked interface is written in emet.
+written as a property of a clocked interface is written in emet. No syntax and no pattern's
+meaning has changed since the freeze; what has changed is that three cases this file used to
+leave unstated are now compiler errors rather than silent reinterpretations — an overflowing
+sized literal, an operand of `!`, `&&`, `||` or `->` wider than one bit, and a replication
+count that is zero or not a literal. No property in `spec/` is written any of those ways.
 
 emet is small on purpose: six pattern types and one directive, one compile target, and no way
 to say anything that a plain-Verilog monitor cannot check. A property written here means the
@@ -185,13 +189,17 @@ unit UTX golem_uart_tx {
   human reads, this block is what the compiler reads, and a mismatch is a spec bug.
 - `let <name> = <expr>;` — a named abbreviation, available to every property in the file.
 
-A block spec that carries properties has exactly one `unit` block, and every property in that
-file attaches to it. A block spec with **no** properties needs no `unit` block and compiles to
-no monitor: `spec/top.md` is one today, a pin map whose requirements all keep prose Acceptance
-lines. A `unit` block with no properties under it is not an error either — it is what a file
-looks like between declaring its interface and converting its first requirement — and it too
-compiles to no monitor; there is nothing to check. Two `unit` blocks in one file is an error,
-and so is a property in a file that has none.
+**At most one `unit` block per block spec**, and every property in that file attaches to it.
+All four cases are decided, so that none of them is settled by what a compiler happens to do:
+
+1. One `unit` block and one or more properties — the ordinary case. One monitor.
+2. No `unit` block and no properties: legal, and compiles to no monitor. `spec/top.md` is one
+   today, a pin map whose requirements all keep prose Acceptance lines.
+3. One `unit` block and no properties under it: legal, and compiles to no monitor too — there
+   is nothing to check. It is what a file looks like between declaring its interface and
+   converting its first requirement.
+4. Two `unit` blocks in one file, or a property in a file with no `unit` block: a spec bug, and
+   the compiler reports it.
 
 ### The property block
 
@@ -274,38 +282,60 @@ combinationally, plus one operator Verilog does not have.
 concatenation `{a, b}` and replication `{n{a}}`, bit-select `a[i]` and constant part-select
 `a[i:j]`, and implication `->`.
 
+- `& | ^` are each **both** a binary operator and a unary reduction, as in Verilog, told apart
+  by position: `a & b` is bitwise and, `&a` is and over every bit of `a`. The three reductions
+  `&a`, `|a`, `^a` are the only way to collapse a vector to one bit without comparing it, and
+  are what "Conditions are one bit" below sends a wider expression to.
 - `a -> b` is implication. It binds looser than everything else and is right-associative;
   parenthesise it inside a larger expression. Verilog has no binary `->` in expressions, so
   nothing is being redefined; the compiler emits `(!(a) || (b))`.
-- Not available: `===`, `!==`, `<<`, `>>`, function calls, system functions, `$past`. The
-  x-sensitive comparisons are out because formal has no x; the shifts are out because they
-  wrap silently and `*` says what is meant.
+- Not available: `===`, `!==`, `<<`, `>>`, the negated reductions `~&`, `~|`, `~^`, function
+  calls, system functions, `$past`. The x-sensitive comparisons are out because formal has no
+  x; the shifts are out because they wrap silently and `*` says what is meant; the negated
+  reductions are out because `!(&a)` already says it and one spelling is enough.
 
 **Values are unsigned integers.** There are no signed values and no negative numbers.
 
 **Arithmetic does not wrap.** The widths below are chosen so that every intermediate result
 fits exactly: `T = divisor + 1` with a 16-bit `divisor` is 17 bits wide and reaches 65536, as
 `spec/uart_tx.md` says it must. `/` and `%` are floor division and remainder on non-negative
-integers. For every subtraction **a spec writes** the compiler emits a `__range` check, live in
-the same window as the property's own check, that the left operand is at least the right:
-`$t - 1` may not underflow silently. The rule is about the expressions a spec writes and not
-about the Verilog the compiler writes for its own bookkeeping; the `onehot`/`mutex` codegen is
-the one place that relies on a wrap, and says so where it is written.
+integers. For every subtraction **a spec writes** the compiler emits a `__range` check that the
+left operand is at least the right: `$t - 1` may not underflow silently.
+
+That check is live **wherever its subtraction is evaluated**, which is not always where the
+property's own check is. A subtraction inside a `<count>` or a `sample` is evaluated at the
+firing edge, so its `__range` fires at the firing edge, exactly as `count >= 1` does ("Counts
+are at least 1"); a subtraction anywhere else in a pattern is evaluated at the edges of that
+pattern's window W, so its `__range` fires over W. A `let` is combinational and is evaluated
+wherever it is used, so a subtraction inside one is checked at each of those places. Pinning
+the check to the evaluation is the whole of it: `sample X = a - b;` latches at the firing edge,
+and a check that fired later would be testing operands the latched value never saw.
+
+The rule is about the expressions a spec writes and not about the Verilog the compiler writes
+for its own bookkeeping; the `onehot`/`mutex` codegen is the one place that relies on a wrap,
+and says so where it is written.
 
 **Widths are structural.** Every expression has a width, computed from its leaves upwards, and
 no expression is narrower than one bit:
 
-- A **sized** literal `w'dN` is `w` bits. An **unsized** literal is as wide as its own value
-  needs — `0` and `1` are 1 bit, `10` is 4 — never Verilog-2005's 32; the compiler emits every
-  literal with an explicit size.
+- A **sized** literal `w'dN` is `w` bits, and `N` must fit in them: `3'd9` is a compiler error,
+  not Verilog's silent `3'd1`. A truncating literal is a silent value change, which is what
+  "Arithmetic does not wrap" above forbids everywhere else, and the error is how this paragraph
+  leaves no value as well as no width unaccounted for. An **unsized** literal is as wide as its
+  own value needs — `0` and `1` are 1
+  bit, `10` is 4 — never Verilog-2005's 32; the compiler emits every literal with an explicit
+  size.
 - A port is as wide as its `unit` block declares; a `let` or a `sample` is as wide as its
   defining expression. `$t` and `$n` are `Wn` bits, the firing counter's width below.
-- `a + b` is max(wa,wb)+1 bits, `a * b` is wa+wb, `a - b` is wa — exact because of the
-  `__range` check above — and `a / b`, `a % b` are wa.
+- `a + b` is max(wa,wb)+1 bits, `a * b` is wa+wb, `a - b` is max(wa,wb) — wide enough to hold
+  both operands untruncated, so the `__range` check above tests the operands a spec wrote and
+  not a narrowing of them — and `a / b`, `a % b` are wa.
 - `~a` is wa bits; `a & b`, `a | b`, `a ^ b` are max(wa,wb) with the narrower operand
-  zero-extended; `c ? a : b` is max(wa,wb) and `c` is one bit.
-- `{a, b}` is wa+wb bits, `{n{a}}` is n*wa for a constant n of at least 1, `a[i]` is 1 bit and
-  `a[i:j]` is i-j+1.
+  zero-extended; `c ? a : b` is max(wa,wb), also with the narrower operand zero-extended, and
+  `c` is one bit.
+- `{a, b}` is wa+wb bits and `{n{a}}` is n*wa, where `n` is an integer literal of at least 1: a
+  replication whose `n` is `0`, or is anything other than a literal, is a compiler error and not
+  a one-bit result. `a[i]` is 1 bit and `a[i:j]` is i-j+1.
 - Every comparison is one bit, with its operands zero-extended to the wider of the two, and so
   are `!a`, `a && b`, `a || b`, `a -> b` and the reductions `&a`, `|a`, `^a`.
 
@@ -313,16 +343,45 @@ A width is a property of an expression's **shape** and never of the values it ca
 `sample F = {1'b1, data, 1'b0}` in `UTX-FRM-001` is 10 bits, and stays 10 bits if that leading
 constant is written as a zero, which is what keeps `F[9]` the bit the spec means.
 
-The one width a *value range* fixes is `Wn`, because the firing registers of the next section
-hold a number and not an expression: `Wn` is the width of the largest value `<count>` can take.
-`UTX-HSK-003`'s `at 10 * T + 1 after accept`, with `sample T = divisor + 1` over a 16-bit
-`divisor`, reaches 655361, so `L_t` and `L_n` are 20 bits wide — not the 50 a 32-bit unsized
-literal would give. Narrowing from the count expression's own 22 bits loses nothing: a
+**Maxima are computed the same way.** One number in a monitor is fixed by a value range and not
+by a shape — `Wn`, because the firing registers of the next section hold a number and not an
+expression — so the range is computed as explicitly as the width is. Every expression has a
+**maximum**, the largest value it can take, computed from its leaves upwards beside its width:
+
+- A literal's maximum is its own value. A port's is 2^w − 1 for the width `w` its `unit` block
+  declares: a port ranges over everything its width holds, because emet has no `assume` and so
+  nothing here constrains an input. A `let`'s or a `sample`'s is its defining expression's.
+- An operator's maximum is that operator applied to its operands' maxima, with the exceptions
+  in the two bullets below: `a + b` is max_a + max_b, `a * b` is max_a · max_b, `{a, b}` is
+  max_a · 2^wb + max_b, `{n{a}}` is that same rule over its n copies, and `c ? a : b` is the
+  larger of max_a and max_b. `a - b`, `a / b` and `a % b` take max_a, which none of them can
+  exceed.
+- Four forms are not monotone in their operands' maxima and take instead the largest value
+  their own width admits, 2^w − 1 for a result `w` bits wide: `~a`, and the bitwise `a & b`,
+  `a | b`, `a ^ b`.
+- Everything one bit wide has maximum 1: every comparison, `!a`, `a && b`, `a || b`, `a -> b`,
+  the reductions `&a`, `|a`, `^a`, and `a[i]`. A part-select `a[i:j]` has 2^(i−j+1) − 1.
+- `$t` and `$n` have no maximum and need none: a count may not mention either ("Counts are at
+  least 1"), so the recursion that computes `Wn` never reaches one.
+
+`Wn` is the number of bits the maximum of a pattern's `<count>` needs: ⌈log2(max + 1)⌉, and at
+least 1. `UTX-HSK-003`'s `at 10 * T + 1 after accept`, with `sample T = divisor + 1` over a
+16-bit `divisor`, has maximum 10 · 65536 + 1 = 655361, so `L_t` and `L_n` are 20 bits wide —
+not the 50 a 32-bit
+unsized literal would give. Narrowing from the count expression's own 22-bit structural width
+loses nothing: every maximum above fits the width its expression's shape gives it, so a
 structural width always covers the value range underneath it.
 
 **Conditions are one bit.** The expression in an `invariant`, a trigger, a release, a pattern
 body, an `onehot`/`mutex` entry or a `cover` must be 1 bit wide. Compare wider expressions
 explicitly: `invariant state` is a compiler error, `invariant state == 3'd2` is a property.
+
+**So are the operands of `!`, `&&`, `||` and `->`.** The same rule one level down, and it is
+deliberate: `invariant state && ready` is a compiler error exactly as `invariant state` is,
+rather than quietly meaning `(state != 0) && ready`, and the same goes for `!state` and for
+`state -> y`. A wider expression is collapsed where a reader can see it — compare it
+(`state == 3'd2`), or reduce it (`|state` for "any bit set", `&state` for "all of them"). The
+bitwise `~ & | ^` are the operators that take wide operands; the logical ones do not.
 
 **Counts are at least 1.** A count expression may mention ports, `let`s and `sample`s — all
 evaluated at the firing edge, so the compiler substitutes a sample's defining expression there
@@ -503,8 +562,10 @@ A one-hot over the bits of a vector is written as a list of bit-selects; emet ha
 form.
 
 `L_bits - 1` is the compiler's own bookkeeping, which is the wrap "Expressions" exempts: with
-`L_bits` zero it is all ones, and the `(0 & ~0) == 0` that falls out is exactly `mutex`'s legal
-"none of them" case. It carries no `__range` check.
+`L_bits` zero it is `{K{1'b1}}`, and the `(0 & {K{1'b1}}) == 0` that falls out is exactly
+`mutex`'s legal "none of them" case. It carries no `__range` check. The all-ones is written
+with its width rather than as `~0`, because an unsized `0` is one bit here and `~0` would then
+be a single `1`.
 
 ## The cover directive
 
