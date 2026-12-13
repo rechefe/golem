@@ -22,7 +22,15 @@ module uart_tx_formal (
       .ready  (ready)
   );
 
-  // The first sampled edge applies clear, so the DUT starts from a defined state.
+  // The first sampled edge applies clear, so the DUT starts from a defined state; past_valid
+  // and past_clear below also gate the UTX-RST-001 check two blocks down.
+  // #23: this one-edge assume is NOT the anchor to carry forward as-is. UTX-RST-002
+  // (spec/uart_tx.md, added by #27 -- open, unmerged -- which answers #22) asks for `clear`
+  // sampled at edges 1 *and* 2: edge 1 anchors the state edge 2 reads, and edge 2 is what fires
+  // UTX-RST-001 once this file is retired for the generated `emet_utx` monitor, since no
+  // firing happens at edge 1 (spec/emet.md, "The execution model" -- that file is added by
+  // #21, open and unmerged, and does not exist on `main` yet). When this file is retired,
+  // carry a two-edge assume into the .sby harness; do not reproduce this single-edge one.
   reg past_valid = 1'b0;
   reg past_clear = 1'b0;
   always @(posedge clock) begin
@@ -100,7 +108,14 @@ module uart_tx_formal (
       if (m_done) UTX_HSK_003: assert (ready);
 
       // UTX-HSK-004 / UTX-HSK-001: no frame in progress => ready, so no frame starts
-      // without an accept edge.
+      // without an accept edge. This traces directly to UTX-HSK-004's prose Acceptance line
+      // (spec/uart_tx.md:72-73), which is already the *global* form asserted here.
+      // #23: once #21 (open, unmerged) converts spec/uart_tx.md to emet blocks, UTX-HSK-004's
+      // property becomes *local* -- it pins `ready` from an idle edge through the next accept
+      // edge, and on its own is satisfied by a design that holds `ready = 0` until the first
+      // `clear`. This global assert must be carried forward (or an equivalent added) when this
+      // file is retired; it depends on the anchor above, and needs UTX-RST-002 (#27) in place,
+      // not just #22, to rule that design out.
       if (!active && !past_clear) UTX_HSK_004: assert (ready);
     end
   end
