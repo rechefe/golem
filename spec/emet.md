@@ -8,7 +8,11 @@ evaluated rather than in the property's check window — both so that a width re
 alone. Three cases the file used to leave unstated are now compiler errors rather than silent
 reinterpretations: an overflowing sized literal, an operand of `!`, `&&`, `||` or `->` wider
 than one bit, and a replication count that is zero or not a literal. No property in `spec/` is
-written any of those ways, and none of them changes meaning.
+written any of those ways, and none of them changes meaning. Two things are additions rather
+than changes, and a compiler author diffing their own against this file should read them: how an
+expression's **maximum** is computed, which is what fixes `Wn` where the file used to pin it
+with an example and an assertion, and the label `<LABEL>__range_<k>` for a subtraction's check,
+which the file used to leave unnamed.
 
 emet is small on purpose: six pattern types and one directive, one compile target, and no way
 to say anything that a plain-Verilog monitor cannot check. A property written here means the
@@ -305,14 +309,40 @@ fits exactly: `T = divisor + 1` with a 16-bit `divisor` is 17 bits wide and reac
 integers. For every subtraction **a spec writes** the compiler emits a `__range` check that the
 left operand is at least the right: `$t - 1` may not underflow silently.
 
-That check is live **wherever its subtraction is evaluated**, which is not always where the
-property's own check is. A subtraction inside a `<count>` or a `sample` is evaluated at the
-firing edge, so its `__range` fires at the firing edge, exactly as `count >= 1` does ("Counts
-are at least 1"); a subtraction anywhere else in a pattern is evaluated at the edges of that
-pattern's window W, so its `__range` fires over W. A `let` is combinational and is evaluated
-wherever it is used, so a subtraction inside one is checked at each of those places. Pinning
-the check to the evaluation is the whole of it: `sample X = a - b;` latches at the firing edge,
-and a check that fired later would be testing operands the latched value never saw.
+That check is live **wherever its subtraction is evaluated**. What fixes that is where the
+compiler's emitted Verilog evaluates the expression the subtraction sits in, which is not
+always the window of the property's own check, and is not read off where the expression sits in
+the pattern:
+
+| A subtraction in                          | Its `__range` is live at                     |
+|-------------------------------------------|----------------------------------------------|
+| a `<count>` or a `sample` expression      | the firing edge                              |
+| a `<trigger>`                             | `emet_started`                               |
+| the `<release>` of `stable ... until`     | `L_busy`                                     |
+| the `<cond>` of `at`                      | `L_live && L_t == L_n`                       |
+| the `<cond>` of `within` or of `hold`     | `L_live`                                     |
+| the `<expr>` of `stable`                  | the firing edge, and `L_live`                |
+| an `invariant`, an `onehot`/`mutex` entry | `emet_started`                               |
+| a `cover` condition                       | the cover window: `L_busy` or `emet_started` |
+| a `let`                                   | every window above that its uses sit in      |
+
+The firing edge is `L_fire` in the patterns that have one and `emet_started && (<trigger>)` in
+`stable`. Every window named is the one "The six patterns" emits for that position, so every
+row is a reading of the rule above and not an exception to it — and three rows are wider than
+the check sitting beside them: a trigger is read at every edge, because the firing is
+`emet_started && (<trigger>)`; `within`'s `<cond>` is read by the discharge `L_hit` at every
+live edge and not only at the deadline; and `stable`'s `<expr>` is latched at the firing edge
+and compared at every live edge. Pinning the check to the evaluation is the whole of it:
+`sample X = a - b;` latches at the firing edge, and a check that fired later would be testing
+operands the latched value never saw — and a subtraction in a trigger that underflows is itself
+what suppresses, or spuriously causes, the firing in whose window a later check would have
+looked.
+
+Each of these checks has a label of its own, `<LABEL>__range_<k>` with `k` numbered from 1 in
+source order over the subtractions a property writes, so none of them collides with the
+`<LABEL>__range` that "Counts are at least 1" emits for `count >= 1`. One subtraction is one
+check whatever its window: a subtraction inside a `let` that is used in two positions is one
+check over both of their windows.
 
 The rule is about the expressions a spec writes and not about the Verilog the compiler writes
 for its own bookkeeping; the `onehot`/`mutex` codegen is the one place that relies on a wrap,
@@ -361,8 +391,11 @@ expression — so the range is computed as explicitly as the width is. Every exp
 - Four forms are not monotone in their operands' maxima and take instead the largest value
   their own width admits, 2^w − 1 for a result `w` bits wide: `~a`, and the bitwise `a & b`,
   `a | b`, `a ^ b`.
-- Everything one bit wide has maximum 1: every comparison, `!a`, `a && b`, `a || b`, `a -> b`,
-  the reductions `&a`, `|a`, `^a`, and `a[i]`. A part-select `a[i:j]` has 2^(i−j+1) − 1.
+- These one-bit forms have maximum 1: every comparison, `!a`, `a && b`, `a || b`, `a -> b`, the
+  reductions `&a`, `|a`, `^a`, and `a[i]`. A part-select `a[i:j]` has 2^(i−j+1) − 1. The list is
+  the rule and not an instance of a wider "one bit wide means maximum 1", which would reach
+  literals too: a one-bit literal keeps the value the first bullet gives it, so `1'b0` has
+  maximum 0 and a count `{2{1'b0}} + n` is sized from max_n and not from 3 + max_n.
 - `$t` and `$n` have no maximum and need none: a count may not mention either ("Counts are at
   least 1"), so the recursion that computes `Wn` never reaches one.
 
@@ -564,9 +597,11 @@ form.
 
 `L_bits - 1` is the compiler's own bookkeeping, which is the wrap "Expressions" exempts: with
 `L_bits` zero it is `{K{1'b1}}`, and the `(0 & {K{1'b1}}) == 0` that falls out is exactly
-`mutex`'s legal "none of them" case. It carries no `__range` check. The all-ones is written
-with its width rather than as `~0`, because an unsized `0` is one bit here and `~0` would then
-be a single `1`.
+`mutex`'s legal "none of them" case. It carries no `__range` check, and `{K{1'b1}}` is a
+replication in the emitted Verilog, where `K` is a number the compiler already knows — not an
+emet expression, which "Expressions" would reject for replicating a non-literal. The all-ones
+is written with its width rather than as `~0`, because an unsized `0` is one bit here and `~0`
+would then be a single `1`.
 
 ## The cover directive
 
