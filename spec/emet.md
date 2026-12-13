@@ -7,8 +7,11 @@ bits rather than wa, and a subtraction's `__range` check is live wherever that s
 evaluated rather than in the property's check window — both so that a width rests on shape
 alone. Three cases the file used to leave unstated are now compiler errors rather than silent
 reinterpretations: an overflowing sized literal, an operand of `!`, `&&`, `||` or `->` wider
-than one bit, and a replication count that is zero or not a literal. No property in `spec/` is
-written any of those ways, and none of them changes meaning.
+than one bit, and a replication count that is zero or not a literal. A fourth is a failed check
+rather than a compiler error, because its operand need not be a constant: `a / b` and `a % b`
+carry a `__range` check that `b` is at least 1, the same shape a subtraction's has. No property
+in `spec/` is written any of those ways — none divides at all — and none of them changes
+meaning.
 
 emet is small on purpose: six pattern types and one directive, one compile target, and no way
 to say anything that a plain-Verilog monitor cannot check. A property written here means the
@@ -302,17 +305,38 @@ concatenation `{a, b}` and replication `{n{a}}`, bit-select `a[i]` and constant 
 **Arithmetic does not wrap.** The widths below are chosen so that every intermediate result
 fits exactly: `T = divisor + 1` with a 16-bit `divisor` is 17 bits wide and reaches 65536, as
 `spec/uart_tx.md` says it must. `/` and `%` are floor division and remainder on non-negative
-integers. For every subtraction **a spec writes** the compiler emits a `__range` check that the
-left operand is at least the right: `$t - 1` may not underflow silently.
+integers.
 
-That check is live **wherever its subtraction is evaluated**, which is not always where the
-property's own check is. A subtraction inside a `<count>` or a `sample` is evaluated at the
-firing edge, so its `__range` fires at the firing edge, exactly as `count >= 1` does ("Counts
-are at least 1"); a subtraction anywhere else in a pattern is evaluated at the edges of that
-pattern's window W, so its `__range` fires over W. A `let` is combinational and is evaluated
-wherever it is used, so a subtraction inside one is checked at each of those places. Pinning
-the check to the evaluation is the whole of it: `sample X = a - b;` latches at the firing edge,
-and a check that fired later would be testing operands the latched value never saw.
+Three operators are **partial** over the non-negative integers, and for each one **a spec
+writes** the compiler emits a `__range` check that its operands are in the domain where it has
+a value:
+
+- `a - b`: that the left operand is at least the right. `$t - 1` may not underflow silently.
+- `a / b` and `a % b`: that the right operand is at least 1. **`a / 0` and `a % 0` have no
+  value in emet.** Nothing is claimed about the expression at an edge where its divisor is
+  zero; the check is what fails there. Defining `a / 0` to be some number instead — 0, or all
+  ones — would make this the one place in the file where an expression means something other
+  than what Verilog means by it, and what Verilog means by it is x, which formal does not have.
+
+A failed `__range` is a failed property, so both harnesses report a divide by zero, and report
+it as the same check failing: a monitor's verdict is the disjunction of its checks (`emet_fail`
+under `EMET_SIM`, the assertion set in formal) and this check is in both. What the division
+*itself* evaluates to is relied on nowhere, which is just as well, because the harnesses do not
+agree about it: in simulation `a / 0` is x, so a condition that reads it is x unless something
+else in the condition masks it, and an x condition fails on the `!== 1'b1` of the check form
+below; formal has no x and gives the divider some total value, which may well satisfy the
+condition. The `__range` check is what keeps that disagreement unobservable — whatever either
+harness makes of the division, the check has already failed at that edge, in both.
+
+Each check is live **wherever its own expression is evaluated**, which is not always where the
+property's own check is. A subtraction or a division inside a `<count>` or a `sample` is
+evaluated at the firing edge, so its `__range` fires at the firing edge, exactly as
+`count >= 1` does ("Counts are at least 1"); one anywhere else in a pattern is evaluated at the
+edges of that pattern's window W, so its `__range` fires over W. A `let` is combinational and
+is evaluated wherever it is used, so one inside a `let` is checked at each of those places.
+Pinning the check to the evaluation is the whole of it: `sample X = a - b;` latches at the
+firing edge, and a check that fired later would be testing operands the latched value never
+saw.
 
 The rule is about the expressions a spec writes and not about the Verilog the compiler writes
 for its own bookkeeping; the `onehot`/`mutex` codegen is the one place that relies on a wrap,
@@ -357,7 +381,10 @@ expression — so the range is computed as explicitly as the width is. Every exp
   in the two bullets below: `a + b` is max_a + max_b, `a * b` is max_a · max_b, `{a, b}` is
   max_a · 2^wb + max_b, `{n{a}}` is that same rule over its n copies, and `c ? a : b` is the
   larger of max_a and max_b. `a - b`, `a / b` and `a % b` take max_a, which none of them can
-  exceed.
+  exceed — for `/` and `%` because "Arithmetic does not wrap" above puts their divisor at 1 or
+  more, and a divisor of 1 is the case that reaches max_a. Had a zero divisor been given a
+  value rather than a failed check, max_a would not hold for `/` and `%`: the obvious candidate,
+  the all-ones that Verilog's x reads as, is 2^wa − 1.
 - Four forms are not monotone in their operands' maxima and take instead the largest value
   their own width admits, 2^w − 1 for a result `w` bits wide: `~a`, and the bitwise `a & b`,
   `a | b`, `a ^ b`.
@@ -659,7 +686,9 @@ The two harnesses are the verifier's lane; what the language fixes is the contra
    trigger edge — a bit period, a byte, a length — is a `sample`.
 6. **Prefer comparisons to division.** `$t <= 2*T` is a comparator; `($t - 1) / T` is a
    divider, and a divider by a runtime value puts an unbounded proof out of reach. Multiply the
-   constant, do not divide the counter.
+   constant, do not divide the counter. The divider also owes the `b >= 1` check of "Arithmetic
+   does not wrap", so a divisor nothing bounds away from zero is a second way it fails; a
+   comparison chain owes nothing.
 7. **Name counts as the spec names them.** If the requirement says `10T`, write `10 * T`, not
    the expanded `10 * divisor + 10`.
 8. **Cover the interesting trace, not the trigger.** `__fired` already covers the trigger.
