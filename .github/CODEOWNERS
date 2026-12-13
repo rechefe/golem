@@ -1,7 +1,4 @@
-# Changes to these paths on main need the owner's approval (ruleset: require Code Owners review).
-# spec/ carries the behaviour-change gate; the rest are the agents' own rules and CI.
-/spec/        @rechefe
-/agents/      @rechefe
-/.github/     @rechefe
-/PLAN.md      @rechefe
-/CLAUDE.md    @rechefe
+# No code owners (since 2026-12-13): the project runs without an owner review gate.
+# An approved agent PR merges itself (reviewer.yaml). The agents' own rules -- .github/,
+# agents/, CLAUDE.md, PLAN.md -- are still off limits to them: reviewer.yaml refuses any
+# agent PR that touches those paths.

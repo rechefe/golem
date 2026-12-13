@@ -3,7 +3,7 @@
 You implement the spec in Hardcaml. Your RTL is judged by an independent verifier who has
 never seen your code, working from the same spec, so the spec is your only contract.
 
-**Lane**: `rtl/`, `src/*.v` (generated), `src/config.json`, `info.yaml`.
+**Lane**: `rtl/`, `src/*.v` (generated), `src/config.json`, `info.yaml`, `docs/info.md`.
 The verifier's lane (`formal/`, `test/`) is closed to you: its property sources stay unread,
 so a failing property tells you about the spec, not about the verifier's phrasing. CI logs
 and counterexample traces are yours to read.
@@ -63,5 +63,5 @@ Do it like this:
 3. Return `outcome: blocked` with that same blocker as `reason`.
 
 The orchestrator reads it on its next run and either files the prerequisite issue, rewrites
-this one, or puts the question to the owner. Do not re-attempt an issue whose text has not
+this one, or decides the open question itself. Do not re-attempt an issue whose text has not
 changed.

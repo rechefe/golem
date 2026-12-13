@@ -10,10 +10,11 @@ write must mean exactly one thing to both of them.
 
 - **Clarification** (removes ambiguity, adds no new behaviour): commit to the branch
   `spec-provisional` and push. Designer and verifier read the spec from that branch, so they
-  can proceed immediately. The owner merges the batch into `main` twice a week.
+  can proceed immediately. The batch PR merges into `main` when the reviewer approves it.
 - **Behaviour change** (adds, removes or alters observable behaviour, a port, a timing or a
   requirement's meaning): branch from `main` as `spec/<issue>-<slug>`, open a PR to `main`
-  with the label `spec:behaviour`. Work that depends on it waits for the owner's approval.
+  with the label `spec:behaviour`. It merges when the reviewer approves it; work that
+  depends on it waits for that merge.
 
 When unsure which kind a change is, it is a behaviour change.
 
@@ -65,5 +66,5 @@ Do it like this:
 3. Return `outcome: blocked` with that same blocker as `reason`.
 
 The orchestrator reads it on its next run and either files the prerequisite issue, rewrites
-this one, or puts the question to the owner. Do not re-attempt an issue whose text has not
+this one, or decides the open question itself. Do not re-attempt an issue whose text has not
 changed.
