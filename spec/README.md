@@ -25,8 +25,8 @@ removed requirement is marked **Withdrawn** with the date, never deleted or renu
 - **ID** and a one-line title.
 - **Statement**: one behaviour, in terms of the block's named ports.
 - **Check**: the observable check that proves it — an **emet** block (`emet.md`) sitting
-  directly under the requirement, or, only where emet cannot express the check, a prose
-  **Acceptance** line. Never both, never neither.
+  directly under the requirement, or, where the tests in "Which check a requirement gets" send
+  it the other way, a prose **Acceptance** line. Never both, never neither.
 
 A requirement may also carry one or more **Note** paragraphs: prose that says how to read its
 check, or records a consequence of it. A Note is explanatory and is **never itself a check** —
@@ -45,9 +45,10 @@ edge following an edge at which `clear = 1` was sampled, until the block's state
 **emet**: the property language, defined in `emet.md`. A property block is a fenced ```` ```emet ````
 block sitting directly under the requirement it checks; each property in it is named after that
 requirement's ID, and the compiler in `formal/emet/` turns it into the one Verilog monitor that
-both SymbiYosys and the cocotb simulation use. Where emet cannot express a check — a pin map, a
-flow constraint, a prohibition on what the harness may assume — the requirement keeps a prose
-**Acceptance** line instead. Requirements written before emet still carry Acceptance lines;
+both SymbiYosys and the cocotb simulation use. A requirement whose check does not become an
+emet block keeps a prose **Acceptance** line instead; what decides which it is — emet being
+unable to express the check is one ground of five, not the only one — is "Which check a
+requirement gets" below. Requirements written before emet still carry Acceptance lines;
 they are converted file by file, and until a file is converted its Acceptance lines are its
 checks. Which files those are — and which carry prose by decision rather than by backlog — is
 "Which files carry emet" below; the test that decides any one requirement is the section before
@@ -103,14 +104,15 @@ turns away, inside one requirement instead of across two.
 
 ## Which files carry emet
 
-| Spec file    | Checks                                                              |
-|--------------|---------------------------------------------------------------------|
-| `uart_tx.md` | emet throughout. One prose exception, `UTX-FRM-002`, which says why. |
-| `top.md`     | Prose throughout. No emet block and no `unit` block, by decision.    |
+| Spec file | Checks                                                            |
+|-----------|-------------------------------------------------------------------|
+| `top.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 
 **emet is the default.** A block spec with no row here carries an emet block wherever the tests
-above allow one, so a missing row is not an open question; a row is how a file-wide exception
-gets recorded. `emet.md` has no row because it is not a block spec (see **Files**).
+above allow one, so a missing row is not an open question; a row is how a **file-wide**
+exception gets recorded, and nothing else. A single requirement that keeps prose is recorded at
+that requirement — `uart_tx.md` has no row, and its one prose check, `UTX-FRM-002`, says why in
+its own text. `emet.md` has no row because it is not a block spec (see **Files**).
 
 ### Why `top.md` is prose
 
@@ -134,7 +136,10 @@ second copy of a `UTX-*` property rather than a check of the wiring. (#53 withdr
 `TOP-PIN-001` and restates `TOP-CLK-001` as one clock domain, moving `clear` to `TOP-RST-001`;
 the tests reach the same answer for both, and for the 25 requirements it adds.)
 
-Every shape a `TOP-*` Statement takes fails at least one test:
+Every shape a `TOP-*` Statement takes fails at least one test — plus one case that is not a
+shape at all, a clause sitting inside a requirement that fails, which the whole-rule keeps
+prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off of `uio_oe`,
+`uio_out` and the unused `uo_out` bits is the one in the file today):
 
 - **Netlist and generated-source checks** — a clock report naming exactly one clock net; no
   flip-flop with a connected asynchronous set or reset; every path from a pad reaching the core

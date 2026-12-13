@@ -91,9 +91,14 @@ for the compiler's own checks (`__overlap`, `__range`, `__fired`); never write o
 **A requirement has an emet block or an Acceptance line, never both.**
 
 - **Statement** stays, unchanged and prose: it says what the block does.
-- Where the check is a property of the block's clocked interface, the emet block *is* the
-  check and there is no Acceptance line. Two normative statements of one check drift; one does
-  not.
+- Where the check is a property of the block's clocked interface and the tests in `README.md`,
+  "Which check a requirement gets" send it to emet, the emet block *is* the check and there is
+  no Acceptance line. Two normative statements of one check drift; one does not.
+- A check has **one normative home across block specs too**. Where what a requirement would
+  assert is already proven as a property of *another* block, at that block's own ports, this
+  requirement does not restate it as an emet block: the Acceptance line stays and names where
+  the check lives. Of two copies of one check, the one further from the signals it constrains
+  is the one that goes stale.
 - Where emet cannot express the check — a pin map, a synthesis or flow constraint, a
   requirement about what the *harness* may not assume (`UTX-FRM-002`), a bound the block's
   *environment* must respect — the prose **Acceptance** line stays and there is no emet block.
@@ -190,9 +195,9 @@ unit UTX golem_uart_tx {
 - `let <name> = <expr>;` — a named abbreviation, available to every property in the file.
 
 At most one `unit` block per block spec, and every property in that file attaches to it. A
-block spec whose checks are all prose carries **no** `unit` block — there is no unit for a
-property to attach to and nothing to compile, which is `spec/top.md`'s standing state
-(`README.md`, "Which files carry emet"). A `unit` block with no properties under it is not an
+block spec whose checks are all prose **needs no** `unit` block — there is no property for one
+to attach to and nothing to compile, which is `spec/top.md`'s standing state (`README.md`,
+"Which files carry emet"). A `unit` block with no properties under it is not an
 error either — it is what a file looks like between declaring its interface and converting its
 first requirement — and it too compiles to no monitor; there is nothing to check. A block spec
 that carries a property and no `unit` block, or two `unit` blocks, is a spec bug and the
@@ -634,11 +639,12 @@ Named so that no one has to guess whether they exist:
   `stable port after clear until <cause>` requires the **pre-reset** value, not the reset one.
   What the language has instead is a decomposition, in two properties: an `at` property that
   anchors the value at the edge after the cause, and a **value-triggered**
-  `stable X after (X == V && !release) until release`, which re-arms at every edge where
-  `X == V` and so requires V by construction. `UTX-RST-001` and `UTX-HSK-004` are the worked
-  pair, and `UTX-HSK-004`'s second Note is the limit of what the pair claims. The shape is
-  unwritable only when the anchor's trigger or the release condition is not nameable in the
-  unit; a requirement in that position keeps a prose Acceptance line.
+  `stable X after (X == V && !release && !clear) until release`, which re-arms at every edge
+  where `X == V` and so requires V by construction (the `&& !clear` is Style rule 4, which the
+  schematic carries because it is what gets copied). `UTX-RST-001` and `UTX-HSK-004` are the
+  worked pair, and `UTX-HSK-004`'s second Note is the limit of what the pair claims. The
+  shape is unwritable only when the anchor's trigger or the release condition is not nameable
+  in the unit; a requirement in that position keeps a prose Acceptance line.
 - Properties are per-unit **and per-port**: the only signals a property can name are the unit's
   declared ports and the `let`s and `sample`s derived from them (the remaining operands,
   `$t`, `$n` and integer literals, are not signals — see "Expressions"). A signal internal to
