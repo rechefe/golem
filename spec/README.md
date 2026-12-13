@@ -19,8 +19,8 @@ the whole shape, and it is stated here and nowhere else: `emet.md`'s grammar giv
 a pointer back to this paragraph rather than as a second copy to drift from it, and the
 compiler that reads that grammar matches the shape above exactly. So a block whose usual name
 begins with a digit takes an alphabetic `<BLOCK>` of its own (10BASE-T's is `ETH`, never
-`10BT`). IDs are permanent: a
-removed requirement is marked **Withdrawn** with the date, never deleted or renumbered.
+`10BT`). IDs are permanent: a removed requirement is marked **Withdrawn** with the date, never
+deleted or renumbered.
 
 **Every requirement** has three parts:
 

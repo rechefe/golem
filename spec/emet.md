@@ -2,10 +2,13 @@
 
 Status: **v0.** Frozen at the 2026-10-10 milestone. Every check in this directory that can be
 written as a property of a clocked interface is written in emet. No syntax and no pattern's
-meaning has changed since the freeze; what has changed is that three cases this file used to
-leave unstated are now compiler errors rather than silent reinterpretations — an overflowing
-sized literal, an operand of `!`, `&&`, `||` or `->` wider than one bit, and a replication
-count that is zero or not a literal. No property in `spec/` is written any of those ways.
+meaning has changed since the freeze. Two things in "Expressions" have: `a - b` is max(wa,wb)
+bits rather than wa, and a subtraction's `__range` check is live wherever that subtraction is
+evaluated rather than in the property's check window — both so that a width rests on shape
+alone. Three cases the file used to leave unstated are now compiler errors rather than silent
+reinterpretations: an overflowing sized literal, an operand of `!`, `&&`, `||` or `->` wider
+than one bit, and a replication count that is zero or not a literal. No property in `spec/` is
+written any of those ways, and none of them changes meaning.
 
 emet is small on purpose: six pattern types and one directive, one compile target, and no way
 to say anything that a plain-Verilog monitor cannot check. A property written here means the
@@ -322,9 +325,8 @@ no expression is narrower than one bit:
   not Verilog's silent `3'd1`. A truncating literal is a silent value change, which is what
   "Arithmetic does not wrap" above forbids everywhere else, and the error is how this paragraph
   leaves no value as well as no width unaccounted for. An **unsized** literal is as wide as its
-  own value needs — `0` and `1` are 1
-  bit, `10` is 4 — never Verilog-2005's 32; the compiler emits every literal with an explicit
-  size.
+  own value needs — `0` and `1` are 1 bit, `10` is 4 — never Verilog-2005's 32; the compiler
+  emits every literal with an explicit size.
 - A port is as wide as its `unit` block declares; a `let` or a `sample` is as wide as its
   defining expression. `$t` and `$n` are `Wn` bits, the firing counter's width below.
 - `a + b` is max(wa,wb)+1 bits, `a * b` is wa+wb, `a - b` is max(wa,wb) — wide enough to hold
@@ -367,10 +369,9 @@ expression — so the range is computed as explicitly as the width is. Every exp
 `Wn` is the number of bits the maximum of a pattern's `<count>` needs: ⌈log2(max + 1)⌉, and at
 least 1. `UTX-HSK-003`'s `at 10 * T + 1 after accept`, with `sample T = divisor + 1` over a
 16-bit `divisor`, has maximum 10 · 65536 + 1 = 655361, so `L_t` and `L_n` are 20 bits wide —
-not the 50 a 32-bit
-unsized literal would give. Narrowing from the count expression's own 22-bit structural width
-loses nothing: every maximum above fits the width its expression's shape gives it, so a
-structural width always covers the value range underneath it.
+not the 50 a 32-bit unsized literal would give. Narrowing from the count expression's own
+22-bit structural width loses nothing: every maximum above fits the width its expression's
+shape gives it, so a structural width always covers the value range underneath it.
 
 **Conditions are one bit.** The expression in an `invariant`, a trigger, a release, a pattern
 body, an `onehot`/`mutex` entry or a `cover` must be 1 bit wide. Compare wider expressions
