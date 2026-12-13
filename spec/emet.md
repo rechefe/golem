@@ -3,7 +3,7 @@
 Status: **v0.** Frozen at the 2026-10-10 milestone. Every check in this directory that can be
 written as a property of a clocked interface is written in emet. No syntax and no pattern's
 meaning has changed since the freeze. Two things in "Expressions" have: `a - b` is max(wa,wb)
-bits rather than wa, and a subtraction's range check is live wherever that subtraction is
+bits rather than wa, and an arithmetic range check is live wherever its own expression is
 evaluated rather than in the property's check window — both so that a width rests on shape
 alone. Three cases the file used to leave unstated are now compiler errors rather than silent
 reinterpretations: an overflowing sized literal, an operand of `!`, `&&`, `||` or `->` wider
@@ -11,12 +11,15 @@ than one bit, and a replication count that is zero or not a literal. A fourth is
 rather than a compiler error, because its operand need not be a constant: `a / b` and `a % b`
 carry a range check that `b` is at least 1, the same shape a subtraction's has. No property
 in `spec/` is written any of those ways — none divides at all — and none of them changes
-meaning.
+meaning. One thing is an addition rather than a change, and a compiler author diffing their own
+against this file should read it: how an expression's **maximum** is computed, which is what
+fixes `Wn` where the file used to pin it with an example and an assertion.
 
-One of the compiler's own labels has changed. A property can owe more than one range check, and
-the single `<LABEL>__range` could not be emitted twice in one module, so the checks are
-numbered: `<LABEL>__range0`, `<LABEL>__range1`, … in the order of their sites in the property's
-source ("Range checks are numbered"). Every `at`, `within` and `hold` in `spec/` owes exactly one
+One of the compiler's own labels has changed. A property can owe more than one range check — one
+for a `<count>` and one for each partial operator the property writes — and the single
+`<LABEL>__range` could not be emitted twice in one module, so the checks are numbered:
+`<LABEL>__range0`, `<LABEL>__range1`, … in the order of their sites in the property's source
+("Range checks are numbered"). Every `at`, `within` and `hold` in `spec/` owes exactly one
 of them, its `count >= 1`, which is now `<LABEL>__range0`; none owes a second, because no
 property here subtracts or divides. No requirement's meaning changes — a check keeps its window
 and its condition, and only its name is new.
@@ -316,8 +319,8 @@ fits exactly: `T = divisor + 1` with a 16-bit `divisor` is 17 bits wide and reac
 integers.
 
 Three operators are **partial** over the non-negative integers, and for each one **a spec
-writes** the compiler emits a range check that its operands are in the domain where it has
-a value:
+writes** the compiler emits a range check that its operands are in the domain where the
+operator has a value:
 
 - `a - b`: that the left operand is at least the right. `$t - 1` may not underflow silently.
 - `a / b` and `a % b`: that the right operand is at least 1. **`a / 0` and `a % 0` have no
@@ -336,19 +339,55 @@ below; formal has no x and gives the divider some total value, which may well sa
 condition. The range check is what keeps that disagreement unobservable — whatever either
 harness makes of the division, the check has already failed at that edge, in both.
 
-Each check is live **wherever its own expression is evaluated**, which is not always where the
-property's own check is. A subtraction or a division inside a `<count>` or a `sample` is
-evaluated at the firing edge, so its check fires at the firing edge, exactly as
-`count >= 1` does ("Counts are at least 1"); one anywhere else in a pattern is evaluated at the
-edges of that pattern's window W, so its check fires over W. A `let` is combinational and
-is evaluated wherever it is used, so one inside a `let` is checked at each of those places.
-Pinning the check to the evaluation is the whole of it: `sample X = a - b;` latches at the
-firing edge, and a check that fired later would be testing operands the latched value never
-saw.
+Which edge that is, and that it is an edge both harnesses reach, is the table below. A check is
+live **wherever its own expression is evaluated**. What fixes that is where the compiler's
+emitted Verilog evaluates the expression the operator sits in, which is not always the window of
+the property's own check, and is not read off where the expression sits in the pattern:
+
+| A `-`, `/` or `%` in                      | Its range check is live at                   |
+|-------------------------------------------|----------------------------------------------|
+| a `<count>` or a `sample` expression      | the firing edge                              |
+| a `<trigger>`                             | `emet_started`                               |
+| the `<release>` of `stable ... until`     | `L_busy`                                     |
+| the `<cond>` of `at`                      | `L_live && L_t == L_n`                       |
+| the `<cond>` of `within` or of `hold`     | `L_live`                                     |
+| the `<expr>` of `stable`                  | the firing edge, and `L_live`                |
+| an `invariant`, an `onehot`/`mutex` entry | `emet_started`                               |
+| a `cover` condition                       | the cover window: `L_busy` or `emet_started` |
+| a `let`                                   | every window above that its uses sit in      |
+
+The firing edge is `L_fire` in the patterns that have one and `emet_started && (<trigger>)` in
+`stable`. Every window named is the one "The six patterns" emits for that position, so every
+row is a reading of the rule above and not an exception to it — and three rows are wider than
+the check sitting beside them: a trigger is read at every edge, because the firing is
+`emet_started && (<trigger>)`; `within`'s `<cond>` is read by the discharge `L_hit` at every
+live edge and not only at the deadline; and `stable`'s `<expr>` is latched at the firing edge
+and compared at every live edge. Pinning the check to the evaluation is the whole of it:
+`sample X = a - b;` latches at the firing edge, and a check that fired later would be testing
+operands the latched value never saw — and a subtraction in a trigger that underflows is itself
+what suppresses, or spuriously causes, the firing in whose window a later check would have
+looked.
+
+The `<trigger>` row is what a division needs and a subtraction did not. A subtraction never
+produces x, so both harnesses always agree on whether a trigger fired, and only the check's
+timing was ever at stake; a division by zero makes them disagree about the firing itself. Take
+`at 5 after (a / b == 3): c;` with `b` held at 0 for the whole trace. In simulation `a / b` is
+x, so the trigger is x, so `L_fire` is x and `if (L_fire)` takes the else branch: the property
+never fires and no window ever opens. In formal there is no x, the divider has some total value
+which may equal 3, and the property fires. A `b >= 1` check pinned to the firing edge, or to the
+window that firing opens, would therefore fail in formal and never evaluate in simulation — the
+very disagreement this section exists to prevent, wearing the face of a property that passes.
+Pinned to `emet_started` the check applies at every edge from edge 2 on and fails at the first
+of them in both, whether or not anything fired.
 
 The rule is about the expressions a spec writes and not about the Verilog the compiler writes
 for its own bookkeeping; the `onehot`/`mutex` codegen is the one place that relies on a wrap,
 and says so where it is written.
+
+**One operator is one check**, whatever its window and however many windows that is: a
+subtraction inside a `let` used in two positions is one check, live over both of their windows,
+and not one check per use. Each of these checks has a label of its own, numbered among the
+property's range checks alongside a `<count>`'s own, next.
 
 **Range checks are numbered.** One property can owe several of these checks, and two of them can
 be live in the same window: `at a - b after trig: c;` owes `count >= 1` and `a >= b`, both at the
@@ -357,30 +396,40 @@ its own with a name of its own — the k-th is `<LABEL>__range<k>`, counting fro
 number is written even where a property owes exactly one, so that adding a second never renames
 the first. A counterexample then names which check broke, which is what style rule 2 asks of a
 property's checks generally. The alternative, one `<LABEL>__range` per window asserting the
-conjunction of everything live in that window, is declined: a property's checks already fall in
-two different windows — a `<count>`'s or a `sample`'s at the firing edge, a pattern body's over
-W — so the conjunction needs a name per window too, a naming rule in place of a naming rule, and
-its counterexample still says only that some range check in this property broke.
+conjunction of everything live in that window, is declined: a property's checks fall in as many
+windows as the table above has rows — a `<count>`'s or a `sample`'s at the firing edge, a
+trigger's at `emet_started`, a pattern body's over W — so the conjunction needs a name per
+window too, a naming rule in place of a naming rule, and its counterexample still says only that
+some range check in this property broke.
 
 **The order is the order of the sites.** A check's *site* is where in the property the expression
-it guards is written: for a partial operator, that operator itself; for a `<count>`'s
-`count >= 1`, the pattern's keyword (`at`, `within`, `hold`), which stands before the count, so a
-count's own check is numbered ahead of every check inside that count. Sites are read in the order
-they appear in the property's **expansion** — its block's text with every `let` name,
-property-level and unit-level, replaced in place by its parenthesised defining expression,
-recursively — so the numbers run declarations first, then the pattern statement, then the covers,
-which is the order "The property block" fixes. The numbers index the property's checks and not a
-window's: the numbering does not restart where the window changes.
+it guards is **written**, which is not where it is evaluated (the table above) and not where its
+value is used:
 
-The expansion is also what decides how many checks there are, in the two places where that is not
-the textual count:
+- a partial operator's site is that operator itself, in the declaration, the pattern statement or
+  the cover that contains it;
+- a `<count>`'s `count >= 1` has the site of the pattern's keyword (`at`, `within`, `hold`), which
+  stands before the count, so a count's own check is numbered ahead of every check inside that
+  count.
 
-- A `let` has no evaluation site of its own, so a `let` used twice lands twice in the expansion
-  and owes its checks twice, once per use, each copy with its own number and its own window.
-- A `sample` name is not expanded. A `sample` is evaluated once, at the firing edge, and its
-  declaration is that site, so its checks are counted there. A sample named later owes nothing
-  further: in a `<count>` the compiler substitutes its defining expression ("Counts are at least
-  1"), in a condition it reads the firing register, and both are that one firing-edge value.
+Sites are read in the order they are written in the property's block: its `let` and `sample`
+declarations in the order declared, then the pattern statement, then the covers, which is the
+order "The property block" fixes. The numbers index the property's checks and not a window's: the
+numbering does not restart where the window changes.
+
+Because a site is where an expression is written and one operator is one check, a *name* is never
+a site. That settles the case where the number of checks is not the number of mentions, and the
+case where the site is not in the property's own block:
+
+- A partial operator inside a `let` or a `sample` is numbered once, at that declaration, and a
+  later mention of the name owes nothing further — not a `let` used in two positions (one check,
+  over both of their windows), and not a sample whose defining expression a `<count>` substitutes
+  ("Counts are at least 1"), which is that same firing-edge value.
+- A unit-level `let` is declared outside the property. Each property that mentions it owes that
+  `let`'s checks under its own label, numbered ahead of the property's own declarations and in the
+  order the `unit` block declares them; a property that never mentions it owes them not at all,
+  and a unit-level `let` no property mentions is checked nowhere, there being no window for its
+  check to be live in.
 
 ```emet
 // Invented, as SPI-BSY-001 above is. Three checks, all three at the firing edge.
@@ -389,6 +438,10 @@ property SPI-BSY-003 {
   at len / N after cmd_start: !busy;    // __range1: (len / N) >= 1, then __range2: N >= 1
 }
 ```
+
+The `at` keyword stands before the count, so the count's own check takes `__range1` and the
+division inside it `__range2`; `N` in that count is the sample's latched value and adds no third
+site.
 
 Style rule 6 would not write that property — its divisor is a runtime value — but the numbering
 is what the compiler does with one that is written.
@@ -432,15 +485,22 @@ expression — so the range is computed as explicitly as the width is. Every exp
   in the two bullets below: `a + b` is max_a + max_b, `a * b` is max_a · max_b, `{a, b}` is
   max_a · 2^wb + max_b, `{n{a}}` is that same rule over its n copies, and `c ? a : b` is the
   larger of max_a and max_b. `a - b`, `a / b` and `a % b` take max_a, which none of them can
-  exceed — for `/` and `%` because "Arithmetic does not wrap" above puts their divisor at 1 or
-  more, and a divisor of 1 is the case that reaches max_a. Had a zero divisor been given a
-  value rather than a failed check, max_a would not hold for `/` and `%`: the obvious candidate,
-  the all-ones that Verilog's x reads as, is 2^wa − 1.
+  exceed: for `/` and `%` because "Arithmetic does not wrap" above puts their divisor at 1 or
+  more, and with `b >= 1` both `a / b <= a` and `a % b <= a` — the remainder is `a` itself when
+  `b > a` and is below `b` otherwise. max_a is the tight bound for `-` and, at a divisor of 1,
+  for `/`; for `%` it is tight only where some legal divisor exceeds the dividend, since `a % 1`
+  is 0, and where max_b − 1 is below max_a it is an overestimate, which widens `Wn` and never
+  narrows it. Had a zero divisor been given a value rather than a failed check, max_a would not
+  bound `/` and `%` at all: the obvious candidate, the all-ones that Verilog's x reads as, is
+  2^wa − 1.
 - Four forms are not monotone in their operands' maxima and take instead the largest value
   their own width admits, 2^w − 1 for a result `w` bits wide: `~a`, and the bitwise `a & b`,
   `a | b`, `a ^ b`.
-- Everything one bit wide has maximum 1: every comparison, `!a`, `a && b`, `a || b`, `a -> b`,
-  the reductions `&a`, `|a`, `^a`, and `a[i]`. A part-select `a[i:j]` has 2^(i−j+1) − 1.
+- These one-bit forms have maximum 1: every comparison, `!a`, `a && b`, `a || b`, `a -> b`, the
+  reductions `&a`, `|a`, `^a`, and `a[i]`. A part-select `a[i:j]` has 2^(i−j+1) − 1. The list is
+  the rule and not an instance of a wider "one bit wide means maximum 1", which would reach
+  literals too: a one-bit literal keeps the value the first bullet gives it, so `1'b0` has
+  maximum 0 and a count `{2{1'b0}} + n` is sized from max_n and not from 3 + max_n.
 - `$t` and `$n` have no maximum and need none: a count may not mention either ("Counts are at
   least 1"), so the recursion that computes `Wn` never reaches one.
 
@@ -643,9 +703,11 @@ form.
 
 `L_bits - 1` is the compiler's own bookkeeping, which is the wrap "Expressions" exempts: with
 `L_bits` zero it is `{K{1'b1}}`, and the `(0 & {K{1'b1}}) == 0` that falls out is exactly
-`mutex`'s legal "none of them" case. It owes no range check. The all-ones is written
-with its width rather than as `~0`, because an unsized `0` is one bit here and `~0` would then
-be a single `1`.
+`mutex`'s legal "none of them" case. It owes no range check, and `{K{1'b1}}` is a
+replication in the emitted Verilog, where `K` is a number the compiler already knows — not an
+emet expression, which "Expressions" would reject for replicating a non-literal. The all-ones
+is written with its width rather than as `~0`, because an unsized `0` is one bit here and `~0`
+would then be a single `1`.
 
 ## The cover directive
 
@@ -659,6 +721,13 @@ firing is *outstanding* — `L_busy`, which unlike `L_live` includes the edge wh
 cancels it — so it may use `$t`, `$n` and samples, and so "the reset arrived mid-frame" is a
 scenario one can ask to see. In a cover-only or untriggered block a cover is evaluated at every
 edge from edge 2 on.
+
+"It fails nothing" is about the cover's own condition. A `-`, `/` or `%` written inside one is
+not an exception: that expression is evaluated over the cover window, so its range check is live
+there ("Arithmetic does not wrap"), and that check belongs to the property and not to the cover
+— a divide by zero in a scenario one asked to see is still a divide by zero. It is numbered with
+the property's other range checks, after those of the pattern statement ("Range checks are
+numbered").
 
 - Formal: W = the property's cover window (`L_busy`, or `emet_started`), and the compiler
   emits `LABEL_cover_<tag>: cover (<cond>);`. The `cover` task of the block's SymbiYosys job
