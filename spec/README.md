@@ -49,15 +49,26 @@ they are converted file by file, and until a file is converted its Acceptance li
 checks.
 
 **Proof obligations** apply to the checks a formal tool discharges by proving an assertion: an
-emet block, or a hand-written monitor's asserts. An **Acceptance** line is discharged by
-simulation or by the flow — a pin map, a synthesis constraint, a prohibition on what the harness
-may assume — and carries no proof obligation and takes no Proof bound.
+emet block, or a hand-written monitor's asserts. An **Acceptance** line is discharged some other
+way — by simulation, by the flow, or by inspecting the harness itself: a pin map, a synthesis
+constraint, a prohibition on what the harness may assume (`UTX-FRM-002`, discharged by the formal
+harness carrying no assumes on the named ports). None of those carries a proof obligation and
+none takes a Proof bound.
 
-Every such check is discharged by an **unbounded** proof unless the block spec says otherwise,
-and it says otherwise in one place only — a **Proof bound** line. The line sits in the block's
-preamble, where it binds every proof obligation in the file, or directly under one requirement,
-where it binds that requirement's check alone and overrides the preamble's for that requirement.
-At most one of each; two preamble bounds, or two under one requirement, is a spec bug. It reads:
+Every check that does carry one is discharged by an **unbounded** proof unless the block spec
+says otherwise, and it says otherwise in one place only — a **Proof bound** line. The line sits
+in the block's preamble, where it binds every proof obligation in the file, or directly under one
+requirement, where it binds that requirement's check alone and overrides the preamble's for that
+requirement.
+At most one of each; two preamble bounds, or two under one requirement, is a spec bug.
+
+**The line has exactly one form**, because a generated job reads its depth from it (below) and a
+tool cannot be asked to parse an example:
+
+> `**Proof bound**: <N> edges — <justification>`
+
+`<N>` is a decimal integer, the word `edges` follows it literally, and an em dash separates the
+number from the justification, which runs to the end of the paragraph. So:
 
 > **Proof bound**: 43 edges — the earliest accept edge is edge 2, so one full frame at
 > `divisor = 3` (`10T = 40` edges) runs to edge 42, and the idle edge `UTX-HSK-003` checks at
