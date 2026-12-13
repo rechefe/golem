@@ -386,17 +386,19 @@ Pinned to `emet_started` the check applies at every edge from edge 2 on and fail
 of them in both, whether or not anything fired.
 
 Every other row closes the same way, and the general form of the argument is short: a monitor's
-windows are built from `emet_started`, `L_busy`, `L_live`, `L_t` and `L_n`, and those are x-free
-unless a partial operator a spec wrote reaches one of them — in which case that operator's own
-check is live where the compiler evaluates it, which is at or before the first edge at which the
-two harnesses' windows can part. That is what "the check has already failed at that edge, in
-both" rests on.
+windows are built from `emet_started`, `L_busy`, `L_live`, `L_t` and `L_n`, and given a unit
+whose own outputs are x-free — the harness's obligation, not the language's, since a trigger
+reads them — those are x-free unless a partial operator a spec wrote reaches one of them, in
+which case that operator's own check is live where the compiler evaluates it, which is at or
+before the first edge at which the two harnesses' windows can part. That is what "the check has
+already failed at that edge, in both" rests on.
 
 The `reset` row carries the highest stakes of any in the table, and for the same reason. With
 `reset (a / b) == 1;` and `b` held at 0, `emet_reset` is x in simulation, so `L_live` and
-`L_retire` are x for every property in the module: a window that is x evaluates nothing, `if (W)`
-never reaches its condition, and so every triggered check in the unit silently stops checking
-while `emet_fail` stays 0. Formal, having no x, proves all of them. The check at `emet_started`
+`L_retire` are x in every property whenever a firing is outstanding: a window that is x
+evaluates nothing, `if (W)` never reaches its condition, and so every triggered check in the
+unit silently stops checking while `emet_fail` stays 0. Formal, having no x, proves all of them.
+An `invariant`, whose window is `emet_started`, keeps checking. The check at `emet_started`
 is what makes that trace a failure in both — and it is one check for the whole unit, because the
 reset expression belongs to the `unit` block and not to any property that reads it.
 
@@ -460,16 +462,18 @@ expression — so the range is computed as explicitly as the width is. Every exp
 - An operator's maximum is that operator applied to its operands' maxima, with the exceptions
   in the two bullets below: `a + b` is max_a + max_b, `a * b` is max_a · max_b, `{a, b}` is
   max_a · 2^wb + max_b, `{n{a}}` is that same rule over its n copies, and `c ? a : b` is the
-  larger of max_a and max_b. `a - b`, `a / b` and `a % b` take max_a, which none of them can
-  exceed: for `/` and `%` because "Arithmetic does not wrap" above puts their divisor at 1 or
-  more, and with `b >= 1` both `a / b <= a` and `a % b <= a` — the remainder is `a` itself when
-  `b > a` and is below `b` otherwise. max_a is the tight bound for `-` where the right operand
-  can be 0 — `$t - 1` cannot, and attains max_t − 1 — and for `/` at a divisor of 1; for `%` it
-  is tight only where some legal divisor exceeds the dividend, since `a % 1` is 0, and where
-  max_b − 1 is below max_a it is an overestimate, which widens `Wn` and never narrows it. Had a
-  zero divisor been given a value rather than a failed check, max_a would not bound `/` and `%`
-  at all: the obvious candidate is the all-ones a divider in hardware conventionally returns,
-  which is 2^wa − 1 — not Verilog's own answer, which is the x this file declines to redefine.
+  larger of max_a and max_b. `a - b`, `a / b` and `a % b` take max_a. A maximum bounds an
+  expression at the edges where that expression's own `__range` checks hold, and at an edge where
+  one of them fails the property has failed, so no maximum is owed there: for `/` and `%` the
+  check of "Arithmetic does not wrap" above holds only where the divisor is 1 or more, and with
+  `b >= 1` both `a / b <= a` and `a % b <= a` — the remainder is `a` itself when `b > a` and is
+  below `b` otherwise. max_a is the tight bound for `-` where the right operand can be 0 —
+  `$t - 1` cannot, and attains max_t − 1 — and for `/` at a divisor of 1; for `%` it is tight
+  only where some legal divisor exceeds the dividend, since `a % 1` is 0, and where max_b − 1 is
+  below max_a it is an overestimate, which widens `Wn` and never narrows it. Had a zero divisor
+  been given a value rather than a failed check, max_a would not bound `/` and `%` at all: the
+  obvious candidate is the all-ones a divider in hardware conventionally returns, which is
+  2^wa − 1 — not Verilog's own answer, which is the x this file declines to redefine.
 - Four forms are not monotone in their operands' maxima and take instead the largest value
   their own width admits, 2^w − 1 for a result `w` bits wide: `~a`, and the bitwise `a & b`,
   `a | b`, `a ^ b`.
