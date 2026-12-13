@@ -286,7 +286,9 @@ explicitly: `invariant state` is a compiler error, `invariant state == 3'd2` is 
 **Counts are at least 1.** A count expression may mention ports, `let`s and `sample`s — all
 evaluated at the firing edge, so the compiler substitutes a sample's defining expression there
 — but never `$t` or `$n`. The compiler emits `<LABEL>__range` at the firing edge for
-`count >= 1`. Offset 0 is not a count; it is an `invariant`.
+`count >= 1`, except for a periodic count, where it checks the period instead and the check is
+stricter ("Counter encoding", "`__range` is a period check"). Offset 0 is not a count; it is an
+`invariant`.
 
 ## The six patterns
 
@@ -479,9 +481,11 @@ with.
 With a 16-bit `divisor`, `UTX-HSK-003`'s count `10 * T + 1` reaches 655361, so `L_t` and `L_n`
 are 20 bits and the check edge is a 20-bit comparison against a product of a free input. On
 that monitor `abc pdr` returns neither a proof nor a counterexample; the same requirement over
-a two-register pair proves unbounded in under a minute, because no register ever holds the
-product (measured both ways in `formal/emet/README.md` §4). The difference is the encoding
-alone, so the encoding is specified here rather than discovered per block.
+a two-register pair proves unbounded in about 53 s, because no register ever holds the product.
+Those are measurements, taken on this block both ways and reported in `formal/emet/README.md`
+§4 and in issue #49; the pair they describe is the `(bit, sub)` counter of
+`formal/uart_tx_props.v`, which proves the block today. The difference between the two runs is
+the encoding alone, so the encoding is specified here rather than discovered per block.
 
 ### Periodic counts
 
@@ -489,17 +493,28 @@ A count is **periodic** when it is written `k * X + c`, where
 
 - `k` is an integer literal ≥ 1,
 - `c` is the integer literal `0` or `1`, and `+ c` may be omitted for `c = 0`,
-- `X` is a single port, `let` or `sample` name — not a compound expression.
+- `X` is a single **`sample`** name — not a port, not a `let`, not a compound expression.
 
-It counts `k` whole periods of `X`, then `c` further edges. `10 * T + 1` is periodic with
-k = 10, X = `T`, c = 1; `10 * T` is periodic with c = 0; `2 * divisor + 3` is not (c is 3) and
-neither is `8 * (len + 1)` (X is compound — name it with a `sample` and the count becomes
-periodic).
+It counts `k` whole periods of `X`, then `c` further edges. With `sample T = divisor + 1`,
+`10 * T + 1` is periodic with k = 10, X = `T`, c = 1, and `10 * T` is periodic with c = 0.
+`2 * T + 3` is not periodic (c is 3), nor is `8 * (len + 1)` (X is compound), nor is
+`10 * divisor` (`divisor` is a port, not a `sample`) — in the last two cases, name the
+expression with a `sample` and the count becomes periodic.
+
+**Why `X` must be a `sample`.** The pair holds one period register, latched at the firing edge,
+so `i * X` inside the window is read against the period *that firing* started with. A port or a
+`let` is combinational ("Units, properties, declarations": a `let` "takes the value its signals
+have at the edge where it is used"), so under the flat counter `$t <= i * X` reads `X` at the
+current edge, and the two monitors would disagree on any trace where `X` moves mid-firing —
+exactly the traces `UTX-FRM-002` exists to keep legal. A `sample` cannot move during a firing,
+which makes the rewriting below exact rather than nearly so. This is style rule 5 ("Latch with
+`sample`, not with prose") turned from advice into a condition: a count of periods is a claim
+about a period the firing fixed, and the way emet fixes a value at a firing edge is `sample`.
 
 A property is compiled with the **pair encoding** when its pattern's count is periodic *and*
-every occurrence of `$t` and `$n` anywhere in the property — in the pattern's condition, its
-release, and in every `cover` — matches a row of this table, with `i` an integer literal ≥ 0
-and `X` the same name the count uses:
+every occurrence of `$t` and `$n` anywhere in the property — in the pattern's condition and in
+every `cover` — matches a row of this table, with `i` an integer literal ≥ 0 and `X` the same
+`sample` name the count uses:
 
 | written      | means                              | compiled to                                                       |
 |--------------|------------------------------------|-------------------------------------------------------------------|
@@ -509,9 +524,19 @@ and `X` the same name the count uses:
 | `$t != $n`    | the firing is not at its check edge | the negation of the row above                                     |
 
 Every other property — a non-periodic count, or a periodic one with a `$t` the table does not
-cover — keeps the flat `L_t`/`L_n` counter exactly as its pattern section gives it. The two
-encodings are observably identical at the monitor's ports; the table's right-hand column is a
-rewriting, not an approximation, and each row is exact for every value `X` can take.
+cover — keeps the flat `L_t`/`L_n` counter exactly as its pattern section gives it. The table's
+right-hand column is a rewriting, not an approximation: under the representation invariant
+below, each row is exact in both directions for every value `X` can take, so the property's own
+check is the same check under either encoding. The one place the two monitors differ is
+`__range`, which the pair makes strictly stronger — see the end of this section.
+
+The table is a whitelist and the flat counter is the fallback, which is what makes this sound by
+construction: a property the table does not cover is compiled the old way, never approximated.
+The near misses are easy to write by accident — `$t < 5 * T` and `$t >= 5 * T` are the
+strict/non-strict mirrors of rows 1 and 2 and are *not* rows — so **the compiler reports the
+encoding it chose for each property**. At UTX's widths the difference between the two is a
+proof and a job that returns neither a proof nor a counterexample, and a one-line report turns
+the second into a legible diagnostic instead of a mystery.
 
 Style rules 6 and 7 below already steer every author into these forms: write `10 * T`, not
 `10 * divisor + 10`, and compare `$t` against a multiplied constant rather than dividing it.
@@ -524,7 +549,7 @@ For a firing of a periodic count, in place of `L_t` and `L_n`:
 ```verilog
   reg [Wq-1:0] L_q = 0;   // whole periods of X elapsed; Wq holds the literal k
   reg [Wx-1:0] L_r = 0;   // edges into the current period, 0 .. L_p
-  reg [Wx-1:0] L_p;       // X - 1 at the firing edge; Wx is the width of X
+  reg [Wx-1:0] L_p = 0;   // X - 1 at the firing edge; Wx is the width of X
 ```
 
 with the representation invariant, at every edge of the firing,
@@ -552,6 +577,10 @@ and the firing block of `at` (`within`, `hold`) with its counter half replaced b
     L__range:   assert (!L_fire || (<X>) >= 1);
 ```
 
+`<X>` here is the sample's **defining expression**, substituted exactly as `L_n <= (<count>)`
+substitutes it in the flat block: the sample's own register is being written at this same edge,
+so the period is computed from the expression and not read from the register.
+
 `L_q` and `L_r` are 0 at the firing edge's successor, where `$t` is 1, and `L_p` is `X - 1`
 throughout, so the invariant holds from the first edge of the window. The widths are what make
 this worth doing: `L_q` is as wide as the literal `k` (4 bits for `k = 10`), `L_r` and `L_p` as
@@ -563,7 +592,8 @@ The firing's retirement and window are the same conditions the pattern section g
 `L_live && <$t == $n>`, `hold`'s window is `L_live` unchanged, and `__fired` covers
 `L_live && <$t == $n>` for `at` and `hold`.
 
-**`__range` is a period check, not a count check.** For a periodic count the compiler emits
+**`__range` is a period check, not a count check** — and it is the one place where the two
+encodings are not the same monitor. For a periodic count the compiler emits
 `(<X>) >= 1` where the flat encoding emits `k * X + c >= 1` — the same check for `c = 0`, and a
 stricter one for `c = 1`, which the flat form satisfies even at `X = 0`. That is deliberate:
 a count written as `k` periods of `X` claims `X` is a period, and a period of zero edges is a
@@ -658,7 +688,9 @@ The two harnesses are the verifier's lane; what the language fixes is the contra
 4. **Put the reset in the trigger** of everything except a property about the reset itself, and
    prefer a unit-level `let` (`accept`) to repeating the qualification.
 5. **Latch with `sample`, not with prose.** Anything the requirement says is fixed at the
-   trigger edge — a bit period, a byte, a length — is a `sample`.
+   trigger edge — a bit period, a byte, a length — is a `sample`. This one is load-bearing:
+   only a count over a `sample` is periodic ("Counter encoding"), and only a periodic count
+   proves unbounded at a 16-bit period.
 6. **Prefer comparisons to division.** `$t <= 2*T` is a comparator; `($t - 1) / T` is a
    divider, and a divider by a runtime value puts an unbounded proof out of reach. Multiply the
    constant, do not divide the counter.

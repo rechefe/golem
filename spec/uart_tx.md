@@ -124,7 +124,7 @@ an accept edge. It asserts nothing; it is the witness that the retire-at-the-che
 leaves back-to-back frames reachable.
 
 **Note**: `10 * T + 1` reaches 655361, but no register in the monitor ever holds that number.
-The count is periodic in `T` and `$t` is used only as `$t == $n`, so this property compiles to
+The count is periodic in the `sample` `T` and `$t` is used only as `$t == $n`, so it compiles to
 the pair encoding of `emet.md`, "Counter encoding": a 4-bit count of whole bit periods and a
 counter the width of `T` within one. The same holds for UTX-HSK-002 and UTX-FRM-001, whose
 `$t <= i * T` chain is the other recognised form. This file states no **Proof bound**
