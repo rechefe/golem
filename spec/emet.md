@@ -516,13 +516,13 @@ count written `N` is not read as `1 * N + 0`. In the compound and port cases, na
 expression with a `sample` makes the count periodic; naming the *whole* count with a `sample`
 does the opposite, which is the escape the next subsection turns on.
 
-**The match is on the token order `k * X [+ c]`.** `T * 10` and `1 + 10 * T` evaluate to the same
-counts as `10 * T` and `10 * T + 1`, but they are not written in that order, so they are not
-periodic and keep the flat counter. The compiler does not commute, reassociate or otherwise
+**The match is on the token order `k * X [+ c]`.** `T * 10` and `1 + 10 * T` evaluate to the
+same counts as `10 * T` and `10 * T + 1`, but they are not written in that order, so they are
+not periodic and keep the flat counter. The compiler does not commute, reassociate or otherwise
 normalise a count before matching it: the rule that makes the escape below work — match first,
-substitute second — is the same rule that leaves `T * 10` flat, and a canonicaliser clever enough
-to catch the one would be clever enough to undo the other. Write the multiplier first. (`10 * T
-+ 0` is periodic: `c` may be written out.)
+substitute second — is the same rule that leaves `T * 10` flat, and a canonicaliser clever
+enough to catch the one would be clever enough to undo the other. Write the multiplier first.
+(`10 * T + 0` is periodic: `c` may be written out.)
 
 **Why `X` must be a `sample`.** The pair holds one period register, latched at the firing edge,
 so `i * X` inside the window is read against the period *that firing* started with. A port or a
@@ -543,9 +543,9 @@ of a property-level `let`, and nowhere else.** A `$t` in a trigger, a count, a `
 release or a unit-level `let` is a compiler error. Three of those were errors in v0 already — in
 a count and in a `sample` by rule ("Counts are at least 1"; "Units, properties, declarations"),
 and in a release because `stable` is the only pattern with one and has no `$t` or `$n` at all
-("The firing"). The **trigger** and the **unit-level `let`** are closed here, so the list is
-closed. A `let` is substituted where it is used, so `let w = $t <= 2 * T;` is an occurrence like
-any other and is matched like one.
+("The execution model"). The **trigger** and the **unit-level `let`** are closed here, so the
+list is closed. A `let` is substituted where it is used, so `let w = $t <= 2 * T;` is an
+occurrence like any other and is matched like one.
 
 | written      | means                              | compiled to                                                       |
 |--------------|------------------------------------|-------------------------------------------------------------------|
