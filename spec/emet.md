@@ -58,7 +58,11 @@ Extraction rules, so that reading the Markdown is unambiguous:
   and not blocks. Everything else in `spec/` — `workloads/`, prose, tables — is invisible to
   it.
 - A block's **section** is the nearest `###` heading above it. A `property` in a block under a
-  requirement's heading belongs to that requirement.
+  requirement's heading belongs to that requirement. A `##` heading **closes** the section a
+  `###` heading opened: a block separated from the last `###` heading by a `##` heading has no
+  section at all, rather than belonging to a requirement from the section before. A `property`
+  there names a requirement that is not above it, which is the mismatch the next subsection
+  makes a compiler error.
 - The `unit` block sits in the block spec's `## Interface` section, directly under the
   interface table.
 
@@ -179,7 +183,11 @@ unit UTX golem_uart_tx {
   human reads, this block is what the compiler reads, and a mismatch is a spec bug.
 - `let <name> = <expr>;` — a named abbreviation, available to every property in the file.
 
-Exactly one `unit` block per block spec, and every property in that file attaches to it.
+A block spec that carries properties has exactly one `unit` block, and every property in that
+file attaches to it. A block spec with **no** properties needs no `unit` block and compiles to
+no monitor: `spec/top.md` is one today, a pin map whose requirements all keep prose Acceptance
+lines. Two `unit` blocks in one file is an error either way, and so is a property in a file that
+has none.
 
 ### The property block
 
@@ -238,7 +246,7 @@ cover       ::= "cover" tag ":" expr ";"
 count       ::= expr
 
 prop-name   ::= req-id [ "." tag ]
-req-id      ::= upper{2,4} "-" upper{2,4} "-" digit{3}     // spec/README.md convention
+req-id      ::= upper{2,4} "-" upper{2,4} "-" digit{3}     // the shape spec/README.md fixes
 tag         ::= (lower | digit | "_")+
 ident       ::= (letter | "_") { letter | digit | "_" }
 expr        ::= see "Expressions" below
@@ -275,9 +283,20 @@ concatenation `{a, b}` and replication `{n{a}}`, bit-select `a[i]` and constant 
 fits exactly: `a + b` takes max(wa,wb)+1 bits, `a * b` takes wa+wb, comparisons zero-extend to
 the wider operand. `T = divisor + 1` with a 16-bit `divisor` is 17 bits wide and reaches 65536,
 as `spec/uart_tx.md` says it must. `/` and `%` are floor division and remainder on
-non-negative integers. For every subtraction in a property the compiler emits a `__range`
+non-negative integers. For every subtraction **a spec writes** the compiler emits a `__range`
 check, live in the same window as the property's own check, that the left operand is at least
-the right: `$t - 1` may not underflow silently.
+the right: `$t - 1` may not underflow silently. The rule is about the expressions a spec writes
+and not about the Verilog the compiler writes for its own bookkeeping — the `L_bits - 1` of
+`onehot`/`mutex` below wraps on purpose and carries no `__range` check.
+
+**Widths follow the value range.** An expression is as wide as the largest value it can take
+needs, and the propagation above is that rule applied operator by operator; where the two
+differ the value range wins, so a 16-bit `a` times a 1-bit `b` is 16 bits. An **unsized**
+literal is as wide as its own value — `10` is 4 bits — never Verilog-2005's 32, so the compiler
+emits every literal with an explicit size. The firing registers of the next section are sized
+the same way: `Wn` is the width of the largest value `<count>` can take, so `10 * T + 1` with
+`sample T = divisor + 1` over a 16-bit `divisor` reaches 655361 and `L_t`, `L_n` are 20 bits
+wide, not the 50 a 32-bit unsized literal would give.
 
 **Conditions are one bit.** The expression in an `invariant`, a trigger, a release, a pattern
 body, an `onehot`/`mutex` entry or a `cover` must be 1 bit wide. Compare wider expressions
@@ -461,6 +480,11 @@ reset does not cancel them.
 
 A one-hot over the bits of a vector is written as a list of bit-selects; emet has no vector
 form.
+
+`L_bits - 1` is the compiler's own arithmetic and not an emet expression: it wraps when
+`L_bits` is zero, and the `(0 & ~0) == 0` that falls out is exactly `mutex`'s legal "none of
+them" case. "Arithmetic does not wrap" and its `__range` check govern the subtractions a spec
+writes; neither applies here.
 
 ## The cover directive
 

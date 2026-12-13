@@ -13,9 +13,12 @@ checks against it; nothing here is inferred from the RTL.
 
 ## Conventions
 
-**Requirement IDs** have the form `<BLOCK>-<AREA>-<NNN>`, e.g. `UTX-FRM-001`. IDs are
-permanent: a removed requirement is marked **Withdrawn** with the date, never deleted or
-renumbered.
+**Requirement IDs** have the form `<BLOCK>-<AREA>-<NNN>`, e.g. `UTX-FRM-001`: `<BLOCK>` and
+`<AREA>` are two to four upper-case letters each and `<NNN>` is exactly three digits. That is
+the whole shape — `emet.md`'s grammar and the compiler that reads it match on nothing wider, so
+a block whose usual name begins with a digit takes an alphabetic prefix anyway (10BASE-T would
+be `ETH`, never `10BT`). IDs are permanent: a removed requirement is marked **Withdrawn** with
+the date, never deleted or renumbered.
 
 **Every requirement** has three parts:
 
