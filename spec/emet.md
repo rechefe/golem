@@ -5,13 +5,14 @@ written as a property of a clocked interface is written in emet. No syntax and n
 meaning has changed since the freeze. Two things in "Expressions" have: `a - b` is max(wa,wb)
 bits rather than wa, and a subtraction's range check is live wherever that subtraction is
 evaluated rather than in the property's check window — both so that a width rests on shape
-alone. Three cases the file used to leave unstated are now compiler errors rather than silent
+alone. Four cases the file used to leave unstated are now compiler errors rather than silent
 reinterpretations: an overflowing sized literal, an operand of `!`, `&&`, `||` or `->` wider
-than one bit, and a replication count that is zero or not a literal. A fourth is a failed check
-rather than a compiler error, because its operand need not be a constant: `a / b` and `a % b`
-carry a range check that `b` is at least 1, the same shape a subtraction's has. No property
-in `spec/` is written any of those ways — none divides at all — and none of them changes
-meaning.
+than one bit, a replication count that is zero or not a literal, and a select index that is not
+a literal or is not below the width of what it selects from. A fifth is a failed check rather
+than a compiler error, because its operand need not be a constant: `a / b` and `a % b` carry a
+range check that `b` is at least 1, the same shape a subtraction's has. No property in `spec/`
+is written any of those ways — none divides at all, and every select it writes is a literal
+index in range — and none of them changes meaning.
 
 One of the compiler's own labels has changed. A property can owe more than one range check, and
 the single `<LABEL>__range` could not be emitted twice in one module, so the checks are
@@ -293,13 +294,21 @@ combinationally, plus one operator Verilog does not have.
 (sized or unsized, any base).
 
 **Operators**, Verilog-2005 precedence: `~ ! & | ^ && || == != < <= > >= + - * / % ?:`,
-concatenation `{a, b}` and replication `{n{a}}`, bit-select `a[i]` and constant part-select
-`a[i:j]`, and implication `->`.
+concatenation `{a, b}` and replication `{n{a}}`, the constant selects — bit-select `a[i]` and
+part-select `a[i:j]` — and implication `->`.
 
 - `& | ^` are each **both** a binary operator and a unary reduction, as in Verilog, told apart
   by position: `a & b` is bitwise and, `&a` is and over every bit of `a`. The three reductions
   `&a`, `|a`, `^a` are the only way to collapse a vector to one bit without comparing it, and
   are what "Conditions are one bit" below sends a wider expression to.
+- **Both indices of a select are integer literals.** In `a[i]` and `a[i:j]`, each of `i` and
+  `j` is an integer literal — never a port, a `let`, a `sample`, `$t` or `$n` — and each is
+  below `wa`, the width of `a`: `wa > i` for a bit-select and `wa > i >= j` for a part-select,
+  whose bounds are also in that order. A non-literal index, and a literal index outside that
+  range, are both compiler errors. There are no negative numbers in emet, so `j >= 0` is not a
+  separate rule. The part-select was already "constant" and this is what that word meant; the
+  bit-select is held to the same rule, because the two are one syntactic slot and an index that
+  is a constant in one of them and a runtime value in the other would be two languages.
 - `a -> b` is implication. It binds looser than everything else and is right-associative;
   parenthesise it inside a larger expression. Verilog has no binary `->` in expressions, so
   nothing is being redefined; the compiler emits `(!(a) || (b))`.
@@ -349,6 +358,17 @@ saw.
 The rule is about the expressions a spec writes and not about the Verilog the compiler writes
 for its own bookkeeping; the `onehot`/`mutex` codegen is the one place that relies on a wrap,
 and says so where it is written.
+
+**A select is not a fourth.** Those three operators are the whole list, and a select past the
+end of its operand is not on it: both indices of a select are literals below the operand's
+width ("Operators" above), so there is no value an index can take at which `a[i]` or `a[i:j]`
+has no bit to read, and nothing is left for a range check to guard. The disagreement an
+out-of-range select would open is the one the paragraph above describes for a zero divisor —
+simulation reads it as x and so fails the `!== 1'b1` of the check form, while formal has no x
+and reads whatever synthesising the select produces, typically 0 — and it is settled a step
+earlier, by a compiler error rather than by a failed check, because an index is a constant and a
+divisor need not be. A spec that wants "the `$t`-th bit" writes the conditional chain
+`UTX-FRM-001` writes ("Limitations of v0").
 
 **Range checks are numbered.** One property can owe several of these checks, and two of them can
 be live in the same window: `at a - b after trig: c;` owes `count >= 1` and `a >= b`, both at the
@@ -412,7 +432,9 @@ no expression is narrower than one bit:
   `c` is one bit.
 - `{a, b}` is wa+wb bits and `{n{a}}` is n*wa, where `n` is an integer literal of at least 1: a
   replication whose `n` is `0`, or is anything other than a literal, is a compiler error and not
-  a one-bit result. `a[i]` is 1 bit and `a[i:j]` is i-j+1.
+  a one-bit result. `a[i]` is 1 bit and `a[i:j]` is i-j+1, for the literal in-range indices
+  "Operators" above requires: no select is narrower than one bit, and none reads past the end of
+  its operand.
 - Every comparison is one bit, with its operands zero-extended to the wider of the two, and so
   are `!a`, `a && b`, `a || b`, `a -> b` and the reductions `&a`, `|a`, `^a`.
 
@@ -766,6 +788,12 @@ Named so that no one has to guess whether they exist:
   is either decomposable into these six patterns (`$t` plus `sample`s reach further than they
   look — see `UTX-FRM-001`) or it keeps a prose Acceptance line and a hand-written monitor.
 - `onehot`/`mutex` take a list of conditions, not a vector.
+- **No runtime indexing.** Both indices of a select are literals, so "the `$t`-th bit of the
+  frame" is not sayable as `F[$t]`: `UTX-FRM-001` writes a ten-way conditional chain over `$t`
+  instead, and a property about a mux — `out == in[sel]` for a port `sel` — enumerates `sel`'s
+  values the same way, or keeps a prose Acceptance line. What that buys is that no select can
+  read past the end of its operand: a select is total, needs no range check, and reads the same
+  bit in both harnesses.
 - Properties are per-unit; there is no way to relate two units' signals.
 
 ## Worked examples
