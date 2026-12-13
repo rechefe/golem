@@ -344,17 +344,6 @@ jobs:
           set -uo pipefail
           R="$GITHUB_REPOSITORY"
           gh pr edit "$NUM" -R "$R" --remove-label status:owner >/dev/null 2>&1 || true
-          # `spec-provisional` is long-lived: designer and verifier read the spec from it and
-          # the spec agent pushes to it. Deleting it on merge would stop every run.
-          del=--delete-branch
-          [ "$BRANCH" = spec-provisional ] && del=
-          # A PR stacked on this branch would be closed when the branch is deleted, and a closed
-          # PR whose base is gone cannot be reopened. Point any such PR at `main` first.
-          if [ -n "$del" ]; then
-            for p in $(gh api "repos/$R/pulls?state=open&base=$BRANCH&per_page=100" --jq '.[].number'); do
-              gh api -X PATCH "repos/$R/pulls/$p" -f base=main >/dev/null && echo "PR #$p retargeted to main"
-            done
-          fi
           # A plain merge, not `--auto`. This job runs only after `ci` was green (rework.yaml
           # dispatches the review then) and the `reviewer` status was just posted, so every
           # required check should already pass; the retries cover GitHub recomputing the merge
@@ -363,13 +352,28 @@ jobs:
           merged=false
           for try in 1 2 3; do
             [ -n "$head" ] || break
-            if gh pr merge "$NUM" -R "$R" --squash --match-head-commit "$head" $del; then merged=true; break; fi
-            # A failure after the merge itself (for example the branch delete) still merged.
+            if gh pr merge "$NUM" -R "$R" --squash --match-head-commit "$head"; then merged=true; break; fi
+            # A failure after the merge itself still merged.
             [ "$(gh pr view "$NUM" -R "$R" --json state --jq .state)" = MERGED ] && { merged=true; break; }
             sleep 20
           done
           if [ "$merged" = true ]; then
             gh pr comment "$NUM" -R "$R" --body "Approved and merged. Review: $RUN_URL"
+            # Delete the merged branch only after the merge, and only once any PR stacked on it
+            # points at `main`: deleting a base branch closes its PRs, and a closed PR whose base
+            # is gone cannot be reopened. `spec-provisional` is long-lived (designer and verifier
+            # read the spec from it), so it is never deleted.
+            if [ "$BRANCH" != spec-provisional ]; then
+              keep=false
+              for p in $(gh api "repos/$R/pulls?state=open&base=$BRANCH&per_page=100" --jq '.[].number'); do
+                if gh api -X PATCH "repos/$R/pulls/$p" -f base=main >/dev/null; then
+                  gh pr comment "$p" -R "$R" --body "Its base #$NUM merged, so this PR now targets \`main\`." || true
+                else
+                  echo "PR #$p could not be retargeted; keeping $BRANCH"; keep=true
+                fi
+              done
+              [ "$keep" = true ] || gh api -X DELETE "repos/$R/git/refs/heads/$BRANCH" >/dev/null || echo "could not delete $BRANCH"
+            fi
             # A merge made with GITHUB_TOKEN starts no `push` run, so `main` would never be
             # checked after an agent merge. A dispatch is the one event that token can start.
             # `gds` stays on its daily cron: it takes about an hour and area and timing are

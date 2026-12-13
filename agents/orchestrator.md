@@ -67,8 +67,9 @@ pick the smaller change.
 
    A `status:running` issue holds its role's slot. If it holds it while no agent run is in
    progress and step 4 cannot rework it — because it has no open PR (gap 1), or because its
-   open PR is stalled — unstick it: leave a missing review or merge to the `unstick` job (step 8), answer the question it
-   waits on (step 10), or send it back to the agent.
+   open PR is stalled — unstick it: leave a missing review to the `unstick` job and a
+   refused merge to step 8, answer the question it waits on (step 10), or send it back to
+   the agent.
 6. **Plan ahead**: compare open issues against the next milestone. Scope comes only from
    `PLAN.md` and requirements merged into `spec/` on `main`; never invent features. File the
    missing issues, each starting with a `Role:` line and naming its requirement IDs:
