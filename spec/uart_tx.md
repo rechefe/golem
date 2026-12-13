@@ -10,9 +10,11 @@ Checks in this file are written in emet (`emet.md`); `UTX-FRM-002` is the one re
 keeps a prose **Acceptance** line, and says below why it must. **Note** paragraphs are
 explanatory and never checks, as `README.md` defines them.
 
-This file states no **Proof bound** (`README.md`, "Proof obligations"), so every check in it is
-discharged by an unbounded proof. That is reachable despite `UTX-HSK-003`'s count reaching
-655361 because the three counts over `T` are periodic in it; see the Note under `UTX-HSK-003`.
+This file states no **Proof bound** (`README.md`, "Proof obligations"), so every emet check in it
+is discharged by an unbounded proof. `UTX-FRM-002`'s Acceptance line is not a proof obligation
+and takes no bound, as that section says. Unbounded is reachable despite `UTX-HSK-003`'s count
+reaching 655361 because the three counts over `T` are periodic in it; see the Note under
+`UTX-HSK-003`.
 
 ## Interface
 

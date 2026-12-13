@@ -1,7 +1,10 @@
 # emet — the property language
 
-Status: **v0.** Frozen at the 2026-10-10 milestone. Every check in this directory that can be
-written as a property of a clocked interface is written in emet.
+Status: **v0.** Frozen at the 2026-10-10 milestone, with one addition since: a periodic count
+carries an obligation that its period is at least one edge, which the compiler checks
+("Counter encoding", "The period is an obligation"). That is the only observable behaviour this
+file has gained since the freeze; no syntax and no pattern's meaning has changed. Every check in
+this directory that can be written as a property of a clocked interface is written in emet.
 
 emet is small on purpose: six pattern types and one directive, one compile target, and no way
 to say anything that a plain-Verilog monitor cannot check. A property written here means the
@@ -525,11 +528,13 @@ about a period the firing fixed, and the way emet fixes a value at a firing edge
 
 A property is compiled with the **pair encoding** when its pattern's count is periodic *and*
 every occurrence of `$t` and `$n` anywhere in the property matches a row of this table, with `i`
-an integer literal ≥ 0 and `X` the same `sample` name the count uses. *Anywhere* is the whole of
-it, and the places are: the pattern's condition, every `cover`, and the body of every
-property-level `let` — a `let` is substituted where it is used, so `let w = $t <= 2 * T;` is an
-occurrence like any other. A `sample` and a count cannot contain `$t` or `$n` at all, and
-`stable`, the one pattern with a release, has no count and so no `$t` or `$n` to place.
+an integer literal ≥ 0 and `X` the same `sample` name the count uses. The enumeration of
+*anywhere* is exhaustive, which it can be because `$t` and `$n` are meaningful only inside a
+firing's window: **they may appear only in a pattern's condition, in a `cover`, and in the body
+of a property-level `let`, and nowhere else.** A `$t` in a trigger, a count, a `sample`, a
+release or a unit-level `let` is a compiler error — the first three were already errors, and the
+last two are added here so the list is closed. A `let` is substituted where it is used, so
+`let w = $t <= 2 * T;` is an occurrence like any other and is matched like one.
 
 | written      | means                              | compiled to                                                       |
 |--------------|------------------------------------|-------------------------------------------------------------------|
@@ -549,8 +554,10 @@ which also says what an author writes when that obligation is not one the block 
 The table is a whitelist and the flat counter is the fallback, which is what makes this sound by
 construction: a property the table does not cover is compiled the old way, never approximated.
 The near misses are easy to write by accident — `$t < 5 * T` and `$t >= 5 * T` are the
-strict/non-strict mirrors of rows 1 and 2 and are *not* rows — so **the compiler reports the
-encoding it chose for each property**. At UTX's widths the difference between the two is a
+strict/non-strict mirrors of rows 1 and 2 and are *not* rows, and neither is a bare `$t <= X`,
+which is what anyone "simplifying" `$t <= 1 * X` writes and which would silently drop
+`UTX-FRM-001` to the flat counter. The literal `i` is required, the same way a count written `N`
+is not read as `1 * N + 0`. So **the compiler reports the encoding it chose for each property**. At UTX's widths the difference between the two is a
 proof and a job that returns neither a proof nor a counterexample, and a one-line report turns
 the second into a legible diagnostic instead of a mystery.
 
@@ -573,6 +580,11 @@ with the representation invariant, at every edge of the firing,
 ```
   $t == L_q * (L_p + 1) + L_r + 1
 ```
+
+**The invariant is not emitted.** It is what justifies the table below, not a line of the
+monitor: `L_q * (L_p + 1)` is the very product this section exists to keep out of the design, so
+an implementer who asserts it as a sanity check puts the 20-bit multiply back and loses the
+convergence the encoding is for. Check it on paper; do not check it in Verilog.
 
 and the firing block of `at` (`within`, `hold`) with its counter half replaced by:
 

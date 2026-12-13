@@ -48,18 +48,28 @@ flow constraint, a prohibition on what the harness may assume — the requiremen
 they are converted file by file, and until a file is converted its Acceptance lines are its
 checks.
 
-**Proof obligations**: every check is discharged by an **unbounded** proof unless the block
-spec says otherwise, and it says otherwise in one place only — a **Proof bound** line. The line
-sits in the block's preamble, where it binds every check in the file, or directly under one
-requirement, where it binds that requirement's check alone, and reads:
+**Proof obligations** apply to the checks a formal tool discharges by proving an assertion: an
+emet block, or a hand-written monitor's asserts. An **Acceptance** line is discharged by
+simulation or by the flow — a pin map, a synthesis constraint, a prohibition on what the harness
+may assume — and carries no proof obligation and takes no Proof bound.
 
-> **Proof bound**: 41 edges — one full frame at `divisor = 3` (`10T = 40` edges), plus the
-> idle edge after it.
+Every such check is discharged by an **unbounded** proof unless the block spec says otherwise,
+and it says otherwise in one place only — a **Proof bound** line. The line sits in the block's
+preamble, where it binds every proof obligation in the file, or directly under one requirement,
+where it binds that requirement's check alone and overrides the preamble's for that requirement.
+At most one of each; two preamble bounds, or two under one requirement, is a spec bug. It reads:
+
+> **Proof bound**: 43 edges — the earliest accept edge is edge 2, so one full frame at
+> `divisor = 3` (`10T = 40` edges) runs to edge 42, and the idle edge `UTX-HSK-003` checks at
+> `k + 10T + 1` is edge 43.
 
 A number of edges, then why that number reaches the behaviour the check is about. Both halves
 are required: a bound with no justification is a spec bug, and so is a justification that does
 not name what the bound reaches — count the edges before writing the number, because a bound
-one edge short of the behaviour it names is the error this line exists to catch.
+one edge short of the behaviour it names is the error this line exists to catch. Count them
+**from the start of the trace, not from the trigger**: the number is an absolute position, so a
+justification that reasons from a firing edge has to add that edge's own position back on, as
+the example above does.
 
 The unit is edges, because that is the unit every requirement in a block spec is written in, and
 **edge e is SymbiYosys step e-1**: edges are numbered from 1 here, steps from 0 there. So a
@@ -68,10 +78,17 @@ including edge N. The translation is stated rather than left to the reader, beca
 useless if the number is right and the depth is one short.
 
 This line is the whole of PLAN.md's "proven unbounded, or to a stated depth justified in the
-spec", and it governs **`prove` tasks**: a `prove` task, generated or hand-written, takes its
-depth from here and from nowhere else. It does not govern a `cover` task. A cover discharges no
-check, so it can never be "unbounded" and always needs a depth; how deep to look for a witness
-is the verifier's call, and `formal/*.sby` carries it without the spec saying anything.
+spec", and it governs **the job that discharges a check's assertions**: that job, generated or
+hand-written, takes its depth from here and from nowhere else. It does not govern a `cover`
+task. A cover discharges no check, so it can never be "unbounded" and always needs a depth; how
+deep to look for a witness is the verifier's call, and `formal/*.sby` carries it without the
+spec saying anything.
+
+A stated bound is discharged by a **bounded model check** to that depth, not by a bounded
+induction: an unbounded proof that will not converge does not become a bounded one by being cut
+short, it just fails. Which mode and engine deliver that is the verifier's lane, and the names a
+`.sby` uses are not the spec's business; what the spec fixes is the depth and what it has to
+reach.
 
 Two consequences, both deliberate:
 
