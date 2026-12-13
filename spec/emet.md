@@ -5,14 +5,16 @@ written as a property of a clocked interface is written in emet. No syntax and n
 meaning has changed since the freeze. Two things in "Expressions" have: `a - b` is max(wa,wb)
 bits rather than wa, and a subtraction's `__range` check is live wherever that subtraction is
 evaluated rather than in the property's check window — both so that a width rests on shape
-alone. Three cases the file used to leave unstated are now compiler errors rather than silent
+alone. Four cases the file used to leave unstated are now compiler errors rather than silent
 reinterpretations: an overflowing sized literal, an operand of `!`, `&&`, `||` or `->` wider
-than one bit, and a replication count that is zero or not a literal. No property in `spec/` is
-written any of those ways, and none of them changes meaning. Two things are additions rather
-than changes, and a compiler author diffing their own against this file should read them: how an
-expression's **maximum** is computed, which is what fixes `Wn` where the file used to pin it
-with an example and an assertion, and the label `<LABEL>__range_<k>` for a subtraction's check,
-which the file used to leave unnamed.
+than one bit, a replication count that is zero or not a literal, and a `unit` block's `reset`
+expression wider than one bit. No property or `unit` block in `spec/` is written any of those
+ways, and none of them changes meaning. Two things are additions rather than changes, and a
+compiler author diffing their own against this file should read them: how an expression's
+**maximum** is computed, which is what fixes `Wn` where the file used to pin it with an example
+and an assertion, and the label `<OWNER>__range_<k>` for a subtraction's check — `<OWNER>` the
+property that writes it, or `emet` for one the `unit` block writes — which the file used to
+leave unnamed.
 
 emet is small on purpose: six pattern types and one directive, one compile target, and no way
 to say anything that a plain-Verilog monitor cannot check. A property written here means the
@@ -95,7 +97,8 @@ extraction.
 
 In generated Verilog a property's label is its name with `-` and `.` replaced by `_`:
 `SPI-RST-001.busy` becomes `SPI_RST_001_busy`. Labels containing a double underscore are reserved
-for the compiler's own checks (`__overlap`, `__range`, `__fired`); never write one in a spec.
+for the compiler's own checks (`__overlap`, `__range`, `__range_<k>`, `__fired`); never write one
+in a spec.
 
 ### What happens to the Acceptance line
 
@@ -314,35 +317,56 @@ compiler's emitted Verilog evaluates the expression the subtraction sits in, whi
 always the window of the property's own check, and is not read off where the expression sits in
 the pattern:
 
-| A subtraction in                          | Its `__range` is live at                     |
-|-------------------------------------------|----------------------------------------------|
-| a `<count>` or a `sample` expression      | the firing edge                              |
-| a `<trigger>`                             | `emet_started`                               |
-| the `<release>` of `stable ... until`     | `L_busy`                                     |
-| the `<cond>` of `at`                      | `L_live && L_t == L_n`                       |
-| the `<cond>` of `within` or of `hold`     | `L_live`                                     |
-| the `<expr>` of `stable`                  | the firing edge, and `L_live`                |
-| an `invariant`, an `onehot`/`mutex` entry | `emet_started`                               |
-| a `cover` condition                       | the cover window: `L_busy` or `emet_started` |
-| a `let`                                   | every window above that its uses sit in      |
+| A subtraction in                           | Its `__range` is live at                     |
+|--------------------------------------------|----------------------------------------------|
+| a `<count>` or a `sample` expression       | the firing edge                              |
+| a `<trigger>`                              | `emet_started`                               |
+| the `<release>` of `stable ... until`      | `L_busy`                                     |
+| the `<cond>` of `at`                       | `L_live && L_t == L_n`                       |
+| the `<cond>` of `within` or of `hold`      | `L_live`                                     |
+| the `<expr>` of `stable`                   | the firing edge, and `L_live`                |
+| an `invariant`, an `onehot`/`mutex` entry  | `emet_started`                               |
+| a `cover` condition                        | the cover window: `L_busy` or `emet_started` |
+| the `unit` block's `reset <expr>`          | `emet_started`                               |
+| a `let`                                    | every window above that its uses sit in      |
 
 The firing edge is `L_fire` in the patterns that have one and `emet_started && (<trigger>)` in
-`stable`. Every window named is the one "The six patterns" emits for that position, so every
-row is a reading of the rule above and not an exception to it — and three rows are wider than
-the check sitting beside them: a trigger is read at every edge, because the firing is
-`emet_started && (<trigger>)`; `within`'s `<cond>` is read by the discharge `L_hit` at every
-live edge and not only at the deadline; and `stable`'s `<expr>` is latched at the firing edge
-and compared at every live edge. Pinning the check to the evaluation is the whole of it:
-`sample X = a - b;` latches at the firing edge, and a check that fired later would be testing
-operands the latched value never saw — and a subtraction in a trigger that underflows is itself
-what suppresses, or spuriously causes, the firing in whose window a later check would have
-looked.
+`stable`. The `reset` row is `emet_started` because `wire emet_reset = clear;` is read at every
+edge the monitor runs, exactly as a trigger is. A `let` has no window of its own, only its uses'
+— a property-level `let` used in a count and in the body is live at both, and a **unit-level**
+`let` is a use site in every property that mentions it, so its window is the `||` of all of them;
+a unit-level `let` that no property mentions — one the `reset` alone uses, or one nothing uses —
+is live at `emet_started`.
 
-Each of these checks has a label of its own, `<LABEL>__range_<k>` with `k` numbered from 1 in
-source order over the subtractions a property writes, so none of them collides with the
-`<LABEL>__range` that "Counts are at least 1" emits for `count >= 1`. One subtraction is one
-check whatever its window: a subtraction inside a `let` that is used in two positions is one
-check over both of their windows.
+Every window named is the one the compiler emits for that position — the monitor sketches of
+"The six patterns" for the pattern rows, the shared preamble there for `emet_started`, and "The
+cover directive" for the cover window — so every row is a reading of the rule above and not an
+exception to it. Four rows are wider than the check sitting beside them: a trigger is read at
+every edge, because the firing is `emet_started && (<trigger>)`; a `<release>` is read over
+`L_busy`, which includes the reset-cancel edge that the `stable` check's `L_live` excludes;
+`within`'s `<cond>` is read by the discharge `L_hit` at every live edge and not only at the
+deadline; and `stable`'s `<expr>` is latched at the firing edge and compared at every live edge.
+Pinning the check to the evaluation is the whole of it: `sample X = a - b;` latches at the firing
+edge, and a check that fired later would be testing operands the latched value never saw — and a
+subtraction in a trigger that underflows is itself what suppresses, or spuriously causes, the
+firing in whose window a later check would have looked.
+
+Each of these checks has a label of its own, so that none of them collides with the
+`<LABEL>__range` that "Counts are at least 1" emits for `count >= 1`. The label is
+`<OWNER>__range_<k>`, where:
+
+- `<OWNER>` is the block that **writes** the subtraction, meaning the block whose braces
+  textually contain it: a property's label for a subtraction in that property — in its pattern,
+  its covers, or one of its own `let`s and `sample`s — and the literal `emet` for a subtraction
+  in the `unit` block, in its `reset <expr>` or in a unit-level `let`. A property's label is a
+  requirement ID with `-` and `.` replaced by `_`, and a requirement ID is upper-case
+  (`spec/README.md`, "Conventions"), so no property's label is `emet` and the two cannot collide.
+- `<k>` is numbered from 1 in source order over the subtractions that same block writes.
+
+A subtraction belongs to exactly one block, so one subtraction is one check whatever its window:
+a subtraction inside a `let` used in two positions is one check, over the `||` of their windows,
+and a subtraction inside a unit-level `let` used by two properties is one `emet__range_<k>` over
+the `||` of theirs, not one check per using property.
 
 The rule is about the expressions a spec writes and not about the Verilog the compiler writes
 for its own bookkeeping; the `onehot`/`mutex` codegen is the one place that relies on a wrap,
@@ -360,8 +384,8 @@ no expression is narrower than one bit:
 - A port is as wide as its `unit` block declares; a `let` or a `sample` is as wide as its
   defining expression. `$t` and `$n` are `Wn` bits, the firing counter's width below.
 - `a + b` is max(wa,wb)+1 bits, `a * b` is wa+wb, `a - b` is max(wa,wb) — wide enough to hold
-  both operands untruncated, so the `__range` check above tests the operands a spec wrote and
-  not a narrowing of them — and `a / b`, `a % b` are wa.
+  both operands untruncated, which is what makes the width exact by shape rather than by the
+  `__range` check above — and `a / b`, `a % b` are wa.
 - `~a` is wa bits; `a & b`, `a | b`, `a ^ b` are max(wa,wb) with the narrower operand
   zero-extended; `c ? a : b` is max(wa,wb), also with the narrower operand zero-extended, and
   `c` is one bit.
@@ -407,8 +431,12 @@ not the 50 a 32-bit unsized literal would give. Narrowing from the count express
 shape gives it, so a structural width always covers the value range underneath it.
 
 **Conditions are one bit.** The expression in an `invariant`, a trigger, a release, a pattern
-body, an `onehot`/`mutex` entry or a `cover` must be 1 bit wide. Compare wider expressions
-explicitly: `invariant state` is a compiler error, `invariant state == 3'd2` is a property.
+body, an `onehot`/`mutex` entry, a `cover` or the `unit` block's `reset` must be 1 bit wide.
+Compare wider expressions explicitly: `invariant state` is a compiler error and
+`invariant state == 3'd2` is a property; `reset state` is a compiler error and
+`reset state == 3'd0` is a reset. The `reset` is the one condition a spec writes outside any
+property, and `wire emet_reset = clear;` is where it lands, so a wider one would quietly make
+every firing's cancellation mean "the reset expression is nonzero".
 
 **So are the operands of `!`, `&&`, `||` and `->`.** The same rule one level down, and it is
 deliberate: `invariant state && ready` is a compiler error exactly as `invariant state` is,
@@ -639,9 +667,10 @@ shortest bit period, a reset in the middle of one — not for repeating this.
 
 ## The compiled monitor
 
-One unit compiles to one module, `emet_<unit>` lower-cased (`emet_utx`), in one file. Its
-ports are the unit's clock and every port of the unit, all inputs, in declaration order, plus
-one output:
+One unit compiles to one module, `emet_<unit>` lower-cased (`emet_utx`), in one file — one
+*with* properties under it does, that is; a `unit` block with none compiles to no monitor at all,
+which is case 3 of "The unit block" above. Its ports are the unit's clock and every port of the
+unit, all inputs, in declaration order, plus one output:
 
 ```verilog
 // Generated by the emet compiler from spec/uart_tx.md. Do not edit.
