@@ -1,7 +1,15 @@
 <!-- Fixture: spec/uart_tx.md as PR #21 (spec/20-uart-tx-emet) converts it, once
      PR #18 (spec/emet.md) and #21 land. Copied verbatim so the compiler has a
-     real target to compile against without depending on either PR merging;
-     resync this file if either PR changes before merge. -->
+     real target to compile against without depending on either PR merging.
+
+     IT IS A COPY OF AN OPEN PR AND WILL ROT SILENTLY. Nothing compares it to
+     the branch it came from, so: resync it if #21 changes before merge, and
+     DELETE it once #21 lands -- from then on `make emet` compiles the real
+     spec/uart_tx.md and the tests that use this fixture should read that
+     instead (`git show origin/spec/20-uart-tx-emet:spec/uart_tx.md` is the
+     source). Keeping both would let the fixture quietly disagree with the
+     spec the monitors are actually generated from. -->
+
 
 # UART transmitter (`UTX`)
 

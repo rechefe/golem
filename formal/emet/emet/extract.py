@@ -10,6 +10,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .errors import EmetError
+
 REQ_ID_RE = re.compile(r"\b([A-Z]{2,4}-[A-Z]{2,4}-[0-9]{3})\b")
 FILE_ROW_RE = re.compile(r"^\|\s*`([^`]+\.md)`\s*\|")
 
@@ -45,7 +47,8 @@ def block_files(spec_readme: Path) -> list[Path]:
     return files
 
 
-def extract_blocks(spec_file: Path) -> list[EmetBlock]:
+def extract_blocks(spec_file: Path, rel: Path | None = None) -> list[EmetBlock]:
+    rel = rel or spec_file
     blocks = []
     section_id = None
     in_interface = False
@@ -72,7 +75,9 @@ def extract_blocks(spec_file: Path) -> list[EmetBlock]:
                 body_lines.append(lines[i])
                 i += 1
             if not closed:
-                raise SystemExit(f"{spec_file}:{start}: error: unterminated ```emet block")
+                # An EmetError, not a SystemExit: compile.py's handler is what
+                # makes every compiler error a `path:line: error: ...` line.
+                raise EmetError(rel, start, "unterminated ```emet block")
             blocks.append(
                 EmetBlock(
                     spec_file=spec_file,

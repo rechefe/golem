@@ -57,6 +57,7 @@ class UnitCompiler:
     def compile(self) -> CompiledUnit:
         unit_scope = self._compile_unit_block()
         matrix: dict[str, list[str]] = {}
+        labels: dict[str, str] = {}
         for prop in self.properties:
             if prop.section_id != prop.req_id:
                 self.error(
@@ -65,6 +66,12 @@ class UnitCompiler:
                     f"'{prop.section_id}', not '{prop.req_id}'",
                 )
             label = label_of(prop.name)
+            # Every check in the module is named after its property, so two
+            # properties sharing a label would emit duplicate Verilog
+            # identifiers -- an iverilog error instead of a diagnostic here.
+            if label in labels:
+                self.error(prop.line, f"property '{prop.name}' duplicates '{labels[label]}'")
+            labels[label] = prop.name
             matrix.setdefault(prop.req_id, []).append(label)
             self._compile_property(prop, label, dict(unit_scope))
         text = self._assemble()
@@ -123,6 +130,12 @@ class UnitCompiler:
         for decl in prop.decls:
             if isinstance(decl, ast.SampleDecl) and not triggered:
                 self.error(decl.line, "'sample' needs a pattern with a trigger (at/within/hold/stable)")
+            # spec/emet.md, Grammar: "A `let` or `sample` name must differ from
+            # every port name, every unit-level `let` and every other name in
+            # scope." `scope` starts as the unit scope and grows as each decl
+            # lands, so one membership test covers all three.
+            if decl.name in scope or decl.name == self.clock:
+                self.error(decl.line, f"duplicate name '{decl.name}' in property '{prop.name}'")
             r = ec.compile(decl.expr)
             self._emit_subs(r.subs, check_window, f"{label}_{decl.name}")
             if isinstance(decl, ast.LetDecl):
@@ -152,7 +165,11 @@ class UnitCompiler:
 
         cover_window = self._cover_window(label, pattern)
         ec = ExprCompiler(self.path, cover_scope)
+        cover_tags = set()
         for cov in prop.covers:
+            if cov.tag in cover_tags:
+                self.error(cov.line, f"duplicate cover tag '{cov.tag}' in property '{prop.name}'")
+            cover_tags.add(cov.tag)
             r = ec.compile(cov.expr)
             ec.require_bit(r, cov.line, f"cover '{cov.tag}'")
             self._emit_subs(r.subs, check_window, f"{label}_cover_{cov.tag}")
@@ -335,7 +352,11 @@ class UnitCompiler:
         lines.append(f"  always @(posedge {u.clock}) emet_started <= 1'b1;")
         lines.append(f"  wire emet_reset = {self.reset_text};")
         lines.append("`ifdef EMET_SIM")
-        lines.append("  reg [31:0] emet_edge = 32'd0;")
+        # spec/emet.md wants emet_edge's value at edge e to *be* e. The
+        # non-blocking increment lands after this edge's checks have read it,
+        # so the initial value is the first edge's number, 1 -- unlike
+        # emet_started, which the spec wants 0 at edge 1.
+        lines.append("  reg [31:0] emet_edge = 32'd1;")
         lines.append(f"  always @(posedge {u.clock}) emet_edge <= emet_edge + 32'd1;")
         lines.append("`endif")
         lines.append("")

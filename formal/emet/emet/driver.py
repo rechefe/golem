@@ -27,7 +27,7 @@ def compile_spec(repo_root: Path) -> list[FileResult]:
         if not spec_file.exists():
             raise EmetError(spec_readme, 1, f"spec/README.md lists {spec_file.name}, which does not exist")
         rel = spec_file.relative_to(repo_root)
-        blocks = extract_blocks(spec_file)
+        blocks = extract_blocks(spec_file, rel)
         units = []
         properties = []
         for b in blocks:

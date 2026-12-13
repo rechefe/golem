@@ -66,7 +66,7 @@ def test_sample_used_live_in_count_not_via_stale_register(tmp_path):
     register (which still holds the previous firing's value at that edge)."""
     r = compile_one(tmp_path, UTX_MD)
     v = r.compiled.verilog
-    assert "UTX_HSK_002_n <= (((4'd10) * (((divisor) + (1'd1)))));" in v
+    assert "UTX_HSK_002_n <= (((4'd10) * ({{3{1'b0}}, (({1'b0, divisor}) + (1'd1))})));" in v
     assert "UTX_HSK_002_s_T" not in v.split("UTX_HSK_002_n <=")[1].split(";")[0]
 
 
@@ -191,6 +191,13 @@ def test_replication_and_concat_widths(tmp_path):
     assert r.compiled  # compiles without a width mismatch
 
 
+def test_bit_select_needs_a_name_on_its_left(tmp_path):
+    # Verilog-2005 has no select on an expression, so emitting one would make
+    # iverilog report the mistake instead of the compiler.
+    with pytest.raises(EmetError, match="bit-select"):
+        compile_prop(tmp_path, "property ABC-XXX-001 { invariant (a + b)[0] == 1'd0; }")
+
+
 def test_multiply_uses_exact_max_value_not_operand_bit_growth(tmp_path):
     """10 * a (a is 4 bits, max 15) should be sized for max 150, i.e. 8 bits,
     not the structural 4+4=8... pick an example where the two disagree."""
@@ -198,6 +205,78 @@ def test_multiply_uses_exact_max_value_not_operand_bit_growth(tmp_path):
     # max(3*a) = 3*15 = 45 -> 6 bits. A naive "unsized literal is 32 bits"
     # rule would force this to 32+4=36 bits instead.
     assert "reg [5:0] ABC_XXX_001_t = 0, ABC_XXX_001_n = 0;" in r.compiled.verilog
+
+
+# ---- arithmetic really does not wrap (run under iverilog, not just read) ----
+
+TB = """\
+`timescale 1ns/1ps
+module tb;
+  reg clock = 1'b0;
+  reg clear = 1'b1;
+  reg [3:0] a = 4'd0, b = 4'd0;
+  reg y = 1'b1;
+  wire emet_fail;
+  emet_abc mon (.clock(clock), .clear(clear), .a(a), .b(b), .y(y), .emet_fail(emet_fail));
+  always #5 clock = ~clock;
+  initial begin
+    @(negedge clock);
+    clear = 1'b0;
+    a = %(a)s; b = %(b)s;
+    repeat (8) @(negedge clock);
+    if (emet_fail === 1'b0) $display("EMET_OK"); else $display("EMET_FAILED");
+    $finish;
+  end
+endmodule
+"""
+
+
+def run_monitor(tmp_path, body, a, b):
+    """Compile a one-property monitor and *run* it with `a`/`b` driven, so a
+    property that is true of emet's arithmetic cannot pass by reading the
+    generated text alone (spec/emet.md, "Arithmetic does not wrap")."""
+    r = compile_prop(tmp_path, body)
+    (tmp_path / "emet_abc.v").write_text(r.compiled.verilog)
+    (tmp_path / "tb.v").write_text(TB % {"a": a, "b": b})
+    vvp = tmp_path / "tb.vvp"
+    subprocess.run(
+        ["iverilog", "-g2005-sv", "-DEMET_SIM", "-o", str(vvp),
+         str(tmp_path / "tb.v"), str(tmp_path / "emet_abc.v")],
+        check=True,
+    )
+    out = subprocess.run(["vvp", str(vvp)], check=True, capture_output=True, text=True).stdout
+    assert "EMET_OK" in out or "EMET_FAILED" in out, out
+    return "EMET_OK" in out
+
+
+def test_multiply_under_a_comparison_does_not_truncate(tmp_path):
+    """`a * b > 4'd10` with a = b = 5 is 25 > 10, true. Verilog would evaluate
+    the multiply at max(L(a*b), L(4'd10)) = 4 bits and see 25 % 16 = 9, i.e.
+    report a violation emet's own arithmetic does not have."""
+    assert run_monitor(tmp_path, "property ABC-XXX-001 { invariant a * b > 4'd10; }",
+                       "4'd5", "4'd5")
+
+
+def test_addition_under_a_comparison_does_not_truncate(tmp_path):
+    """Same hole one operator down: 9 + 9 = 18 > 10, which 4-bit arithmetic
+    turns into 2 > 10."""
+    assert run_monitor(tmp_path, "property ABC-XXX-001 { invariant a + b > 4'd10; }",
+                       "4'd9", "4'd9")
+
+
+def test_a_genuinely_false_property_still_fails(tmp_path):
+    """The counterweight: widening must not make every comparison true.
+    2 * 3 = 6 is not > 10."""
+    assert not run_monitor(tmp_path, "property ABC-XXX-001 { invariant a * b > 4'd10; }",
+                           "4'd2", "4'd3")
+
+
+def test_bitwise_not_keeps_its_own_width(tmp_path):
+    """`~a` is 4 bits wide, so `(~a) == 8'd10` compares 8'h0a against the
+    zero-extended complement. Left context-determined, Verilog would invert the
+    padding too and compare 8'hfa."""
+    assert run_monitor(tmp_path, "property ABC-XXX-001 { invariant (~a) == 8'd10; }",
+                       "4'd5", "4'd0")
 
 
 # ---- cover / __fired non-vacuity ----

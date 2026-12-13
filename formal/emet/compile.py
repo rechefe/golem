@@ -35,7 +35,7 @@ def main():
             continue
         output.write_monitor(generated, r.compiled)
         (generated / f"{r.compiled.module_name}_formal.v").write_text(
-            output.formal_harness(r.unit, r.compiled)
+            output.formal_harness(r.unit, r.compiled, r.spec_file)
         )
         (generated / f"{r.compiled.module_name}.sby").write_text(
             output.sby_job(r.unit, r.compiled, r.spec_file)

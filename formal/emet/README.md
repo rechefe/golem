@@ -37,9 +37,11 @@ mechanism out too (`emet.md` already says as much).
 If a future block's instance name ever diverges from its module name, `make sim` fails loudly
 (`` `include``d hierarchical path unresolved) rather than silently watching the wrong signals;
 the fix is a one-line rename in `rtl/`, not a change here. Verified against the real
-Hardcaml-generated `src/golem.v`: a monitor instantiated this way elaborates, runs clean
-through several frames with `emet_any_fail` never rising, and (mutation-tested by hand: negate
-`golem_uart_tx`'s `tx` output) reliably catches a real fault at the edge it happens.
+Hardcaml-generated `src/golem.v`: with `spec/uart_tx.md`'s emet conversion overlaid locally, the
+full cocotb suite passes 4/4 with the monitor live (`emet_any_fail` never rises across six
+frames) and, mutation-tested by hand (invert the `tx` net the monitor is wired to),
+`UTX-IDL-001` fails at the first checkable edge, `UTX-FRM-001` inside the first frame, and the
+cocotb test fails with it.
 
 Formal does not have this problem: `formal/emet/generated/emet_<unit>_formal.v` instantiates
 the block module directly, the same way the hand-written `formal/uart_tx.sby` does, never going
@@ -51,10 +53,20 @@ through the pin-mapped top.
   `formal/emet/generated/`: one `emet_<unit>.v` monitor, one `emet_<unit>_formal.v` harness +
   `emet_<unit>.sby` job, `tb_emet.vh` (sim wiring), `sim_sources.mk` (a fragment `test/Makefile`
   includes), `covers.py` (cover-flag labels for cocotb) and `traceability.md` per unit found.
-- `check-emet-generated` (`git diff --quiet` after a fresh `make emet`, the same shape as
-  `check-generated` for `src/golem.v`) fails CI when a spec edit wasn't recompiled.
-- Ordering in `make ci`: `rtl unit check-generated emet check-emet-generated sim formal` --
-  `emet` before `sim`/`formal` because both harnesses consume its output.
+- `check-emet-generated` (`git status --porcelain` after a fresh `make emet`, the same role
+  `check-generated` plays for `src/golem.v`) fails when a spec edit wasn't recompiled.
+  `git status`, not `git diff`: the monitor for a newly-added unit is an *untracked* file, which
+  `git diff` does not see.
+- `make emet-test` runs the compiler's own pytest suite. While `spec/` holds no emet blocks it
+  is the only thing that exercises the compiler at all, so it is a `make ci` step of its own
+  rather than something a developer remembers to run.
+- Ordering in `make ci`:
+  `rtl unit check-generated emet-test emet check-emet-generated sim formal` -- `emet` before
+  `sim`/`formal` because both harnesses consume its output.
+- **CI does not call `make ci`** (`.github/workflows/ci.yaml` calls the individual targets), so
+  none of the above runs in CI until `ci.yaml` is changed, which is outside this lane:
+  **issue #50**. Its artifact globs (`formal/*/engine_*/*.vcd`) also miss the generated jobs'
+  run directories under `formal/emet/generated/`.
 - `SBY_JOBS` picks up `formal/emet/generated/*.sby` alongside the hand-written `formal/*.sby`;
   `make formal`'s recipe now `cd`s to each job's own directory (`dirname`) rather than assuming
   every job lives flat in `formal/`.
@@ -80,7 +92,12 @@ through the pin-mapped top.
   `assert_emet_ok` if a check itself failed); turning a miss into a hard CI failure is future
   work once there's a real coverage target to hold blocks to.
 - **Formal**: one generated `.sby` job per unit, `prove`/`cover` tasks, modeled on
-  `formal/uart_tx.sby` (`abc pdr` unbounded, `cover` at depth 40). The harness additionally
+  `formal/uart_tx.sby` (`abc pdr` unbounded, `cover` at depth 40). `prove` carries a
+  `timeout 600`: these monitors either converge in about a minute or not at all (§4), `sby` has
+  no default timeout, and an unbounded wait turns `make formal` from a check into a hang that
+  reads as CI flake. A timeout weakens no property -- the obligation is unchanged and an
+  expired job *fails* (`sby` exits 8, `DONE (TIMEOUT)`), it does not pass. The harness
+  additionally
   `assume`s the unit's `reset` expression at the first sampled edge -- emet itself has no
   `assume` (a property must mean the same thing to both harnesses), but a *harness*-level
   assumption about the environment's start state is exactly what the hand-written harness
@@ -107,9 +124,18 @@ so closing this gap is not a compiler fix -- it would mean either a `smtbmc` bou
 depth `spec/uart_tx.md` states and justifies (e.g. "40 > one full frame at divisor 3", the
 style `formal/uart_tx.sby`'s own comment already uses), or a language change (letting a property
 suggest an internal encoding) that is explicitly not the verifier's call under emet v0's freeze.
-Reported on issue #19 itself with this evidence, per the issue's own instruction; until it's
-resolved, a unit whose counters are this wide should keep its hand-written `formal/*.sby`
-alongside the generated one rather than replace it.
+Reported on issue #19 itself with this evidence, per the issue's own instruction, and now
+filed as **issue #49** (`agent:spec`), which lays out the three candidate homes for a stated
+depth; until it's resolved, a unit whose counters are this wide should keep its hand-written
+`formal/*.sby` alongside the generated one rather than replace it. The generated `prove` job's
+`timeout` (§3) is the harness-side half of this: it makes the non-convergence a red check that
+names the job instead of a silent hang, without pretending the property is proven.
+
+Re-measured after the operand-widening fix (§7, which changes the emitted arithmetic): the four
+requirements that converge still converge, `abc pdr`, in under a second each with the three
+wide-counter properties removed -- `UTX-RST-001` (both properties), `UTX-IDL-001`,
+`UTX-HSK-001`, `UTX-HSK-004`. The `cover` task still passes with all 11 cover statements
+reached, none unreached.
 
 ## 5. Traceability
 
@@ -118,8 +144,11 @@ requirement, regenerated by `make emet`. Mutation-kill status is *not* wired up 
 monitors yet: `mcy` today mutates `src/golem.v` and checks it against `formal/*.sby`; a
 generated `.sby` job is picked up by the same mechanism with no changes needed, so participation
 is really "point `mcy`'s config at `formal/emet/generated/*.sby` too" plus a per-property (not
-just per-job) kill breakdown, which is more than this issue's scope. Left as a follow-up rather
-than half-built into the matrix now.
+just per-job) kill breakdown, which is more than this issue's scope. Filed as **issue #51**.
+
+The matrix carries the `Mutation-kill` column PLAN.md asks for regardless, reading
+`not measured (#51)` on every row: a column that is absent lets a reader assume the status was
+measured and fine, where a column that says `not measured` cannot.
 
 ## 6. Diagnostics
 
@@ -135,3 +164,41 @@ if the interface table above it lists that same port name, their widths must agr
 not check *presence* both ways (a port only in the table, or only in the block, isn't caught)
 since matching table rows to block ports by position rather than name would be brittle across
 edits; matching what's cheap and leaving the rest to the reviewer, as the issue allows.
+
+Errors a spec author can hit that would otherwise surface as an `iverilog` complaint about
+generated Verilog, and so are diagnostics here instead: a property-level `let`/`sample` that
+shadows a port, a unit-level `let` or another name in scope; two properties whose labels
+collide; a duplicate `cover` tag; a bit- or part-select on something other than a name
+(Verilog-2005 has no select on an expression); and an unterminated `` ```emet `` fence, which
+is an `EmetError` like everything else rather than a bare `SystemExit`.
+
+## 7. Arithmetic widths: the emitted text is exactly as wide as the value
+
+`spec/emet.md` says **arithmetic does not wrap** and the compiler "widens operands so that
+every intermediate result fits exactly". Knowing the exact width is not enough to deliver that;
+the emitted Verilog has to be told. IEEE 1364-2005 Table 5-22 gives `+ - * / %` the
+self-determined length max(L(lhs), L(rhs)) -- the wider *operand*, not the result -- and
+comparison operands form a self-determined context of their own, so a product under a
+comparison is evaluated at the width of its own operands. `a * b > 4'd10` with 4-bit `a`, `b`
+and `a = b = 5` computes 25 mod 16 = 9, decides `9 > 10` is false, and reports a violation
+emet's own arithmetic does not have. The hole is reachable from real spec text: `2 * T > 16'd1000`
+with UTX's 17-bit `T` sizes to 17 bits and wraps at `T = 65536`, silently making a reachable
+`cover` unreachable.
+
+So every `Result` in `emet/expr.py` carries the invariant that **its emitted text is exactly
+`width` bits wide**, and arithmetic zero-extends an operand up to the computed width
+(`_sized`), which raises the operation's self-determined length to it; the other operand is
+context-determined and the simulator extends it to match. Two consequences worth naming:
+
+- An arithmetic result's width is `bits_for(max_value)` but never narrower than either operand:
+  `a * 1'd0` is one *value* bit and four *operand* bits wide, and a text narrower than the
+  operands could not be emitted truthfully. The same applies to a conditional, whose arms
+  Verilog sizes to max(L(then), L(else)).
+- `~` is pinned to its own width with a single-element concatenation. Unlike the other
+  operators it is context-determined *and* value-changing: in a wider context Verilog extends
+  the operand first and inverts the padding too, so `(~a) == 8'd10` with 4-bit `a = 5` would
+  compare `8'hfa`, not the 4-bit complement emet means.
+
+`formal/emet/test/test_compiler.py` checks these by *running* the generated monitor under
+`iverilog`/`vvp` with the operands driven, not by reading the emitted text: a width bug of this
+shape passes every text assertion one could write about it.
