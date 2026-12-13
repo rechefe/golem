@@ -3,7 +3,9 @@
 #
 # Security:
 #  - Runs only when the label was added by an allowed actor AND the issue was written by one,
-#    so text from strangers never becomes a prompt.
+#    so text from strangers never becomes a prompt. `workflow_dispatch` skips that `if:`, so
+#    for dispatched runs (rework.yaml, reviewer.yaml, as github-actions[bot]) this rests on
+#    the author checks in those two callers. A new dispatcher must check the author too.
 #  - The Claude token lives in the `agents` environment, readable only from `main`.
 #  - claude-code-action re-checks that the actor has write access (bots only via allowed_bots).
 #
@@ -76,6 +78,10 @@ jobs:
           ROLE: ${{ steps.ctx.outputs.role }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # A `run:` step without `shell:` gets `bash -e`, not pipefail, so a failed `gh api`
+          # below would leave `jq` exiting 0 on empty input and reset the count to 1.
+          set -eo pipefail
+          # Invariant: gh paginates and slurps, jq filters, and the pipe fails closed.
           # `--paginate` without `--slurp` runs `--jq` per page, so past 30 comments this
           # emitted one number per page and `$((prev + 1))` became a bash arithmetic error --
           # on exactly the long-lived issues where the cap matters. `--slurp` gives one array
@@ -83,6 +89,7 @@ jobs:
           # so the filter runs in a separate `jq` (#32).
           prev=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --paginate --slurp \
             | jq '[.[][] | select(.user.login=="github-actions[bot]" and (.body|startswith("Attempt ")))] | length')
+          [ -n "$prev" ] || { echo "comment count failed"; exit 1; }
           n=$((prev + 1))
           if [ "$n" -gt 3 ]; then
             gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --add-label status:stuck --remove-label "agent:$ROLE,status:running" || true
