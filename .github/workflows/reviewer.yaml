@@ -348,6 +348,13 @@ jobs:
           # the spec agent pushes to it. Deleting it on merge would stop every run.
           del=--delete-branch
           [ "$BRANCH" = spec-provisional ] && del=
+          # A PR stacked on this branch would be closed when the branch is deleted, and a closed
+          # PR whose base is gone cannot be reopened. Point any such PR at `main` first.
+          if [ -n "$del" ]; then
+            for p in $(gh api "repos/$R/pulls?state=open&base=$BRANCH&per_page=100" --jq '.[].number'); do
+              gh api -X PATCH "repos/$R/pulls/$p" -f base=main >/dev/null && echo "PR #$p retargeted to main"
+            done
+          fi
           # A plain merge, not `--auto`. This job runs only after `ci` was green (rework.yaml
           # dispatches the review then) and the `reviewer` status was just posted, so every
           # required check should already pass; the retries cover GitHub recomputing the merge
