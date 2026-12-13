@@ -179,7 +179,11 @@ unit UTX golem_uart_tx {
   human reads, this block is what the compiler reads, and a mismatch is a spec bug.
 - `let <name> = <expr>;` — a named abbreviation, available to every property in the file.
 
-Exactly one `unit` block per block spec, and every property in that file attaches to it.
+At most one `unit` block per block spec, and every property in that file attaches to it. A
+block spec whose checks are all prose carries **no** `unit` block — there is no unit for a
+property to attach to and nothing to compile, which is `spec/top.md`'s standing state
+(`README.md`, "Which files carry emet"). A block spec that carries a property and no `unit`
+block, or two `unit` blocks, is a spec bug and the compiler reports it.
 
 ### The property block
 
@@ -579,7 +583,16 @@ Named so that no one has to guess whether they exist:
   is either decomposable into these six patterns (`$t` plus `sample`s reach further than they
   look — see `UTX-FRM-001`) or it keeps a prose Acceptance line and a hand-written monitor.
 - `onehot`/`mutex` take a list of conditions, not a vector.
-- Properties are per-unit; there is no way to relate two units' signals.
+- **No unbounded `hold`.** "`<cond>` from here on until a named cause" has no pattern. `hold` is
+  bounded by a count, and `stable` is the nearest thing and is not it: `stable` holds the value
+  its expression *had at the trigger edge*, so a requirement of the form "after reset this port
+  reads `0` until some cause changes it" cannot be written as `stable` — at the reset edge the
+  port still holds its pre-reset value, which is the one `stable` would then require. A
+  requirement of that shape keeps a prose Acceptance line.
+- Properties are per-unit **and per-port**: a property names the unit's declared ports, its
+  `let`s and its `sample`s, and nothing else. A signal internal to the unit is not nameable —
+  the monitor is wired to the unit's ports and never instantiates it — and there is no way to
+  relate two units' signals.
 
 ## Worked examples
 
