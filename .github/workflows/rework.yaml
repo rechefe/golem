@@ -154,7 +154,7 @@ jobs:
           issue=$(jq -r .body <<<"$pr" | grep -oiE 'closes #[0-9]+' | head -n1 | grep -oE '[0-9]+' || true)
           if [ -z "$issue" ]; then
             gh pr comment "$num" -R "$REPO" --body \
-              "@rechefe this PR has no \`Closes #<issue>\` line, so the rework loop cannot find its issue and stops here."
+              "This PR has no \`Closes #<issue>\` line, so the rework loop cannot find its issue and stops here. The orchestrator takes it from here."
             exit 0
           fi
 

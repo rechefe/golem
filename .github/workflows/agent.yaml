@@ -93,7 +93,7 @@ jobs:
           n=$((prev + 1))
           if [ "$n" -gt 3 ]; then
             gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --add-label status:stuck --remove-label "agent:$ROLE,status:running" || true
-            gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "@rechefe stuck after 3 attempts. Latest failure: $RUN_URL"
+            gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "Stuck after 3 attempts. The orchestrator decides next: rewrite, split or close. Latest failure: $RUN_URL"
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "Attempt $n/3: $ROLE agent. Run: $RUN_URL"
@@ -107,6 +107,12 @@ jobs:
         if: steps.attempt.outputs.go == 'true'
         with:
           fetch-depth: 0
+          # Do not leave GITHUB_TOKEN in git config. checkout v7 stores it behind an
+          # `includeIf.gitdir` entry, which claude-code-action v1.0.231 does not remove (it
+          # clears `include.path` only), so the agent's `git push` went out as
+          # github-actions[bot] and GitHub held the resulting PR runs at `action_required`
+          # (#54). Without it, git uses the action's App token and pushes as claude[bot].
+          persist-credentials: false
 
       - name: Set up OCaml
         if: steps.attempt.outputs.go == 'true'
@@ -136,9 +142,13 @@ jobs:
         env:
           ROLE: ${{ steps.ctx.outputs.role }}
         run: |
+          # Anchor each fence to the checkout root with Claude Code's `//` absolute-path form
+          # ($GITHUB_WORKSPACE starts with `/`). `./test/**` also matched `rtl/test/**`, the
+          # designer's own tests, and locked the designer out of them (#48).
+          root="/$GITHUB_WORKSPACE"
           case "$ROLE" in
-            designer) deny='"Read(./formal/**)" "Read(./test/**)"' ;;
-            verifier) deny='"Read(./rtl/**)"' ;;
+            designer) deny="\"Read($root/formal/**)\" \"Read($root/test/**)\"" ;;
+            verifier) deny="\"Read($root/rtl/**)\"" ;;
             *)        deny='' ;;
           esac
           echo "deny=$deny" >> "$GITHUB_OUTPUT"
@@ -217,7 +227,7 @@ jobs:
           $reason
 
           This did not consume an attempt. The orchestrator will decide on its next run whether
-          to rewrite the issue, file the issue this one depends on, or hand it to @rechefe."
+          to rewrite the issue, file the issue this one depends on, or decide the open question."
           # Withdraw this run's attempt comment so the block is free -- but only once a draft
           # PR actually says so. The attempt cap is the only bound on the rework loop, and a
           # `blocked` that resets the counter while leaving a *non-draft* PR open would let
@@ -230,7 +240,7 @@ jobs:
                     and (.body | test(\"[Cc]loses #$ISSUE([^0-9]|\$)\")))] | length")
           if [ "$drafts" = 0 ]; then
             gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body \
-              "The block above has no draft PR stating it, so this attempt stands. @rechefe the agent should have opened a draft \`[blocked]\` PR, or marked its existing one a draft."
+              "The block above has no draft PR stating it, so this attempt stands. The agent should have opened a draft \`[blocked]\` PR, or marked its existing one a draft."
             exit 0
           fi
           # `--slurp` for the same reason as above; `// empty` because `last | .id` on an
