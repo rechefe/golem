@@ -286,8 +286,9 @@ explicitly: `invariant state` is a compiler error, `invariant state == 3'd2` is 
 **Counts are at least 1.** A count expression may mention ports, `let`s and `sample`s — all
 evaluated at the firing edge, so the compiler substitutes a sample's defining expression there
 — but never `$t` or `$n`. The compiler emits `<LABEL>__range` at the firing edge for
-`count >= 1`, except for a periodic count, where it checks the period instead and the check is
-stricter ("Counter encoding", "`__range` is a period check"). Offset 0 is not a count; it is an
+`count >= 1`, except for a periodic count, where it checks the period instead — a stricter
+obligation, and one an author who cannot meet it avoids by not writing the count in that form
+("Counter encoding", "The period is an obligation"). Offset 0 is not a count; it is an
 `invariant`.
 
 ## The six patterns
@@ -471,10 +472,16 @@ way to hold them; this section fixes a second way and says exactly when each is 
 the flat pair is sometimes too wide to prove and the choice cannot be left to the implementer:
 a property compiles to one monitor, the same one for everyone.
 
-**Nothing here changes what a property means.** No syntax is added, and every pattern's
-definition in edges is untouched — a v0 property means what its pattern section says it means,
-before and after this section. What is fixed is which registers the compiler emits to count
-with.
+**No syntax is added and no pattern's meaning changes.** Every pattern's definition in edges is
+untouched: a v0 property means what its pattern section says it means, before and after this
+section, and what is fixed here is only which registers the compiler emits to count with.
+
+There is **one exception, and it is an addition rather than a change**: writing a count in the
+periodic form claims that its period is at least one edge, and the compiler checks that claim
+("The period is an obligation", below). A count that cannot make the claim is written in the
+non-periodic form and keeps the v0 monitor unchanged, so no property that was legal in v0
+becomes unwritable — but the obligation is new, and it is the part of this section an owner
+signing off the v0 freeze should look at first.
 
 ### Why there is a second encoding
 
@@ -493,13 +500,18 @@ A count is **periodic** when it is written `k * X + c`, where
 
 - `k` is an integer literal ≥ 1,
 - `c` is the integer literal `0` or `1`, and `+ c` may be omitted for `c = 0`,
-- `X` is a single **`sample`** name — not a port, not a `let`, not a compound expression.
+- `X` is a single **`sample`** name — not a port, not a `let`, not a compound expression, and
+  at least 1 at every firing edge ("The period is an obligation", below).
 
-It counts `k` whole periods of `X`, then `c` further edges. With `sample T = divisor + 1`,
-`10 * T + 1` is periodic with k = 10, X = `T`, c = 1, and `10 * T` is periodic with c = 0.
-`2 * T + 3` is not periodic (c is 3), nor is `8 * (len + 1)` (X is compound), nor is
-`10 * divisor` (`divisor` is a port, not a `sample`) — in the last two cases, name the
-expression with a `sample` and the count becomes periodic.
+It counts `k` whole periods of `X`, then `c` further edges.
+
+The form is recognised **syntactically**, on the count as the spec writes it. With
+`sample T = divisor + 1`, `10 * T + 1` is periodic with k = 10, X = `T`, c = 1, and `10 * T` is
+periodic with c = 0. `2 * T + 3` is not periodic (c is 3), nor is `8 * (len + 1)` (X is
+compound), nor is `10 * divisor` (`divisor` is a port, not a `sample`), nor is a bare name — a
+count written `N` is not read as `1 * N + 0`. In the compound and port cases, naming the
+expression with a `sample` makes the count periodic; naming the *whole* count with a `sample`
+does the opposite, which is the escape the next subsection turns on.
 
 **Why `X` must be a `sample`.** The pair holds one period register, latched at the firing edge,
 so `i * X` inside the window is read against the period *that firing* started with. A port or a
@@ -512,9 +524,12 @@ which makes the rewriting below exact rather than nearly so. This is style rule 
 about a period the firing fixed, and the way emet fixes a value at a firing edge is `sample`.
 
 A property is compiled with the **pair encoding** when its pattern's count is periodic *and*
-every occurrence of `$t` and `$n` anywhere in the property — in the pattern's condition and in
-every `cover` — matches a row of this table, with `i` an integer literal ≥ 0 and `X` the same
-`sample` name the count uses:
+every occurrence of `$t` and `$n` anywhere in the property matches a row of this table, with `i`
+an integer literal ≥ 0 and `X` the same `sample` name the count uses. *Anywhere* is the whole of
+it, and the places are: the pattern's condition, every `cover`, and the body of every
+property-level `let` — a `let` is substituted where it is used, so `let w = $t <= 2 * T;` is an
+occurrence like any other. A `sample` and a count cannot contain `$t` or `$n` at all, and
+`stable`, the one pattern with a release, has no count and so no `$t` or `$n` to place.
 
 | written      | means                              | compiled to                                                       |
 |--------------|------------------------------------|-------------------------------------------------------------------|
@@ -528,7 +543,8 @@ cover — keeps the flat `L_t`/`L_n` counter exactly as its pattern section give
 right-hand column is a rewriting, not an approximation: under the representation invariant
 below, each row is exact in both directions for every value `X` can take, so the property's own
 check is the same check under either encoding. The one place the two monitors differ is
-`__range`, which the pair makes strictly stronger — see the end of this section.
+`__range`, which the pair makes strictly stronger — see "The period is an obligation" below,
+which also says what an author writes when that obligation is not one the block can meet.
 
 The table is a whitelist and the flat counter is the fallback, which is what makes this sound by
 construction: a property the table does not cover is compiled the old way, never approximated.
@@ -586,19 +602,58 @@ throughout, so the invariant holds from the first edge of the window. The widths
 this worth doing: `L_q` is as wide as the literal `k` (4 bits for `k = 10`), `L_r` and `L_p` as
 wide as `X` — never as wide as the product.
 
+`Wx` is an upper bound and a compiler may use fewer bits where it can show the period fits: for
+`sample T = divisor + 1` the rule gives 17 bits, while `L_p = divisor` never exceeds 65535, and
+`formal/uart_tx_props.v`'s `m_sub` and `m_div` — the registers the 53 s was measured on — are
+both 16 bits. Narrowing is an optimisation and changes no check; widening past `Wx` is a bug.
+
 The firing's retirement and window are the same conditions the pattern section gives, with
 `L_t == L_n` read through the table: `L_retire` for `at` is
 `L_busy && (emet_reset || <$t == $n>)`, the window of `at` and `within` is
 `L_live && <$t == $n>`, `hold`'s window is `L_live` unchanged, and `__fired` covers
 `L_live && <$t == $n>` for `at` and `hold`.
 
-**`__range` is a period check, not a count check** — and it is the one place where the two
-encodings are not the same monitor. For a periodic count the compiler emits
+### The period is an obligation
+
+**`__range` is a period check, not a count check.** For a periodic count the compiler emits
 `(<X>) >= 1` where the flat encoding emits `k * X + c >= 1` — the same check for `c = 0`, and a
-stricter one for `c = 1`, which the flat form satisfies even at `X = 0`. That is deliberate:
-a count written as `k` periods of `X` claims `X` is a period, and a period of zero edges is a
-spec bug in the requirement, not a trace the monitor should accept. `X - 1` therefore never
-underflows, and needs no `__range` check of its own.
+stricter one for `c = 1`, which the flat form satisfies even at `X = 0`. `X - 1` therefore never
+underflows and needs no `__range` check of its own.
+
+This is the one obligation the notation adds, so it is stated as one rather than slipped in as a
+side effect of the encoding: **writing a count as `k * X + c` claims that `X` is a period, and a
+period is at least one edge.** A trace with `X = 0` at a firing edge is a counterexample to that
+claim and the monitor reports it. For `c = 0` this is the count check under another name; for
+`c = 1` it is a real strengthening, because the count is then `1` even at `X = 0` and the flat
+form has nothing to object to.
+
+**What an author whose period may be zero writes instead.** Not a disfigured count — name the
+whole count with a `sample`:
+
+```emet
+property SPI-CMD-001 {
+  sample D = 8 * len + 1;   // the count, named; len may be 0
+  at D after cmd_start: done;
+}
+```
+
+`D` is a bare name and not of the form `k * X + c`, so this count is not periodic, the property
+keeps the flat `L_t`/`L_n` counter, and its `__range` is the ordinary `8 * len + 1 >= 1`, which
+`len = 0` satisfies. The property means exactly what `at` says it means, as it did in v0.
+
+This works only because the form is matched on the count **as written, before a sample's
+defining expression is substituted into it**. The substitution of "Counts are at least 1" is how
+the count is *evaluated*; it is not a rewriting the match sees. A compiler that substituted
+first would read `D` back as `8 * len + 1`, and one that then matched a substituted `sample`
+name would undo the escape this subsection exists to provide. Match first, substitute second.
+
+What the author gives up is the pair encoding, which is the right trade: a count that can be as
+small as `c` is not `k` periods of anything, and the flat counter is only too wide when the count
+is genuinely large — which is to say, when the period really is at least 1.
+
+So the fallback is reachable by writing the count the way the requirement reads, in both
+directions: name the period and get the pair, name the count and get the flat counter. That is
+what keeps the whitelist above sound without leaving any legal v0 property unwritable.
 
 ## The cover directive
 

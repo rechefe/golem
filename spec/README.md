@@ -61,6 +61,12 @@ are required: a bound with no justification is a spec bug, and so is a justifica
 not name what the bound reaches — count the edges before writing the number, because a bound
 one edge short of the behaviour it names is the error this line exists to catch.
 
+The unit is edges, because that is the unit every requirement in a block spec is written in, and
+**edge e is SymbiYosys step e-1**: edges are numbered from 1 here, steps from 0 there. So a
+Proof bound of N edges is `depth N`, which explores steps 0 through N-1 — the trace up to and
+including edge N. The translation is stated rather than left to the reader, because a bound is
+useless if the number is right and the depth is one short.
+
 This line is the whole of PLAN.md's "proven unbounded, or to a stated depth justified in the
 spec", and it governs **`prove` tasks**: a `prove` task, generated or hand-written, takes its
 depth from here and from nowhere else. It does not govern a `cover` task. A cover discharges no

@@ -10,6 +10,10 @@ Checks in this file are written in emet (`emet.md`); `UTX-FRM-002` is the one re
 keeps a prose **Acceptance** line, and says below why it must. **Note** paragraphs are
 explanatory and never checks, as `README.md` defines them.
 
+This file states no **Proof bound** (`README.md`, "Proof obligations"), so every check in it is
+discharged by an unbounded proof. That is reachable despite `UTX-HSK-003`'s count reaching
+655361 because the three counts over `T` are periodic in it; see the Note under `UTX-HSK-003`.
+
 ## Interface
 
 Module name: `golem_uart_tx`.
@@ -126,9 +130,10 @@ leaves back-to-back frames reachable.
 **Note**: `10 * T + 1` reaches 655361, but no register in the monitor ever holds that number.
 The count is periodic in the `sample` `T` and `$t` is used only as `$t == $n`, so it compiles to
 the pair encoding of `emet.md`, "Counter encoding": a 4-bit count of whole bit periods and a
-counter the width of `T` within one. The same holds for UTX-HSK-002 and UTX-FRM-001, whose
-`$t <= i * T` chain is the other recognised form. This file states no **Proof bound**
-(`README.md`, "Proof obligations"), so every check in it is proven unbounded.
+counter the width of `T` within one. UTX-HSK-002 is periodic the same way, with `$t` only in its
+cover's `$t == $n`; UTX-FRM-001 is the one that carries the `$t <= i * T` chain, which is the
+other recognised form. `T = divisor + 1` is at least 1 at every edge, so all three meet the
+period obligation that form carries.
 
 ### UTX-HSK-004 — Ready holds while idle
 
