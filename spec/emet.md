@@ -3,15 +3,23 @@
 Status: **v0.** Frozen at the 2026-10-10 milestone. Every check in this directory that can be
 written as a property of a clocked interface is written in emet. No syntax and no pattern's
 meaning has changed since the freeze. Two things in "Expressions" have: `a - b` is max(wa,wb)
-bits rather than wa, and a subtraction's `__range` check is live wherever that subtraction is
+bits rather than wa, and a subtraction's range check is live wherever that subtraction is
 evaluated rather than in the property's check window — both so that a width rests on shape
 alone. Three cases the file used to leave unstated are now compiler errors rather than silent
 reinterpretations: an overflowing sized literal, an operand of `!`, `&&`, `||` or `->` wider
 than one bit, and a replication count that is zero or not a literal. A fourth is a failed check
 rather than a compiler error, because its operand need not be a constant: `a / b` and `a % b`
-carry a `__range` check that `b` is at least 1, the same shape a subtraction's has. No property
+carry a range check that `b` is at least 1, the same shape a subtraction's has. No property
 in `spec/` is written any of those ways — none divides at all — and none of them changes
 meaning.
+
+One of the compiler's own labels has changed. A property can owe more than one range check, and
+the single `<LABEL>__range` could not be emitted twice in one module, so the checks are
+numbered: `<LABEL>__range0`, `<LABEL>__range1`, … in the order of their sites in the property's
+source ("Range checks are numbered"). Every `at`, `within` and `hold` in `spec/` owes exactly one
+of them, its `count >= 1`, which is now `<LABEL>__range0`; none owes a second, because no
+property here subtracts or divides. No requirement's meaning changes — a check keeps its window
+and its condition, and only its name is new.
 
 emet is small on purpose: six pattern types and one directive, one compile target, and no way
 to say anything that a plain-Verilog monitor cannot check. A property written here means the
@@ -94,7 +102,7 @@ extraction.
 
 In generated Verilog a property's label is its name with `-` and `.` replaced by `_`:
 `SPI-RST-001.busy` becomes `SPI_RST_001_busy`. Labels containing a double underscore are reserved
-for the compiler's own checks (`__overlap`, `__range`, `__fired`); never write one in a spec.
+for the compiler's own checks (`__overlap`, `__range<k>`, `__fired`); never write one in a spec.
 
 ### What happens to the Acceptance line
 
@@ -308,7 +316,7 @@ fits exactly: `T = divisor + 1` with a 16-bit `divisor` is 17 bits wide and reac
 integers.
 
 Three operators are **partial** over the non-negative integers, and for each one **a spec
-writes** the compiler emits a `__range` check that its operands are in the domain where it has
+writes** the compiler emits a range check that its operands are in the domain where it has
 a value:
 
 - `a - b`: that the left operand is at least the right. `$t - 1` may not underflow silently.
@@ -318,21 +326,21 @@ a value:
   ones — would make this the one place in the file where an expression means something other
   than what Verilog means by it, and what Verilog means by it is x, which formal does not have.
 
-A failed `__range` is a failed property, so both harnesses report a divide by zero, and report
+A failed range check is a failed property, so both harnesses report a divide by zero, and report
 it as the same check failing: a monitor's verdict is the disjunction of its checks (`emet_fail`
 under `EMET_SIM`, the assertion set in formal) and this check is in both. What the division
 *itself* evaluates to is relied on nowhere, which is just as well, because the harnesses do not
 agree about it: in simulation `a / 0` is x, so a condition that reads it is x unless something
 else in the condition masks it, and an x condition fails on the `!== 1'b1` of the check form
 below; formal has no x and gives the divider some total value, which may well satisfy the
-condition. The `__range` check is what keeps that disagreement unobservable — whatever either
+condition. The range check is what keeps that disagreement unobservable — whatever either
 harness makes of the division, the check has already failed at that edge, in both.
 
 Each check is live **wherever its own expression is evaluated**, which is not always where the
 property's own check is. A subtraction or a division inside a `<count>` or a `sample` is
-evaluated at the firing edge, so its `__range` fires at the firing edge, exactly as
+evaluated at the firing edge, so its check fires at the firing edge, exactly as
 `count >= 1` does ("Counts are at least 1"); one anywhere else in a pattern is evaluated at the
-edges of that pattern's window W, so its `__range` fires over W. A `let` is combinational and
+edges of that pattern's window W, so its check fires over W. A `let` is combinational and
 is evaluated wherever it is used, so one inside a `let` is checked at each of those places.
 Pinning the check to the evaluation is the whole of it: `sample X = a - b;` latches at the
 firing edge, and a check that fired later would be testing operands the latched value never
@@ -341,6 +349,49 @@ saw.
 The rule is about the expressions a spec writes and not about the Verilog the compiler writes
 for its own bookkeeping; the `onehot`/`mutex` codegen is the one place that relies on a wrap,
 and says so where it is written.
+
+**Range checks are numbered.** One property can owe several of these checks, and two of them can
+be live in the same window: `at a - b after trig: c;` owes `count >= 1` and `a >= b`, both at the
+firing edge, and `invariant (a - b) + (c - d) < 8;` owes two over W. So each one is a check of
+its own with a name of its own — the k-th is `<LABEL>__range<k>`, counting from 0 — and the
+number is written even where a property owes exactly one, so that adding a second never renames
+the first. A counterexample then names which check broke, which is what style rule 2 asks of a
+property's checks generally. The alternative, one `<LABEL>__range` per window asserting the
+conjunction of everything live in that window, is declined: a property's checks already fall in
+two different windows — a `<count>`'s or a `sample`'s at the firing edge, a pattern body's over
+W — so the conjunction needs a name per window too, a naming rule in place of a naming rule, and
+its counterexample still says only that some range check in this property broke.
+
+**The order is the order of the sites.** A check's *site* is where in the property the expression
+it guards is written: for a partial operator, that operator itself; for a `<count>`'s
+`count >= 1`, the pattern's keyword (`at`, `within`, `hold`), which stands before the count, so a
+count's own check is numbered ahead of every check inside that count. Sites are read in the order
+they appear in the property's **expansion** — its block's text with every `let` name,
+property-level and unit-level, replaced in place by its parenthesised defining expression,
+recursively — so the numbers run declarations first, then the pattern statement, then the covers,
+which is the order "The property block" fixes. The numbers index the property's checks and not a
+window's: the numbering does not restart where the window changes.
+
+The expansion is also what decides how many checks there are, in the two places where that is not
+the textual count:
+
+- A `let` has no evaluation site of its own, so a `let` used twice lands twice in the expansion
+  and owes its checks twice, once per use, each copy with its own number and its own window.
+- A `sample` name is not expanded. A `sample` is evaluated once, at the firing edge, and its
+  declaration is that site, so its checks are counted there. A sample named later owes nothing
+  further: in a `<count>` the compiler substitutes its defining expression ("Counts are at least
+  1"), in a condition it reads the firing register, and both are that one firing-edge value.
+
+```emet
+// Invented, as SPI-BSY-001 above is. Three checks, all three at the firing edge.
+property SPI-BSY-003 {
+  sample N = len - 1;                   // SPI_BSY_003__range0: len >= 1
+  at len / N after cmd_start: !busy;    // __range1: (len / N) >= 1, then __range2: N >= 1
+}
+```
+
+Style rule 6 would not write that property — its divisor is a runtime value — but the numbering
+is what the compiler does with one that is written.
 
 **Widths are structural.** Every expression has a width, computed from its leaves upwards, and
 no expression is narrower than one bit:
@@ -354,7 +405,7 @@ no expression is narrower than one bit:
 - A port is as wide as its `unit` block declares; a `let` or a `sample` is as wide as its
   defining expression. `$t` and `$n` are `Wn` bits, the firing counter's width below.
 - `a + b` is max(wa,wb)+1 bits, `a * b` is wa+wb, `a - b` is max(wa,wb) — wide enough to hold
-  both operands untruncated, so the `__range` check above tests the operands a spec wrote and
+  both operands untruncated, so the range check above tests the operands a spec wrote and
   not a narrowing of them — and `a / b`, `a % b` are wa.
 - `~a` is wa bits; `a & b`, `a | b`, `a ^ b` are max(wa,wb) with the narrower operand
   zero-extended; `c ? a : b` is max(wa,wb), also with the narrower operand zero-extended, and
@@ -413,8 +464,9 @@ bitwise `~ & | ^` are the operators that take wide operands; the logical ones do
 
 **Counts are at least 1.** A count expression may mention ports, `let`s and `sample`s — all
 evaluated at the firing edge, so the compiler substitutes a sample's defining expression there
-— but never `$t` or `$n`. The compiler emits `<LABEL>__range` at the firing edge for
-`count >= 1`. Offset 0 is not a count; it is an `invariant`.
+— but never `$t` or `$n`. The compiler emits a range check at the firing edge for `count >= 1`,
+numbered among the property's range checks at the site of the pattern's keyword ("Range checks
+are numbered"). Offset 0 is not a count; it is an `invariant`.
 
 ## The six patterns
 
@@ -447,7 +499,7 @@ edges at which the check applies) and a *condition* C:
 
 The sim form tests `!== 1'b1` rather than `!C`, so a condition that is x is a failure and not
 a silent pass. Only the window and the condition differ between patterns, so only those are
-given below. The compiler's own checks — `__overlap`, `__range` — are checks like any other
+given below. The compiler's own checks — `__overlap`, `__range<k>` — are checks like any other
 and take this same dual form; they are written as bare asserts in the monitor sketches below
 only to keep them short.
 
@@ -489,8 +541,8 @@ k+N, unless the firing is cancelled first. Nothing is claimed about edges k+1 ..
       L_n    <= (<count>);               // samples substituted by their expressions
       L_s_<name> <= (<sample expr>);
     end
-    L__overlap: assert (!(L_fire && L_busy && !L_retire));
-    L__range:   assert (!L_fire || (<count>) >= 1);
+    L__overlap:  assert (!(L_fire && L_busy && !L_retire));
+    L__range<k>: assert (!L_fire || (<count>) >= 1);  // <k>: "Range checks are numbered"
   end
 ```
 
@@ -591,7 +643,7 @@ form.
 
 `L_bits - 1` is the compiler's own bookkeeping, which is the wrap "Expressions" exempts: with
 `L_bits` zero it is `{K{1'b1}}`, and the `(0 & {K{1'b1}}) == 0` that falls out is exactly
-`mutex`'s legal "none of them" case. It carries no `__range` check. The all-ones is written
+`mutex`'s legal "none of them" case. It owes no range check. The all-ones is written
 with its width rather than as `~0`, because an unsized `0` is one bit here and `~0` would then
 be a single `1`.
 
@@ -678,8 +730,8 @@ The two harnesses are the verifier's lane; what the language fixes is the contra
    forward. "X after Y" is a trigger on Y, never a look-back from X.
 2. **One observable per property.** Split `tx && ready` into `.tx` and `.ready` so a
    counterexample names which one broke.
-3. **Offset 0 is an `invariant`,** never `at 0` (which is a `__range` failure): a claim about
-   the same edge is `invariant A -> B`.
+3. **Offset 0 is an `invariant`,** never `at 0` (which fails the count's range check): a claim
+   about the same edge is `invariant A -> B`.
 4. **Put the reset in the trigger** of everything except a property about the reset itself, and
    prefer a unit-level `let` (`accept`) to repeating the qualification.
 5. **Latch with `sample`, not with prose.** Anything the requirement says is fixed at the
