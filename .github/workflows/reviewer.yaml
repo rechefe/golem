@@ -6,8 +6,9 @@
 #  - Claude gets read tools and `gh pr` read/comment commands only; no general shell.
 #  - The review job's token is `contents: read`. Merging an approved PR happens in the
 #    separate `merge` job below, which runs no Claude and reads no PR content.
-#  - Both jobs run only when dispatched on the default branch (`if:` on each job), so a PR
-#    branch cannot be reviewed -- or merged -- by its own edited copy of this file.
+#  - Both jobs carry `if:` on the default branch. That is defence in depth only: a branch's
+#    edited copy of this file could drop it. What keeps a branch copy from running with the
+#    secrets is the `agents` environment, which deploys from `main` only.
 #  - PRs from forks never reach Claude: the check fails and the owner decides.
 #  - `github_token` is the job's own scoped token, NOT the Claude GitHub App. Anthropic's
 #    OIDC app-token exchange returned 401 here (it succeeds for the `issues`-triggered agent
@@ -138,8 +139,14 @@ jobs:
               verifier) lane='^(formal/|test/)' ;;
               *)        lane='^$' ;;
             esac
-            outside=$(gh pr diff "$N" -R "$GITHUB_REPOSITORY" --name-only \
-              | grep -vE "$lane" | grep -vE '^\.gitignore$' || true)
+            # Fetch, then filter: a failed fetch must abort the step (`set -e`), never read as
+            # "nothing outside the lane". The REST file list also names a rename's old path,
+            # so moving a protected file into the lane is caught. `.gitignore` is allowed for
+            # every role: agents add build outputs to it, and it cannot change a tracked file.
+            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$N/files?per_page=100" --paginate \
+                      --jq '.[] | .filename, (.previous_filename // empty)')
+            [ -n "$files" ] || { echo "Empty file list for PR #$N; refusing to guess."; exit 1; }
+            outside=$(grep -vE "$lane" <<<"$files" | grep -vE '^\.gitignore$' || true)
             if [ -n "$outside" ]; then
               echo "Bot PR ($role) changes paths outside its lane:"; echo "$outside"
               echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -343,13 +350,15 @@ jobs:
             gh pr comment "$NUM" -R "$R" --body "Approved; merging. Review: $RUN_URL"
             exit 0
           fi
-          mergeable=$(gh pr view "$NUM" -R "$R" --json mergeable --jq .mergeable || echo UNKNOWN)
-          if [ "$mergeable" = CONFLICTING ] && [ "$AGENT" = true ] && [ -n "$ISSUE" ]; then
+          # mergeStateStatus, not mergeable: it tells a conflict (DIRTY) from a required check
+          # that is still pending or red (BLOCKED, UNSTABLE) or a stale base (BEHIND).
+          mergeable=$(gh pr view "$NUM" -R "$R" --json mergeStateStatus --jq .mergeStateStatus || echo UNKNOWN)
+          if [ "$mergeable" = DIRTY ] && [ "$AGENT" = true ] && [ -n "$ISSUE" ]; then
             gh pr comment "$NUM" -R "$R" --body \
               "Approved, but it conflicts with \`main\`. Sending it back to the $ROLE agent to merge \`main\` into the branch and resolve the conflict. Review: $RUN_URL"
             gh workflow run agent.yaml -R "$R" -f role="$ROLE" -f issue="$ISSUE"
           else
             gh pr comment "$NUM" -R "$R" --body \
-              "Approved, but the merge was refused (mergeable: $mergeable). The orchestrator checks it on its next run. Review: $RUN_URL"
+              "Approved, but the merge was refused (merge state: $mergeable). The orchestrator retries the merge on its next run. Review: $RUN_URL"
           fi
           exit 1

@@ -31,7 +31,7 @@ pick the smaller change.
    batch of issues produces one rejected run each: on 2026-09-19 that was 11 rejected runs
    against 3 real ones, and counting all 14 blocked the next day's dispatch entirely.
    If the count has reached the repo variable `AGENT_RUNS_PER_DAY`, skip steps 4 and 5
-   (no new runs today). Steps 2, 3, 6 and 7 cost no agent run and always happen.
+   (no new runs today). Steps 2, 3, 6, 7, 8 and 9 cost no agent run and always happen.
 2. **Stuck check**: an issue whose attempt counter (comments starting `Attempt N/3`) reached
    3 without a merged PR gets `status:stuck`. Then take exactly one of, with a `Decision:`
    comment: **rewrite** it into a smaller achievable issue (file it new with `status:ready`,
@@ -81,10 +81,11 @@ pick the smaller change.
    It goes through the reviewer like any PR and merges itself on approval.
 8. **Stalled PRs**: an open, non-draft PR by the agent app whose head commit has green `ci`
    but no `reviewer` status, or a review that ended without a verdict, or an approval whose
-   merge was refused for a reason other than a conflict: dispatch a fresh review with
-   `gh workflow run reviewer.yaml -f pr=<n>` (at most once per PR per day). An approved PR
-   still open after 6 hours with green checks: run `gh pr merge <n> --squash` once and, if it
-   is refused, say why in a comment. A PR that conflicts with `main`: send it back to its agent
+   merge was refused for a reason other than a conflict. For a missing review or one with no
+   verdict, dispatch a fresh review with `gh workflow run reviewer.yaml -f pr=<n>` (at most
+   once per PR per day). For an approved PR — merge refused, or still open after 6 hours with
+   green checks — do not review it again: run `gh pr merge <n> --squash` once and, if it is
+   refused, say why in a comment. A PR that conflicts with `main`: send it back to its agent
    (add its `agent:<role>` label) to merge `main` in. A PR refused for changing files outside
    its lane is the agent's to fix; send it back the same way. A PR that is still red after its
    issue's three attempts is handled by step 2.

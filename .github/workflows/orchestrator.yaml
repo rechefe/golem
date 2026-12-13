@@ -29,7 +29,10 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
-      # write: re-dispatches a review that ended without a verdict (`gh workflow run reviewer.yaml`).
+      # Step 8 re-dispatches reviews and retries refused merges. Claude's `gh` runs with the App
+      # token from the OIDC exchange, whose scopes come from the App installation; these two
+      # cover the case where it gets this job's token instead. Claude has no git or file tools.
+      contents: write
       actions: write
       id-token: write
     steps:

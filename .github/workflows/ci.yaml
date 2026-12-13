@@ -4,7 +4,8 @@
 # `pull_request` is what puts these checks on an agent's PR: an agent's push is to its own
 # branch, and `push` below is `main` only. (Until 2026-12-13 agent pushes went out under the
 # default GITHUB_TOKEN, which starts no `push` run at all -- gap 3 in agents/README.md; they
-# now go out as claude[bot], see `persist-credentials: false` in agent.yaml.) It is unfiltered because `branches:` filters the *base*, and these are the cheap
+# now go out as claude[bot], see `persist-credentials: false` in agent.yaml.)
+# It is unfiltered because `branches:` filters the *base*, and these are the cheap
 # checks every PR should get whatever it targets. The jobs read no secrets and take
 # `contents: read`, so `pull_request` (not `pull_request_target`) is safe.
 #
