@@ -136,9 +136,13 @@ jobs:
         env:
           ROLE: ${{ steps.ctx.outputs.role }}
         run: |
+          # Anchor each fence to the checkout root with Claude Code's `//` absolute-path form
+          # ($GITHUB_WORKSPACE starts with `/`). `./test/**` also matched `rtl/test/**`, the
+          # designer's own tests, and locked the designer out of them (#48).
+          root="/$GITHUB_WORKSPACE"
           case "$ROLE" in
-            designer) deny='"Read(./formal/**)" "Read(./test/**)"' ;;
-            verifier) deny='"Read(./rtl/**)"' ;;
+            designer) deny="\"Read($root/formal/**)\" \"Read($root/test/**)\"" ;;
+            verifier) deny="\"Read($root/rtl/**)\"" ;;
             *)        deny='' ;;
           esac
           echo "deny=$deny" >> "$GITHUB_OUTPUT"
