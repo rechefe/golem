@@ -58,7 +58,10 @@ Extraction rules, so that reading the Markdown is unambiguous:
   and not blocks. Everything else in `spec/` — `workloads/`, prose, tables — is invisible to
   it.
 - A block's **section** is the nearest `###` heading above it. A `property` in a block under a
-  requirement's heading belongs to that requirement.
+  requirement's heading belongs to that requirement. A `##` heading **closes** the section a
+  `###` heading opened: a block separated from the last `###` heading by a `##` heading has no
+  section at all, rather than belonging to a requirement from the section before. A `property`
+  there is a compiler error by the next subsection's rule.
 - The `unit` block sits in the block spec's `## Interface` section, directly under the
   interface table.
 
@@ -72,9 +75,12 @@ property SPI-RST-001.busy { at 1 after clear: !busy; }
 property SPI-RST-001.resp { at 1 after clear: !resp_valid; }
 ```
 
-The compiler **fails** if a property's ID does not match the ID of the section it sits in.
-That is what makes the traceability matrix (PLAN.md) a fact about the spec rather than a
-promise: requirement ID → property labels falls out of extraction.
+The compiler **fails** if a property's ID does not match the ID of the section it sits in, and
+it fails the same way on a property that sits in **no** section — above the first `###` heading
+of the file, or under a `##` heading that closed the last one. Having no ID to compare is that
+failure and not an exemption from it. That is what makes the traceability matrix (PLAN.md) a
+fact about the spec rather than a promise: requirement ID → property labels falls out of
+extraction.
 
 In generated Verilog a property's label is its name with `-` and `.` replaced by `_`:
 `SPI-RST-001.busy` becomes `SPI_RST_001_busy`. Labels containing a double underscore are reserved
@@ -179,7 +185,13 @@ unit UTX golem_uart_tx {
   human reads, this block is what the compiler reads, and a mismatch is a spec bug.
 - `let <name> = <expr>;` — a named abbreviation, available to every property in the file.
 
-Exactly one `unit` block per block spec, and every property in that file attaches to it.
+A block spec that carries properties has exactly one `unit` block, and every property in that
+file attaches to it. A block spec with **no** properties needs no `unit` block and compiles to
+no monitor: `spec/top.md` is one today, a pin map whose requirements all keep prose Acceptance
+lines. A `unit` block with no properties under it is not an error either — it is what a file
+looks like between declaring its interface and converting its first requirement — and it too
+compiles to no monitor; there is nothing to check. Two `unit` blocks in one file is an error,
+and so is a property in a file that has none.
 
 ### The property block
 
@@ -238,7 +250,7 @@ cover       ::= "cover" tag ":" expr ";"
 count       ::= expr
 
 prop-name   ::= req-id [ "." tag ]
-req-id      ::= upper{2,4} "-" upper{2,4} "-" digit{3}     // spec/README.md convention
+req-id      ::= see spec/README.md, "Conventions"          // one home for the ID shape
 tag         ::= (lower | digit | "_")+
 ident       ::= (letter | "_") { letter | digit | "_" }
 expr        ::= see "Expressions" below
@@ -271,13 +283,42 @@ concatenation `{a, b}` and replication `{n{a}}`, bit-select `a[i]` and constant 
 
 **Values are unsigned integers.** There are no signed values and no negative numbers.
 
-**Arithmetic does not wrap.** The compiler widens operands so that every intermediate result
-fits exactly: `a + b` takes max(wa,wb)+1 bits, `a * b` takes wa+wb, comparisons zero-extend to
-the wider operand. `T = divisor + 1` with a 16-bit `divisor` is 17 bits wide and reaches 65536,
-as `spec/uart_tx.md` says it must. `/` and `%` are floor division and remainder on
-non-negative integers. For every subtraction in a property the compiler emits a `__range`
-check, live in the same window as the property's own check, that the left operand is at least
-the right: `$t - 1` may not underflow silently.
+**Arithmetic does not wrap.** The widths below are chosen so that every intermediate result
+fits exactly: `T = divisor + 1` with a 16-bit `divisor` is 17 bits wide and reaches 65536, as
+`spec/uart_tx.md` says it must. `/` and `%` are floor division and remainder on non-negative
+integers. For every subtraction **a spec writes** the compiler emits a `__range` check, live in
+the same window as the property's own check, that the left operand is at least the right:
+`$t - 1` may not underflow silently. The rule is about the expressions a spec writes and not
+about the Verilog the compiler writes for its own bookkeeping; the `onehot`/`mutex` codegen is
+the one place that relies on a wrap, and says so where it is written.
+
+**Widths are structural.** Every expression has a width, computed from its leaves upwards, and
+no expression is narrower than one bit:
+
+- A **sized** literal `w'dN` is `w` bits. An **unsized** literal is as wide as its own value
+  needs — `0` and `1` are 1 bit, `10` is 4 — never Verilog-2005's 32; the compiler emits every
+  literal with an explicit size.
+- A port is as wide as its `unit` block declares; a `let` or a `sample` is as wide as its
+  defining expression. `$t` and `$n` are `Wn` bits, the firing counter's width below.
+- `a + b` is max(wa,wb)+1 bits, `a * b` is wa+wb, `a - b` is wa — exact because of the
+  `__range` check above — and `a / b`, `a % b` are wa.
+- `~a` is wa bits; `a & b`, `a | b`, `a ^ b` are max(wa,wb) with the narrower operand
+  zero-extended; `c ? a : b` is max(wa,wb) and `c` is one bit.
+- `{a, b}` is wa+wb bits, `{n{a}}` is n*wa for a constant n of at least 1, `a[i]` is 1 bit and
+  `a[i:j]` is i-j+1.
+- Every comparison is one bit, with its operands zero-extended to the wider of the two, and so
+  are `!a`, `a && b`, `a || b`, `a -> b` and the reductions `&a`, `|a`, `^a`.
+
+A width is a property of an expression's **shape** and never of the values it can take.
+`sample F = {1'b1, data, 1'b0}` in `UTX-FRM-001` is 10 bits, and stays 10 bits if that leading
+constant is written as a zero, which is what keeps `F[9]` the bit the spec means.
+
+The one width a *value range* fixes is `Wn`, because the firing registers of the next section
+hold a number and not an expression: `Wn` is the width of the largest value `<count>` can take.
+`UTX-HSK-003`'s `at 10 * T + 1 after accept`, with `sample T = divisor + 1` over a 16-bit
+`divisor`, reaches 655361, so `L_t` and `L_n` are 20 bits wide — not the 50 a 32-bit unsized
+literal would give. Narrowing from the count expression's own 22 bits loses nothing: a
+structural width always covers the value range underneath it.
 
 **Conditions are one bit.** The expression in an `invariant`, a trigger, a release, a pattern
 body, an `onehot`/`mutex` entry or a `cover` must be 1 bit wide. Compare wider expressions
@@ -345,7 +386,7 @@ For every firing at edge k, with N the value of `<count>` at edge k: `<cond>` is
 k+N, unless the firing is cancelled first. Nothing is claimed about edges k+1 .. k+N-1.
 
 ```verilog
-  reg [Wn-1:0] L_t = 0, L_n = 0;         // $t, $n; Wn holds the largest value <count> can take
+  reg [Wn-1:0] L_t = 0, L_n = 0;         // $t, $n; Wn as "Expressions" sizes it
   reg          L_busy = 1'b0;
   reg [Ws-1:0] L_s_<name>;               // one per `sample`, Ws its expression's width
   wire L_live   = L_busy && !emet_reset;
@@ -368,8 +409,7 @@ k+N, unless the firing is cancelled first. Nothing is claimed about edges k+1 ..
 
 - W = `L_live && L_t == L_n`, C = `<cond>`.
 
-The counter is as wide as the largest value `<count>` can take. The firing's registers are
-what `$t`, `$n` and the sample names mean inside `<cond>`.
+The firing's registers are what `$t`, `$n` and the sample names mean inside `<cond>`.
 
 ### 3. within — bounded response (a deadline)
 
@@ -461,6 +501,10 @@ reset does not cancel them.
 
 A one-hot over the bits of a vector is written as a list of bit-selects; emet has no vector
 form.
+
+`L_bits - 1` is the compiler's own bookkeeping, which is the wrap "Expressions" exempts: with
+`L_bits` zero it is all ones, and the `(0 & ~0) == 0` that falls out is exactly `mutex`'s legal
+"none of them" case. It carries no `__range` check.
 
 ## The cover directive
 
