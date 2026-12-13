@@ -304,8 +304,8 @@ part-select `a[i:j]` — and implication `->`.
 - **Both indices of a select are integer literals.** In `a[i]` and `a[i:j]`, each of `i` and
   `j` is an integer literal — never a port, a `let`, a `sample`, `$t` or `$n` — and each is
   below `wa`, the width of `a`: `wa > i` for a bit-select and `wa > i >= j` for a part-select,
-  whose bounds are also in that order. A non-literal index, and a literal index outside that
-  range, are both compiler errors. There are no negative numbers in emet, so `j >= 0` is not a
+  whose high bound is written first. A non-literal index, and a literal index outside that
+  range, are both compiler errors. "Values are unsigned integers" below is why `j >= 0` is not a
   separate rule. The part-select was already "constant" and this is what that word meant; the
   bit-select is held to the same rule, because the two are one syntactic slot and an index that
   is a constant in one of them and a runtime value in the other would be two languages.
