@@ -32,7 +32,9 @@ repository; no agent runs in them.
 **Since 2026-12-13 nothing in the loop waits for the owner.** An approved PR by the agent
 app merges itself (`reviewer.yaml`, `merge` job); the orchestrator decides stuck and blocked
 issues and open design questions in `Decision:` comments; and a bot PR that changes anything
-outside its role's lane (`CLAUDE.md`, "Lanes") is refused before review. Agent pushes go out
+outside its role's lane (an allowlist from `CLAUDE.md`, "Lanes", plus `.gitignore`) is
+refused before review. The merge is made with `GITHUB_TOKEN`, which starts no `push` run, so
+the `merge` job dispatches `ci`, `docs` and `gds` on `main` itself. Agent pushes go out
 as `claude[bot]` (`agent.yaml` checks out with `persist-credentials: false`), so gap 3 below
 describes the history, not the current push identity. Where older text in this file mentions
 the owner, read it as history.
@@ -82,8 +84,10 @@ identifies the agent PR by its head branch, and dispatches the next actor within
 | `reviewer.yaml` | `approve` | merge the PR (squash, auto-merge once required checks pass) |
 
 So a PR reaches `main` only when it is green **and** approved, with no human in the loop
-(since 2026-12-13). An agent PR that touches `.github/`, `agents/`, `CLAUDE.md` or `PLAN.md`
-is refused before review.
+(since 2026-12-13). An agent PR may change only its role's lane, an allowlist from
+`CLAUDE.md` ("Lanes") plus `.gitignore`; any other path, renames included, is refused before
+review. So a verifier PR touching `rtl/`, a designer PR touching `spec/`, and any bot PR
+touching `Makefile`, `README.md` or `docs/` other than `docs/info.md` are all refused.
 
 **The verdict half lives in `reviewer.yaml`, not in `rework.yaml`.** A reviewer run reaches
 `workflow_run` with no reliable handle on its PR: a run `rework.yaml` dispatched points at the

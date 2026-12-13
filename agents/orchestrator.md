@@ -87,8 +87,11 @@ pick the smaller change.
    green checks — do not review it again: run `gh pr merge <n> --squash` once and, if it is
    refused, say why in a comment. A PR that conflicts with `main`: send it back to its agent
    (add its `agent:<role>` label) to merge `main` in. A PR refused for changing files outside
-   its lane is the agent's to fix; send it back the same way. A PR that is still red after its
-   issue's three attempts is handled by step 2.
+   its lane is the agent's to fix; send it back the same way. The spec batch PR has no agent
+   label and no issue: if it conflicts with `main`, file a `Role: spec` issue (`status:ready`)
+   to bring `spec-provisional` up to date with `main` and resolve the conflict, and link it
+   from the batch PR. A PR that is still red after its issue's three attempts is handled by
+   step 2.
 9. **Questions addressed to the owner**: a PR or issue comment that asks the owner to decide
    something (including older ones mentioning `@rechefe`) is yours to answer. Decide it in a
    `Decision:` comment and, if an agent must act on it, re-dispatch that agent.

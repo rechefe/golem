@@ -311,7 +311,9 @@ jobs:
   # No owner merge gate (since 2026-12-13): an approved PR by the agent app merges itself --
   # agent PRs and the orchestrator's spec batch PR. A human's PR is reviewed and then waits
   # for a human to merge it. Kept out of the review job so that the token holding
-  # `contents: write` never shares a job with Claude or with PR content.
+  # `contents: write` never shares a job with Claude or with PR content, and run in the
+  # `agents` environment so that its deployment-branch policy (`main` only), not an `if:` in
+  # this file, is what stops a branch's edited copy of this workflow from merging anything.
   merge:
     needs: reviewer
     if: >-
@@ -320,11 +322,11 @@ jobs:
       needs.reviewer.outputs.bot == 'true' &&
       needs.reviewer.outputs.verdict == 'approve'
     runs-on: ubuntu-24.04
+    environment: agents
     timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
-      issues: write
       actions: write
     steps:
       - name: Merge, or say why not
@@ -340,25 +342,50 @@ jobs:
           set -uo pipefail
           R="$GITHUB_REPOSITORY"
           gh pr edit "$NUM" -R "$R" --remove-label status:owner >/dev/null 2>&1 || true
+          head=$(gh pr view "$NUM" -R "$R" --json headRefOid --jq .headRefOid)
           # `spec-provisional` is long-lived: designer and verifier read the spec from it and
           # the spec agent pushes to it. Deleting it on merge would stop every run.
           del=--delete-branch
           [ "$BRANCH" = spec-provisional ] && del=
-          # `--auto` waits for any required check still pending; the plain merge is the fallback
-          # when GitHub refuses auto-merge because the PR is already mergeable.
-          if gh pr merge "$NUM" -R "$R" --squash --auto $del || gh pr merge "$NUM" -R "$R" --squash $del; then
-            gh pr comment "$NUM" -R "$R" --body "Approved; merging. Review: $RUN_URL"
+          # A plain merge, not `--auto`. This job runs only after `ci` was green (rework.yaml
+          # dispatches the review then) and the `reviewer` status was just posted, so every
+          # required check should already pass; the retries cover GitHub recomputing the merge
+          # state. `--match-head-commit` refuses a commit pushed after the review.
+          merged=false
+          for try in 1 2 3; do
+            if gh pr merge "$NUM" -R "$R" --squash --match-head-commit "$head" $del; then merged=true; break; fi
+            sleep 20
+          done
+          if [ "$merged" = true ]; then
+            gh pr comment "$NUM" -R "$R" --body "Approved and merged. Review: $RUN_URL"
+            # A merge made with GITHUB_TOKEN starts no `push` run, so `main` would never be
+            # checked after an agent merge. A dispatch is the one event that token can start.
+            for wf in ci.yaml docs.yaml gds.yaml; do gh workflow run "$wf" -R "$R" --ref main || true; done
+            # The spec batch is squash-merged, so `spec-provisional` would keep its old commits
+            # and drift from `main` until the next batch conflicts. Reset it onto `main`, but
+            # only if nothing was pushed to it after the reviewed commit.
+            if [ "$BRANCH" = spec-provisional ]; then
+              now=$(gh api "repos/$R/git/ref/heads/spec-provisional" --jq .object.sha)
+              if [ "$now" = "$head" ]; then
+                main=$(gh api "repos/$R/git/ref/heads/main" --jq .object.sha)
+                gh api -X PATCH "repos/$R/git/refs/heads/spec-provisional" -f sha="$main" -F force=true >/dev/null \
+                  && echo "spec-provisional reset to main ($main)"
+              else
+                gh pr comment "$NUM" -R "$R" --body \
+                  "\`spec-provisional\` moved after this review, so it was not reset onto \`main\`. The next batch PR may conflict; the orchestrator handles that (step 8)."
+              fi
+            fi
             exit 0
           fi
           # mergeStateStatus, not mergeable: it tells a conflict (DIRTY) from a required check
           # that is still pending or red (BLOCKED, UNSTABLE) or a stale base (BEHIND).
-          mergeable=$(gh pr view "$NUM" -R "$R" --json mergeStateStatus --jq .mergeStateStatus || echo UNKNOWN)
-          if [ "$mergeable" = DIRTY ] && [ "$AGENT" = true ] && [ -n "$ISSUE" ]; then
+          state=$(gh pr view "$NUM" -R "$R" --json mergeStateStatus --jq .mergeStateStatus || echo UNKNOWN)
+          if [ "$state" = DIRTY ] && [ "$AGENT" = true ] && [ -n "$ISSUE" ]; then
             gh pr comment "$NUM" -R "$R" --body \
               "Approved, but it conflicts with \`main\`. Sending it back to the $ROLE agent to merge \`main\` into the branch and resolve the conflict. Review: $RUN_URL"
             gh workflow run agent.yaml -R "$R" -f role="$ROLE" -f issue="$ISSUE"
           else
             gh pr comment "$NUM" -R "$R" --body \
-              "Approved, but the merge was refused (merge state: $mergeable). The orchestrator retries the merge on its next run. Review: $RUN_URL"
+              "Approved, but the merge was refused (merge state: $state). The orchestrator handles it on its next run (step 8). Review: $RUN_URL"
           fi
           exit 1

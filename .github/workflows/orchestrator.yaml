@@ -29,11 +29,7 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
-      # Step 8 re-dispatches reviews and retries refused merges. Claude's `gh` runs with the App
-      # token from the OIDC exchange, whose scopes come from the App installation; these two
-      # cover the case where it gets this job's token instead. Claude has no git or file tools.
-      contents: write
-      actions: write
+      actions: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
