@@ -79,13 +79,14 @@ pick the smaller change.
 7. **Spec batch**: keep one open PR from `spec-provisional` to `main` titled
    `Spec clarifications batch`, its body listing each clarification with its issue link.
    It goes through the reviewer like any PR and merges itself on approval.
-8. **Stalled PRs**: the `unstick` job in `orchestrator.yaml` runs before you and already
-   re-dispatched the review for every bot PR with green `ci` and no usable verdict (no
-   `reviewer` status, no verdict, or approved but still open); do not dispatch or merge
-   anything yourself. What is left is yours: an open bot PR whose `reviewer` status is a
-   failure saying it changes files outside its lane, or whose merge was refused for a
-   conflict. A PR that conflicts with `main`: send it back to its agent
-   (add its `agent:<role>` label) to merge `main` in. A PR refused for changing files outside
+8. **Stalled PRs**: the `unstick` job in `orchestrator.yaml` runs before you. It already
+   queued a review for every agent PR with green `ci` and no usable verdict, and retried the
+   merge of every approved one still open; do not dispatch or merge anything yourself. What
+   is left is yours: an open agent PR whose `reviewer` status is a failure saying it changes
+   files outside its lane, or an approved one that is still open because its merge was
+   refused. A PR that conflicts with `main`: send it back to its agent (add its
+   `agent:<role>` label) to merge `main` in, unless the merge job's comment already says it
+   was sent back and no newer commit has arrived since. A PR refused for changing files outside
    its lane is the agent's to fix; send it back the same way. The spec batch PR has no agent
    label and no issue: if it conflicts with `main`, file a `Role: spec` issue (`status:ready`)
    to bring `spec-provisional` up to date with `main` and resolve the conflict, and link it

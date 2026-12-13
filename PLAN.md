@@ -74,12 +74,15 @@ The project runs fully autonomously; nothing waits for the owner.
 - An issue stuck after 3 failed attempts, a blocked issue, and any open design question are
   decided by the orchestrator, which records each one in a `Decision:` comment.
 - Weakened or deleted properties: listed in the weekly digest.
-- Each agent PR may change only its role's lane, an allowlist taken from `CLAUDE.md`
-  ("Lanes"): spec `spec/`; designer `rtl/`, `src/*.v`, `src/config.json`, `info.yaml`,
-  `docs/info.md`; verifier `formal/`, `test/`; plus `.gitignore` for every role.
-  `reviewer.yaml` refuses a PR with any other path (renames included), so the agents' own
-  rules, the `Makefile` that defines the required checks, and everything else at the repo
-  root stay out of their reach.
+- An agent PR may change only one role's lane, chosen by its branch prefix (`spec/`,
+  `designer/`, `verifier/`), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/`;
+  designer `rtl/`, `src/*.v`, `src/config.json`, `info.yaml`, `docs/info.md`; verifier
+  `formal/`, `test/`; plus `.gitignore` for every role. `reviewer.yaml` refuses a PR with any
+  other path (renames included), so the agents' own rules, the `Makefile` that defines the
+  required checks, and everything else at the repo root stay out of their reach. The prefix
+  is the agent's own choice, so the fence does not prove a designer PR came from a designer
+  run; keeping designer and verifier apart rests on `agent.yaml`'s read fences and on the
+  reviewer's lane check.
 
 ### Budget
 

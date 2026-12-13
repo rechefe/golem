@@ -84,10 +84,13 @@ identifies the agent PR by its head branch, and dispatches the next actor within
 | `reviewer.yaml` | `approve` | squash-merge the PR (checks are already green), then run `ci`, `docs` and `gds` on `main` |
 
 So a PR reaches `main` only when it is green **and** approved, with no human in the loop
-(since 2026-12-13). An agent PR may change only its role's lane, an allowlist from
-`CLAUDE.md` ("Lanes") plus `.gitignore`; any other path, renames included, is refused before
-review. So a verifier PR touching `rtl/`, a designer PR touching `spec/`, and any bot PR
-touching `Makefile`, `README.md` or `docs/` other than `docs/info.md` are all refused.
+(since 2026-12-13). An agent PR may change only the lane its branch prefix names, an
+allowlist from `CLAUDE.md` ("Lanes") plus `.gitignore`; any other path, renames included, is
+refused before review. So a `verifier/` branch touching `rtl/`, a `designer/` branch touching
+`spec/`, and any bot PR touching `Makefile`, `README.md` or `docs/` other than `docs/info.md`
+are all refused. The prefix is the agent's own choice, so this keeps the protected files out
+of reach but does not by itself prove which role wrote a PR; `agent.yaml`'s read fences and
+the reviewer's lane check keep designer and verifier apart.
 
 **The verdict half lives in `reviewer.yaml`, not in `rework.yaml`.** A reviewer run reaches
 `workflow_run` with no reliable handle on its PR: a run `rework.yaml` dispatched points at the
