@@ -122,13 +122,17 @@ written later is decided by the tests too, and not by whether it was named here.
 Worked on the two requirements the v1 gate wiring carries, each by its Statement. `TOP-CLK-001`
 states that `clk` drives every block's `clock` (test 1, the netlist) and that `clear` is
 `not rst_n` (test 3: `clear` is not a port of `tt_um_rechefe_golem`). `TOP-PIN-001` states a
-pin map (test 1, connectivity). Each carries a behavioural Acceptance line, and each of those
-is a corroboration of its Statement rather than the Statement itself: a frame on `uo_out[0]` at
-434 cycles per bit is `UTX-FRM-001`, and the UART reaching its reset state is `UTX-RST-001`,
-both already proven at `golem_uart_tx`'s own ports — test 5 as well, and the reason an emet
-block here would be a second copy of a `UTX-*` property rather than a check of the wiring. (#53
-withdraws `TOP-PIN-001` and restates `TOP-CLK-001` as one clock domain, moving `clear` to
-`TOP-RST-001`; the tests reach the same answer for both, and for the 25 requirements it adds.)
+pin map (test 1, connectivity) — and, in the same Statement, that `uio_oe`, `uio_out` and the
+unused `uo_out` bits carry 0, which read alone is `invariant`-shaped at ports the top level
+does expose. That half does not convert on its own: the requirement is one check, and a check
+with a part that fails a test keeps its Acceptance line whole, per the paragraph above. Each
+requirement carries a behavioural Acceptance line, and each of those is a corroboration of its
+Statement rather than the Statement itself: a frame on `uo_out[0]` at 434 cycles per bit is
+`UTX-FRM-001`, and the UART reaching its reset state is `UTX-RST-001`, both already proven at
+`golem_uart_tx`'s own ports — test 5 as well, and the reason an emet block here would be a
+second copy of a `UTX-*` property rather than a check of the wiring. (#53 withdraws
+`TOP-PIN-001` and restates `TOP-CLK-001` as one clock domain, moving `clear` to `TOP-RST-001`;
+the tests reach the same answer for both, and for the 25 requirements it adds.)
 
 Every shape a `TOP-*` Statement takes fails at least one test:
 
