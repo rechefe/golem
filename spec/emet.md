@@ -212,7 +212,11 @@ unit UTX golem_uart_tx {
   scalars are width 1. `in` and `out` are both inputs of the monitor; the direction is there so
   the block and the table can be read against each other. They must agree: the table is what a
   human reads, this block is what the compiler reads, and a mismatch is a spec bug.
-- `let <name> = <expr>;` — a named abbreviation, available to every property in the file.
+- `let <name> = <expr>;` — a named abbreviation, available to every property in the file. Its
+  expression may use the unit's ports and another unit-level `let`, declared before it or after
+  it: the declarations above have no order, and the `reset <expr>` may use a `let` the same way.
+  A reference cycle among them is a spec bug and the compiler reports it — a `let` defined from
+  itself, directly or around a ring, denotes no value.
 
 **At most one `unit` block per block spec**, and every property in that file attaches to it.
 All four cases are decided, so that none of them is settled by what a compiler happens to do:
@@ -380,9 +384,15 @@ The firing edge is `L_fire` in the patterns that have one and `emet_started && (
 `stable`. The `reset` row is `emet_started` because `wire emet_reset = clear;` is read at every
 edge the monitor runs, exactly as a trigger is. A `let` has no window of its own, only its uses'
 — a property-level `let` used in a count and in the body is live at both, and a **unit-level**
-`let` is a use site in every property that mentions it, so its window is the `||` of all of them;
-a unit-level `let` that no property mentions — one the `reset` alone uses, or one nothing uses —
-is live at `emet_started`.
+`let` is used wherever a property reads it, so its window is the `||` of all of those. A use is
+read **through** another `let`: a unit-level `let` that a property reaches only by naming a second
+unit-level `let` defined from it is used in that property's windows exactly as one the property
+names directly, because the value the property evaluates is the first `let`'s. The `reset <expr>`
+is a use site too, with the window its own row gives, so a `let` the reset alone uses is live at
+`emet_started` by the rule. A `let` nothing reads at all — a unit-level one that no property and
+no `reset` reaches, and a property-level one its own property never names — is live at
+`emet_started` as well, the window of the wire the compiler emits for it, there being no use to
+narrow it to.
 
 Every window named is the one the compiler emits for that position — the monitor sketches of
 "The six patterns" for the pattern rows, the shared preamble there for `emet_started`, and "The
@@ -449,7 +459,8 @@ block's range checks alongside a `<count>`'s, next.
 
 **Range checks are numbered.** One block can owe several of these checks, and two of them can be
 live in the same window: `at a - b after trig: c;` owes `count >= 1` and `a >= b`, both at the
-firing edge, and `invariant (a - b) + (c - d) < 8;` owes two over W. So each one is a check of its
+firing edge, and `invariant (a - b) + (c - d) < 8;` owes two over W, the property's check window
+("The six patterns"). So each one is a check of its
 own with a name of its own: the k-th check a block owes is `<OWNER>__range<k>`, where
 
 - `<OWNER>` is that block's name in generated Verilog — a property's label for a check the
@@ -515,13 +526,14 @@ a site — which settles the two cases where the number of checks is not the num
 // Invented, as SPI-BSY-001 above is. Three checks, all three at the firing edge.
 property SPI-BSY-003 {
   sample N = len - 1;                   // SPI_BSY_003__range0: len >= 1
-  at len / N after cmd_start: !busy;    // __range1: (len / N) >= 1, then __range2: N >= 1
+  at len / N after cmd_start: !busy;    // __range1: the count >= 1, __range2: (len - 1) >= 1
 }
 ```
 
 The `at` keyword stands before the count, so the count's own check takes `__range1` and the
-division inside it `__range2`; `N` in that count is the sample's latched value and adds no third
-site.
+division inside it `__range2`. `N` in that count is the sample's **defining expression**,
+substituted there rather than read from `L_s_N` ("Counts are at least 1"), so the divisor check is
+`(len - 1) >= 1` at this firing's own operands; the name adds no third site either way.
 
 Style rule 6 would not write that property — its divisor is a runtime value — but the numbering
 is what the compiler does with one that is written.
@@ -540,10 +552,11 @@ unit SPI spi_host {
 
 The `let` is written before the `reset` line, so its check is `emet__range0` and the reset's is
 `emet__range1`; the `unit` block's declarations have no order the grammar fixes, so the order
-written is the only order there is. That `span` is named by no property and `scaled` perhaps by
-several moves neither label: both checks are the unit's. Only the windows differ, and they come
-from the table — `emet__range1` at `emet_started`, because it is the reset's, and `emet__range0`
-over the `||` of the windows in which `scaled` is read, or `emet_started` if nothing reads it.
+written is the only order there is. That no property names `span`, and several may name `scaled`,
+moves neither label: both checks are the unit's. The windows come from the table and from the
+clause that reads a use through another `let` — `emet__range1` at `emet_started`, because it is
+the reset's, and `emet__range0` over the `||` of the windows in which `scaled` is read, `span`
+being used wherever `scaled` is, or `emet_started` if nothing reads either.
 
 **Widths are structural.** Every expression has a width, computed from its leaves upwards, and
 no expression is narrower than one bit:
