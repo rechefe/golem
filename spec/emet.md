@@ -324,9 +324,11 @@ operator has a value:
   ones — would make this the one place in the file where an expression means something other
   than what Verilog means by it, and what Verilog means by it is x, which formal does not have.
 
-A failed `__range` is a failed property, so both harnesses report a divide by zero, and report
-it as the same check failing: a monitor's verdict is the disjunction of its checks (`emet_fail`
-under `EMET_SIM`, the assertion set in formal) and this check is in both. What the division
+A failed `__range` is a failed check — not necessarily a failed property, since the ones the
+`unit` block writes belong to no property, as the labelling rule below says — so both harnesses
+report a divide by zero, and report it as the same check failing: a monitor's verdict is the
+disjunction of its checks (`emet_fail` under `EMET_SIM`, the assertion set in formal) and this
+check is in both. What the division
 *itself* evaluates to is relied on nowhere, which is just as well, because the harnesses do not
 agree about it: in simulation `a / 0` is x, so a condition that reads it is x unless something
 else in the condition masks it, and an x condition fails on the `!== 1'b1` of the check form
@@ -386,18 +388,40 @@ Pinned to `emet_started` the check applies at every edge from edge 2 on and fail
 of them in both, whether or not anything fired.
 
 Every other row closes the same way, and the general form of the argument is short: a monitor's
-windows are built from `emet_started`, `L_busy`, `L_live`, `L_t` and `L_n`, and given a unit
-whose own outputs are x-free — the harness's obligation, not the language's, since a trigger
-reads them — those are x-free unless a partial operator a spec wrote reaches one of them, in
-which case that operator's own check is live where the compiler evaluates it, which is at or
-before the first edge at which the two harnesses' windows can part. That is what "the check has
-already failed at that edge, in both" rests on.
+windows are built from `emet_started`, `L_busy`, `L_live`, `L_t` and `L_n`, and those are x-free
+unless a partial operator a spec wrote reaches one of them, in which case that operator's own
+check is live where the compiler evaluates it, which is at or before the first edge at which the
+two harnesses' windows can part. That is what "the check has already failed at that edge, in
+both" rests on.
+
+The argument has two hypotheses, and neither is one of the three checks above:
+
+- **The unit's own outputs are x-free.** A trigger reads them, so a register the unit has not
+  driven yet puts an x in `L_fire` in simulation where formal has a value. That is the harness's
+  obligation and not the language's, and `emet` has no way to state it.
+- **No window's expressions select a bit with a runtime index that can reach the width of its
+  operand.** Only the *part*-select is required to be constant ("Operators" above), so `a[i]`
+  with a runtime `i` is legal emet, and at `i >= wa` it is x in simulation and not x in formal —
+  the same disagreement as a divide by zero, on an expression no `__range` check covers.
+  `reset data[k] == 1'b1;`, with `data` and `k` both ports, passes all three arithmetic checks
+  and still parts the two harnesses at any edge where `k` is at least the width of `data`.
+  What an out-of-range select *means* is not settled by this file (it is issue #72); until it is,
+  the three checks above are not by themselves sufficient for a window to be x-free, and nothing
+  in this file says they are.
+
+Nothing in `spec/` selects with a runtime index today, so the second hypothesis holds of every
+property written against this file; the first is the harness's to keep, and is named with the
+initial-state anchor under "Limitations of v0".
 
 The `reset` row carries the highest stakes of any in the table, and for the same reason. With
-`reset (a / b) == 1;` and `b` held at 0, `emet_reset` is x in simulation, so `L_live` and
-`L_retire` are x in every property whenever a firing is outstanding: a window that is x
-evaluates nothing, `if (W)` never reaches its condition, and so every triggered check in the
-unit silently stops checking while `emet_fail` stays 0. Formal, having no x, proves all of them.
+`reset (a / b) == 1;` and `b` held at 0, `emet_reset` is x in simulation, so `L_live` is x in
+every property whenever a firing is outstanding: a window that is x evaluates nothing, `if (W)`
+never reaches its condition, and so every triggered check in the unit silently stops checking
+while `emet_fail` stays 0. Formal, having no x, proves all of them. The firings themselves go on
+as if nothing were wrong: `L_live = L_busy && !emet_reset` is 0 and not x while `L_busy` is 0,
+because `1'b0 && 1'bx` is `1'b0`, and `L_retire = L_busy && (emet_reset || L_t == L_n)` is 1 at
+the deadline edge, because `1'bx || 1'b1` is `1'b1`, so each property fires, retires on time and
+fires again, checking nothing in between.
 An `invariant`, whose window is `emet_started`, keeps checking. The check at `emet_started`
 is what makes that trace a failure in both — and it is one check for the whole unit, because the
 reset expression belongs to the `unit` block and not to any property that reads it.
@@ -467,13 +491,16 @@ expression — so the range is computed as explicitly as the width is. Every exp
   one of them fails the property has failed, so no maximum is owed there: for `/` and `%` the
   check of "Arithmetic does not wrap" above holds only where the divisor is 1 or more, and with
   `b >= 1` both `a / b <= a` and `a % b <= a` — the remainder is `a` itself when `b > a` and is
-  below `b` otherwise. max_a is the tight bound for `-` where the right operand can be 0 —
-  `$t - 1` cannot, and attains max_t − 1 — and for `/` at a divisor of 1; for `%` it is tight
-  only where some legal divisor exceeds the dividend, since `a % 1` is 0, and where max_b − 1 is
-  below max_a it is an overestimate, which widens `Wn` and never narrows it. Had a zero divisor
-  been given a value rather than a failed check, max_a would not bound `/` and `%` at all: the
-  obvious candidate is the all-ones a divider in hardware conventionally returns, which is
-  2^wa − 1 — not Verilog's own answer, which is the x this file declines to redefine.
+  below `b` otherwise. max_a is the tight bound for `-` where the right operand can be 0, and an
+  overestimate by one where it cannot: `divisor - 1` takes max_divisor and attains
+  max_divisor − 1. It is tight for `/` at a divisor of 1; for `%` it is tight only where some
+  legal divisor exceeds the dividend, since `a % 1` is 0, and where max_b − 1 is below max_a it
+  is an overestimate, which widens `Wn` and never narrows it. Had a zero divisor been given a
+  value rather than a failed check, max_a would not bound `/`: the obvious candidate is the
+  all-ones a divider in hardware conventionally returns, which is 2^wa − 1 — not Verilog's own
+  answer, which is the x this file declines to redefine. The same convention returns the dividend
+  for `a % 0`, which max_a does bound, so it is the quotient alone that a defined zero divisor
+  would cost.
 - Four forms are not monotone in their operands' maxima and take instead the largest value
   their own width admits, 2^w − 1 for a result `w` bits wide: `~a`, and the bitwise `a & b`,
   `a | b`, `a ^ b`.
@@ -818,6 +845,11 @@ Named so that no one has to guess whether they exist:
   is either decomposable into these six patterns (`$t` plus `sample`s reach further than they
   look — see `UTX-FRM-001`) or it keeps a prose Acceptance line and a hand-written monitor.
 - `onehot`/`mutex` take a list of conditions, not a vector.
+- **No x-freeness guarantee from the language.** The `__range` checks of "Arithmetic does not
+  wrap" cover `-`, `/` and `%` and nothing else; a unit output that is x before the unit drives
+  it, and a bit-select whose runtime index reaches the width of its operand, both put an x into a
+  monitor in simulation where formal has a value, and neither is checked. The two hypotheses are
+  named where the argument uses them, under that heading.
 - Properties are per-unit; there is no way to relate two units' signals.
 
 ## Worked examples
