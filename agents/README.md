@@ -195,7 +195,8 @@ flowchart TD
     f --> g["6. Plan ahead: file missing issues from PLAN.md and merged spec only"]
     g --> h["7. Spec batch: keep one PR open from spec-provisional to main"]
     h --> i["8. Stalled PRs: unstick job re-dispatches reviews; orchestrator sends conflicts and lane refusals back"]
-    i --> j["9. Questions addressed to the owner: decide them in a Decision: comment"]
+    i --> mainh["9. main health: a red ci, docs or gds run on main becomes an issue"]
+    mainh --> j["10. Questions addressed to the owner: decide them in a Decision: comment"]
 ```
 
 Two consequences worth internalising:

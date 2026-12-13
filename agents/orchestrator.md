@@ -31,7 +31,7 @@ pick the smaller change.
    batch of issues produces one rejected run each: on 2026-09-19 that was 11 rejected runs
    against 3 real ones, and counting all 14 blocked the next day's dispatch entirely.
    If the count has reached the repo variable `AGENT_RUNS_PER_DAY`, skip steps 4 and 5
-   (no new runs today). Steps 2, 3, 6, 7, 8 and 9 cost no agent run and always happen.
+   (no new runs today). Steps 2, 3, 6, 7, 8, 9 and 10 cost no agent run and always happen.
 2. **Stuck check**: an issue whose attempt counter (comments starting `Attempt N/3`) reached
    3 without a merged PR gets `status:stuck`. Then take exactly one of, with a `Decision:`
    comment: **rewrite** it into a smaller achievable issue (file it new with `status:ready`,
@@ -68,7 +68,7 @@ pick the smaller change.
    A `status:running` issue holds its role's slot. If it holds it while no agent run is in
    progress and step 4 cannot rework it — because it has no open PR (gap 1), or because its
    open PR is stalled — unstick it: re-dispatch the review (step 8), answer the question it
-   waits on (step 9), or send it back to the agent.
+   waits on (step 10), or send it back to the agent.
 6. **Plan ahead**: compare open issues against the next milestone. Scope comes only from
    `PLAN.md` and requirements merged into `spec/` on `main`; never invent features. File the
    missing issues, each starting with a `Role:` line and naming its requirement IDs:
@@ -92,7 +92,12 @@ pick the smaller change.
    to bring `spec-provisional` up to date with `main` and resolve the conflict, and link it
    from the batch PR. A PR that is still red after its issue's three attempts is handled by
    step 2.
-9. **Questions addressed to the owner**: a PR or issue comment that asks the owner to decide
+9. **`main` health**: read the latest completed `ci`, `docs` and `gds` runs on `main`
+   (`gh run list --workflow <file> --branch main --limit 1`). For each that failed, unless an
+   open issue already covers it, file a `status:ready` issue for the role whose lane holds the
+   failing path (the run log names it), with a `Decision:` comment saying why that role, and
+   list it in the digest. Nothing is reverted automatically.
+10. **Questions addressed to the owner**: a PR or issue comment that asks the owner to decide
    something (including older ones mentioning `@rechefe`) is yours to answer. Decide it in a
    `Decision:` comment and, if an agent must act on it, re-dispatch that agent.
 
@@ -100,6 +105,7 @@ pick the smaller change.
 
 Open an issue `Digest YYYY-Www` containing: merged PRs per milestone, milestone status
 (on track / at risk, with days), agent runs used vs budget, every `## Weakened properties`
-section merged this week, open `status:stuck` issues, and every `Decision:` you made.
+section merged this week, open `status:stuck` issues, any failed `ci`, `docs` or `gds` run on `main` (step 9),
+and every `Decision:` you made.
 
 **Done when** every open issue is in exactly one status, and today's dispatches fit the budget.

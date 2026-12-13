@@ -58,8 +58,10 @@ jobs:
             checks=$(gh api "repos/$R/commits/$sha/check-runs?per_page=100" \
               --jq '[.check_runs[] | select(.conclusion == "success") | .name | select(. == "rtl" or . == "sim" or . == "formal")] | unique | length')
             [ "$checks" -ge 3 ] || continue
-            rev=$(gh api "repos/$R/commits/$sha/status" \
-              --jq '[.statuses[] | select(.context == "reviewer")][0] // {} | "\(.state // "none")|\(.description // "")|\(.updated_at // "")|\(.creator.login // "")"')
+            # The list endpoint, newest first: unlike the combined `/status`, it names who
+            # posted each status.
+            rev=$(gh api "repos/$R/commits/$sha/statuses?per_page=100" \
+              --jq '[.[] | select(.context == "reviewer")][0] // {} | "\(.state // "none")|\(.description // "")|\(.updated_at // "")|\(.creator.login // "")"')
             IFS='|' read -r state desc at by <<<"$rev"
             requeue=false
             case "$state" in
