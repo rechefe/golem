@@ -105,17 +105,26 @@ in a spec.
 **A requirement has an emet block or an Acceptance line, never both.**
 
 - **Statement** stays, unchanged and prose: it says what the block does.
-- Where the check is a property of the block's clocked interface, the emet block *is* the
-  check and there is no Acceptance line. Two normative statements of one check drift; one does
-  not.
+- Where the check is a property of the block's clocked interface and the tests in `README.md`,
+  "Which check a requirement gets" send it to emet, the emet block *is* the check and there is
+  no Acceptance line. Two normative statements of one check drift; one does not.
+- A check has **one normative home across block specs too**. Where what a requirement would
+  assert is already proven as a property of *another* block, at that block's own ports, this
+  requirement does not restate it as an emet block: the Acceptance line stays and names where
+  the check lives. Of two copies of one check, the one further from the signals it constrains
+  is the one that goes stale.
 - Where emet cannot express the check — a pin map, a synthesis or flow constraint, a
-  requirement about what the *harness* may not assume (`UTX-FRM-002`) — the prose
-  **Acceptance** line stays and there is no emet block.
+  requirement about what the *harness* may not assume (`UTX-FRM-002`), a bound the block's
+  *environment* must respect — the prose **Acceptance** line stays and there is no emet block.
+  That list is illustrative; `README.md`, "Which check a requirement gets" is the exhaustive
+  one.
 
 A requirement with neither, or with both, is a spec bug; the reviewer treats it as one.
 
 Requirements written before emet still carry Acceptance lines. They are converted file by
-file; until a file is converted, its Acceptance lines are its checks.
+file; until a file is converted, its Acceptance lines are its checks. Which way a given
+requirement goes is `README.md`, "Which check a requirement gets"; which files are converted,
+and which carry prose by decision rather than by backlog, is the section after it.
 
 ## The execution model
 
@@ -203,8 +212,9 @@ unit UTX golem_uart_tx {
 All four cases are decided, so that none of them is settled by what a compiler happens to do:
 
 1. One `unit` block and one or more properties — the ordinary case. One monitor.
-2. No `unit` block and no properties: legal, and compiles to no monitor. `spec/top.md` is one
-   today, a pin map whose requirements all keep prose Acceptance lines.
+2. No `unit` block and no properties: legal, and compiles to no monitor. That is
+   `spec/top.md`'s standing state — a block spec whose checks are all prose by the decision
+   recorded in `README.md`, "Which files carry emet", and not a conversion still pending.
 3. One `unit` block and no properties under it: legal, and compiles to no monitor too — there
    is nothing to check. It is what a file looks like between declaring its interface and
    converting its first requirement.
@@ -749,7 +759,23 @@ Named so that no one has to guess whether they exist:
   is either decomposable into these six patterns (`$t` plus `sample`s reach further than they
   look — see `UTX-FRM-001`) or it keeps a prose Acceptance line and a hand-written monitor.
 - `onehot`/`mutex` take a list of conditions, not a vector.
-- Properties are per-unit; there is no way to relate two units' signals.
+- **No single pattern for "from here on until a named cause".** `hold` is bounded by a count,
+  and `stable` triggered at the anchoring edge is not the substitute it looks like: V is the
+  value the expression *had at the trigger edge* ("The execution model"), so
+  `stable port after clear until <cause>` requires the **pre-reset** value, not the reset one.
+  What the language has instead is a decomposition, in two properties: an `at` property that
+  anchors the value at the edge after the cause, and a **value-triggered**
+  `stable X after (X == V && !release && !clear) until release`, which re-arms at every edge
+  where `X == V` and so requires V by construction (the `&& !clear` is Style rule 4, which the
+  schematic carries because it is what gets copied). `UTX-RST-001` and `UTX-HSK-004` are the
+  worked pair, and `UTX-HSK-004`'s second Note is the limit of what the pair claims. The
+  shape is unwritable only when the anchor's trigger or the release condition is not nameable
+  in the unit; a requirement in that position keeps a prose Acceptance line.
+- Properties are per-unit **and per-port**: the only signals a property can name are the unit's
+  declared ports and the `let`s and `sample`s derived from them (the remaining operands,
+  `$t`, `$n` and integer literals, are not signals — see "Expressions"). A signal internal to
+  the unit is not nameable — the monitor is wired to the unit's ports and never instantiates
+  it — and there is no way to relate two units' signals.
 
 ## Worked examples
 
