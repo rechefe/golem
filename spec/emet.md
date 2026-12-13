@@ -89,13 +89,15 @@ for the compiler's own checks (`__overlap`, `__range`, `__fired`); never write o
   check and there is no Acceptance line. Two normative statements of one check drift; one does
   not.
 - Where emet cannot express the check — a pin map, a synthesis or flow constraint, a
-  requirement about what the *harness* may not assume (`UTX-FRM-002`) — the prose
-  **Acceptance** line stays and there is no emet block.
+  requirement about what the *harness* may not assume (`UTX-FRM-002`), a bound the block's
+  *environment* must respect — the prose **Acceptance** line stays and there is no emet block.
 
 A requirement with neither, or with both, is a spec bug; the reviewer treats it as one.
 
 Requirements written before emet still carry Acceptance lines. They are converted file by
-file; until a file is converted, its Acceptance lines are its checks.
+file; until a file is converted, its Acceptance lines are its checks. Which way a given
+requirement goes is `README.md`, "Which check a requirement gets"; which files are converted,
+and which carry prose by decision rather than by backlog, is the section after it.
 
 ## The execution model
 
@@ -583,16 +585,17 @@ Named so that no one has to guess whether they exist:
   is either decomposable into these six patterns (`$t` plus `sample`s reach further than they
   look — see `UTX-FRM-001`) or it keeps a prose Acceptance line and a hand-written monitor.
 - `onehot`/`mutex` take a list of conditions, not a vector.
-- **No unbounded `hold`.** "`<cond>` from here on until a named cause" has no pattern. `hold` is
-  bounded by a count, and `stable` is the nearest thing and is not it: `stable` holds the value
-  its expression *had at the trigger edge*, so a requirement of the form "after reset this port
-  reads `0` until some cause changes it" cannot be written as `stable` — at the reset edge the
-  port still holds its pre-reset value, which is the one `stable` would then require. A
-  requirement of that shape keeps a prose Acceptance line.
-- Properties are per-unit **and per-port**: a property names the unit's declared ports, its
-  `let`s and its `sample`s, and nothing else. A signal internal to the unit is not nameable —
-  the monitor is wired to the unit's ports and never instantiates it — and there is no way to
-  relate two units' signals.
+- **No unbounded `hold`.** "`<cond>` from here on until a named cause" has no pattern. `hold`
+  is bounded by a count, and `stable` is the nearest thing and is not it: `stable` holds the
+  value its expression *had at the trigger edge*, so a requirement of the form "after reset
+  this port reads `0` until some cause changes it" cannot be written as `stable` — at the reset
+  edge the port still holds its pre-reset value, which is the one `stable` would then require.
+  A requirement of that shape keeps a prose Acceptance line.
+- Properties are per-unit **and per-port**: the only signals a property can name are the unit's
+  declared ports and the `let`s and `sample`s derived from them (the remaining operands,
+  `$t`, `$n` and integer literals, are not signals — see "Expressions"). A signal internal to
+  the unit is not nameable — the monitor is wired to the unit's ports and never instantiates
+  it — and there is no way to relate two units' signals.
 
 ## Worked examples
 
