@@ -64,8 +64,14 @@ let create scope (i : _ I.t) : _ O.t =
   (* TOP-LAT-001: every [uo_out]/[uio_out]/[uio_oe] bit is a flip-flop output, L_out = 1
      cycle - the value the core computes during cycle [c] is captured at edge [c+1] and
      carried on the pad during cycle [c+1]. *)
+  (* [uo_out]'s register must clear to the gate's own idle value (ready = 1, tx = 1 -
+     UTX-RST-001), not to 0: otherwise the extra register this requirement adds would hold
+     the pad low for one cycle after reset even though the core it latches from is already
+     idle, regressing TOP-CLK-001 / UTX-RST-001's "idles high immediately" behaviour. *)
+  let uo_out_spec = Reg_spec.override spec ~clear_to:(of_int ~width:8 0b11) in
+  let uo_out_d = (zero 6 @: uart.ready @: uart.tx) -- "uo_out_d" in
   (* [ena] (always 1 while powered) and uio_in[7:1] are unused in the gate wiring. *)
-  { O.uo_out = reg spec (zero 6 @: uart.ready @: uart.tx) -- "uo_out"
+  { O.uo_out = reg uo_out_spec uo_out_d -- "uo_out"
   ; uio_out = reg spec (zero 8)
   ; uio_oe = reg spec (zero 8)
   }

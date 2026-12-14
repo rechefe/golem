@@ -197,6 +197,7 @@ module tt_um_rechefe_golem (
     wire [7:0] _22;
     reg [7:0] _23;
     reg [7:0] _27;
+    wire [7:0] _50;
     wire _46;
     wire [15:0] _42;
     wire _40;
@@ -217,7 +218,7 @@ module tt_um_rechefe_golem (
     wire _45;
     wire [1:0] _47;
     wire [5:0] _28;
-    wire [7:0] _48;
+    wire [7:0] uo_out_d;
     reg [7:0] uo_out_0;
     assign _22 = 8'b00000000;
     always @(posedge _10) begin
@@ -232,6 +233,7 @@ module tt_um_rechefe_golem (
         else
             _27 <= _22;
     end
+    assign _50 = 8'b00000011;
     assign _46 = _44[0:0];
     assign _42 = 16'b0000000110110001;
     assign _40 = 1'b0;
@@ -285,13 +287,13 @@ module tt_um_rechefe_golem (
     assign _47 = { _45,
                    _46 };
     assign _28 = 6'b000000;
-    assign _48 = { _28,
-                   _47 };
+    assign uo_out_d = { _28,
+                        _47 };
     always @(posedge _10) begin
         if (clear)
-            uo_out_0 <= _22;
+            uo_out_0 <= _50;
         else
-            uo_out_0 <= _48;
+            uo_out_0 <= uo_out_d;
     end
     assign uo_out = uo_out_0;
     assign uio_out = _27;
