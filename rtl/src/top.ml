@@ -31,10 +31,11 @@ let gate_divisor = 433
 
 (* Synchroniser depth fixed at 2: the depth TOP-SYN-002 requires of the host link and [rst_n],
    and the depth TOP-SYN-003 requires of every protocol pin before any configuration write.
-   TOP-SYN-003's own reset default across all thirteen protocol input bits is not met here -
-   the gate wiring reads only [uio_in.:(0)], so [uio_in[7:1]] has no chain and a chain on an
-   input nothing reads would be dead logic synthesis removes. That default lands with the pin
-   array (TOP-PIN-004) and the pins it configures, outside this issue's L_out/L_in scope (#52);
+   TOP-SYN-003's reset default holds here for the six of the thirteen protocol input bits the
+   gate wiring reads - [ui_in[7:3]], read as data bits, and [uio_in.:(0)], read as valid - and
+   not for the other seven: nothing reads [uio_in[7:1]], and a chain on an input nothing reads
+   is dead logic synthesis removes. Those seven get their chains with the pin array
+   (TOP-PIN-004) and the pins it configures, outside this issue's L_out/L_in scope (#52);
    the selectable depth-1 leg is SEQ-* configuration state that does not exist yet. *)
 let sync_depth = 2
 
