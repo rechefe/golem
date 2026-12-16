@@ -170,8 +170,9 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
   MISO and the output-only protocol and trace pins out of reset. The *shape* is writable: an
   `at` property anchoring the value, plus a value-triggered `stable` that re-arms while the
   value holds, which is how `UTX-RST-001` and `UTX-HSK-004` cover `ready` between them
-  (`emet.md`, "Limitations of v0"). Test 3 is what stops it here, not the shape — the anchor is `clear` and the releases are causes `SEQ-*` and
-  `FIF-*` own, and none of those is a port of `tt_um_rechefe_golem`.
+  (`emet.md`, "Limitations of v0"). Test 3 is what stops it here, not the shape — the anchor is
+  `clear` and the releases are causes `SEQ-*` and `FIF-*` own, and none of those is a port of
+  `tt_um_rechefe_golem`.
 
 So the whole file stays in one check language rather than mixing two. The open emet holes do
 not decide this either way: the initial-state anchor (#22) and the proof bound (#49) are both

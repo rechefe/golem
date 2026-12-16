@@ -692,12 +692,12 @@ constant measurable on the gate wiring without first building what measures them
 that on the transitional top level: the depth-2 `rst_n` chain whose stages take no reset, with
 `clear` from its output (`TOP-RST-001`, `TOP-RST-006`); depth-2 chains on `ui_in` and
 `uio_in[0]` with the first stage on the port (`TOP-SYN-001`, `TOP-SYN-002`); and a flip-flop on
-all 24 output bits of the generated Verilog (`TOP-LAT-001`), from which it measures `L_out` = 1 and `L_in` = 2 by the `N`-free form
-(`TOP-LAT-002`). It is ordered to merge *after* this file — `TOP-RST-001` is what makes a `clear`
-two cycles behind the pad legal, where v1's `TOP-CLK-001` on `main` accepts the UART's reset
-state after one edge of `rst_n = 0` and three are then needed — so six of these seven rows
-are expected to flip to met one PR after this one: `TOP-RST-001`, `TOP-RST-006`, `TOP-SYN-001`,
-`TOP-SYN-002`, `TOP-LAT-001` and `TOP-LAT-002`. None of the five **contradicted** requirements
+all 24 output bits of the generated Verilog (`TOP-LAT-001`), from which it measures `L_out` = 1
+and `L_in` = 2 by the `N`-free form (`TOP-LAT-002`). It is ordered to merge *after* this file —
+`TOP-RST-001` is what makes a `clear` two cycles behind the pad legal, where v1's `TOP-CLK-001`
+on `main` accepts the UART's reset state after one edge of `rst_n = 0` and three are then needed
+— so six of these seven rows are expected to flip to met one PR after this one: `TOP-RST-001`,
+`TOP-RST-006`, `TOP-SYN-001`, `TOP-SYN-002`, `TOP-LAT-001` and `TOP-LAT-002`. None of the five **contradicted** requirements
 flips with it: what that PR registers and synchronises is the same gate wiring, and it clears
 `uo_out` to the gate's idle value (`tx` = 1, `ready` = 1) rather than to 0, so `uo_out[0]` still
 contradicts `TOP-RST-004` and `uo_out[1]` still contradicts `TOP-RST-007` and `TOP-PIN-006`.
