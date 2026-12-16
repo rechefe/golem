@@ -687,7 +687,7 @@ depth-2-after-reset default on the thirteen selectable pins, and a register on e
 `agent:verifier` issue for the same IDs (`CLAUDE.md`, **Lanes**). Neither is filed while these
 requirements live only on this branch: scope for a new issue "comes only from `PLAN.md` and
 requirements merged into `spec/` on `main`", so filing them is the orchestrator's **Plan ahead**
-step once they are on `main` (`agents/orchestrator.md:72-77`).
+step once they are on `main` (`agents/orchestrator.md`, step 6).
 
 #52 is **not** that issue, which is why it no longer appears in the column. #52 (and #80, which
 continues it at the 48 MHz timing closure) asks the designer to *measure* `L_out` and `L_in`
