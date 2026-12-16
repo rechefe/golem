@@ -105,7 +105,11 @@ jobs:
                   [ "$now" = "$sha" ] && gh api -X PATCH "repos/$R/git/refs/heads/spec-provisional" -f sha="$main" -F force=true >/dev/null \
                     || echo "spec-provisional reset refused"
                 else
-                  gh api -X DELETE "repos/$R/git/refs/heads/$ref" >/dev/null || true
+                  keep=false
+                  for p in $(gh api "repos/$R/pulls?state=open&base=$ref&per_page=100" --jq '.[].number'); do
+                    gh api -X PATCH "repos/$R/pulls/$p" -f base=main >/dev/null || { echo "PR #$p could not be retargeted"; keep=true; }
+                  done
+                  [ "$keep" = true ] || gh api -X DELETE "repos/$R/git/refs/heads/$ref" >/dev/null || true
                 fi
               else
                 echo "PR #$n: merge refused; left to the orchestrator"

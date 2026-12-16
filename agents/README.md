@@ -80,7 +80,7 @@ identifies the agent PR by its head branch, and dispatches the next actor within
 | `rework.yaml` | `ci` red | dispatch `agent.yaml` on the PR's issue, same role |
 | `rework.yaml` | `ci` green | dispatch `reviewer.yaml` on that PR |
 | `reviewer.yaml` | `request_changes` | dispatch `agent.yaml`, same role |
-| `reviewer.yaml` | no verdict at all — a crash, a timeout | comment and stop; the orchestrator re-dispatches the review; nothing is charged to the issue |
+| `reviewer.yaml` | no verdict at all — a crash, a timeout | comment and stop; the `unstick` job in `orchestrator.yaml` re-queues the review; nothing is charged to the issue |
 | `reviewer.yaml` | `approve` | squash-merge the PR (checks are already green), then run `ci` and `docs` on `main` |
 
 So a PR reaches `main` only when it is green **and** approved, with no human in the loop
@@ -125,7 +125,7 @@ Four details carry the design:
 - **Only a real `request_changes` sends the agent back.** A reviewer that finished without a
   verdict — an OIDC 401, a timeout — did not judge the work, and charging that to the issue's
   three attempts would march a sound PR to `status:stuck` with nothing wrong in it. That case
-  comments and stops; the orchestrator's step 8 re-dispatches the review. Nor is a draft ever reviewed: a `[blocked]` PR is deliberately
+  comments and stops; the `unstick` job in `orchestrator.yaml` re-queues the review. Nor is a draft ever reviewed: a `[blocked]` PR is deliberately
   incomplete, and `request_changes` on it would send the agent back at unchanged issue text.
 - **The reviewer had to become dispatch-only.** It was `pull_request_target`, and no such run
   was created for either of the agent's `GITHUB_TOKEN` pushes on `spec/3-workload-study` (gap 3
@@ -203,8 +203,8 @@ Two consequences worth internalising:
 
 - **One issue per role at a time.** If a spec issue is already `status:running`, no other spec
   issue is dispatched, however many are `status:ready`. Seven queued spec issues therefore
-  take about seven daily runs — and an issue whose PR has stalled holds the slot until step 5
-  unsticks it.
+  take about seven daily runs — and an issue whose PR has stalled holds the slot until the `unstick` job or step 8
+  moves it.
 - **Scope is not invented.** Step 6 may only draw on `PLAN.md` and requirements already merged
   into `spec/` on `main`.
 
