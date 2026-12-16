@@ -25,7 +25,12 @@ deleted or renumbered.
 **Every requirement** has three parts:
 
 - **ID** and a one-line title.
-- **Statement**: one behaviour, in terms of the block's named ports.
+- **Statement**: one behaviour, in terms of the block's named ports. A requirement whose check
+  is a constraint on the **harness** rather than a behaviour of the block is the one exception:
+  its Statement is about the traces a harness presents, still in terms of the block's named
+  ports within them. There are two shapes of it, and no others — the initial-state anchor
+  ("Initial-state anchor" below) and a prohibition on what a harness may assume
+  (`UTX-FRM-002`).
 - **Check**: the observable check that proves it — an **emet** block (`emet.md`) sitting
   directly under the requirement, or, where the tests in "Which check a requirement gets" send
   it the other way, a prose **Acceptance** line. Never both, never neither.
@@ -43,6 +48,56 @@ requirement or another one.
 
 **Reset**: all blocks use a synchronous, active-high `clear`. "After clear" means at every
 edge following an edge at which `clear = 1` was sampled, until the block's state changes.
+
+**Initial-state anchor**: an emet check can only constrain edges a trace actually reaches, and
+emet has no way to require that a trace reaches any particular edge (`emet.md`, "Limitations of
+v0"). A property set whose triggers all require some state to have been reached is therefore
+satisfied vacuously by a design that never reaches it. Closing that hole is an obligation on
+the **harness** and not on the block: every harness that checks a block spec with a reset,
+formal or simulation, must begin every trace with that reset asserted.
+
+The obligation is written down and not left to each harness to remember. **A block spec that
+carries emet properties, for a unit whose `unit` block declares a `reset`, states it as its own
+requirement** — an ID in the block's `RST` area, a Statement that says at which edges that reset
+port is asserted, and a prose **Acceptance** line. It never carries an emet block, and for two
+of the tests below rather than one: the anchor is a property of *which traces a harness
+presents* and not of what the signals do within one (test 1), and it is a constraint on the
+harness rather than an obligation on the block (test 2). `UTX-RST-002` in `uart_tx.md` is the
+worked example.
+
+**The floor is edges 1 and 2, in every block spec that states one.** Two, not one, because no
+firing happens at edge 1 (`emet.md`, "The execution model"): a reset asserted only at edge 1
+triggers an `at 1 after <reset>` anchor property nowhere, so nothing is anchored. Edge 1
+constrains the state that edge 2 — the first checked edge — reads. A block whose anchor needs a
+longer run says so and says why; none may ask for less.
+
+**The floor is not a claim about how long a block takes to reset**, and the two numbers are not
+to be reconciled. A block may reach its reset state one edge after a single asserted edge —
+`UTX-RST-001` does, which is what `top.md`'s `TOP-CLK-001` rests on — and still need two
+asserted edges at the head of every trace that checks it, because the second edge is what makes
+the anchor property fire at all. So a harness does not trim its initial reset run to the block's
+reset latency: `test/test.py`'s five-cycle reset satisfies the floor and a one-cycle reset
+matching `TOP-CLK-001` would not, even though both leave the block in its reset state.
+
+**A unit whose `unit` block declares no `reset`** — `reset <expr>;` is optional (`emet.md`, "The
+unit block") — states no anchor requirement, because it has no reset port to assert and nothing
+to anchor with. Its property set carries the burden instead: every trigger in it must be
+reachable from any initial state the engine may choose, so that no check is vacuous without an
+anchor. A block spec that declares a reset and carries emet properties but no anchor
+requirement is a spec bug, and so is a harness that drops the constraint.
+
+**What catches a harness that drops it is a reader, not a tool.** `PLAN.md`'s traceability
+matrix maps requirement ID → properties/tests → mutation-kill status, and an anchor requirement
+has neither a property nor a test, so it appears there with an empty check column exactly as
+`UTX-FRM-002` does; a harness that quietly stops asserting the reset moves nothing in it.
+Writing the anchor as a requirement is what gives the obligation an ID to cite, a home in the
+block spec and an **Acceptance** line a reviewer can hold a harness against. It does not make
+the obligation mechanically detected, and nothing downstream should assume it does.
+
+A block spec with no emet properties — `top.md`, by the decision in "Which files carry emet"
+below — needs no anchor requirement: it has no triggered check for an unreached state to make
+vacuous. If that decision is ever revisited and the file gains a `unit` block with emet
+properties, the rule above reaches it like any other block spec.
 
 **emet**: the property language, defined in `emet.md`. A property block is a fenced ```` ```emet ````
 block sitting directly under the requirement it checks; each property in it is named after that
@@ -75,7 +130,9 @@ A requirement's check is an **emet block** when all five of these hold, and a pr
    closure) is not a property of a trace. Neither is a check that is the *absence* of a
    constraint — a prohibition on what the harness, or the property set itself, may assume —
    nor one stated as a *difference between two designs*, which compares two traces and so is a
-   property of neither.
+   property of neither. Nor is a check on *which traces a harness presents at all*: the
+   initial-state anchor (`UTX-RST-002`, and "Initial-state anchor" above) quantifies over
+   traces, and a property inside one trace cannot see that.
 2. **It is an obligation on the block, not an assumption about its environment.** emet has no
    `assume` (`emet.md`, "What emet is, and what it is not"), so there is no way to write a
    constraint on what the host, the far end or the board does. An emet block is an assertion,
@@ -113,8 +170,8 @@ turns away, inside one requirement instead of across two.
 **emet is the default.** A block spec with no row here carries an emet block wherever the tests
 above allow one, so a missing row is not an open question; a row is how a **file-wide**
 exception gets recorded, and nothing else. A single requirement that keeps prose is recorded at
-that requirement — `uart_tx.md` has no row, and its one prose check, `UTX-FRM-002`, says why in
-its own text. `emet.md` has no row because it is not a block spec (see **Files**).
+that requirement — `uart_tx.md` has no row, and each of its two prose checks, `UTX-RST-002` and
+`UTX-FRM-002`, says why in its own text. `emet.md` has no row because it is not a block spec (see **Files**).
 
 ### Why `top.md` is prose
 
@@ -174,8 +231,9 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
   `FIF-*` own, and none of those is a port of `tt_um_rechefe_golem`.
 
 So the whole file stays in one check language rather than mixing two. The open emet holes do
-not decide this either way: the initial-state anchor (#22) and the proof bound (#49) are both
-real, but every Statement above fails a test that neither of them touches, so closing both
-would leave the file exactly where it is. A different answer needs a change to emet — an
+not decide this either way: the initial-state anchor — closed as "Initial-state anchor" above,
+and permanently outside emet — and the proof bound (#49) are both real, but every Statement
+above fails a test that neither of them touches, so closing both would leave the file exactly
+where it is. A different answer needs a change to emet — an
 `assume`, or a way to name a signal below the top level's own ports — and not a conversion pass
 over the file.
