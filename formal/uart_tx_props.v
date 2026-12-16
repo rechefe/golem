@@ -22,22 +22,20 @@ module uart_tx_formal (
       .ready  (ready)
   );
 
-  // The first sampled edge applies clear, so the DUT starts from a defined state; past_valid
-  // and past_clear below also gate the UTX-RST-001 check two blocks down.
-  // #23: this one-edge assume is NOT the anchor to carry forward as-is. UTX-RST-002
-  // (spec/uart_tx.md, added by #27 -- open, unmerged -- which answers #22) asks for `clear`
-  // sampled at edges 1 *and* 2: edge 1 anchors the state edge 2 reads, and edge 2 is what fires
-  // UTX-RST-001 once this file is retired for the generated `emet_utx` monitor, since no
-  // firing happens at edge 1 (spec/emet.md, "The execution model" -- that file is added by
-  // #21, open and unmerged, and does not exist on `main` yet). When this file is retired,
-  // carry a two-edge assume into the .sby harness; do not reproduce this single-edge one.
-  reg past_valid = 1'b0;
-  reg past_clear = 1'b0;
+  // UTX-RST-002 (spec/uart_tx.md, added by #27 -- open, unmerged -- which answers #22): every
+  // trace presented to this harness samples `clear = 1` at edges 1 and 2. past_valid goes high
+  // after edge 1, past_valid2 after edge 2; the assume below holds `clear` through both cycles
+  // and frees it from edge 2 onward. past_clear also gates the UTX-RST-001 check two blocks
+  // down.
+  reg past_valid  = 1'b0;
+  reg past_valid2 = 1'b0;
+  reg past_clear  = 1'b0;
   always @(posedge clock) begin
-    past_valid <= 1'b1;
-    past_clear <= clear;
+    past_valid  <= 1'b1;
+    past_valid2 <= past_valid;
+    past_clear  <= clear;
   end
-  always @(*) if (!past_valid) assume (clear);
+  always @(*) if (!past_valid2) assume (clear);
 
   // ---------------------------------------------------------------------------
   // Reference model (spec "Definitions"): T = divisor + 1 latched at the accept edge,
