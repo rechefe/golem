@@ -11,16 +11,15 @@ for Hardcaml's circuit-description API, and `test/` (this lane's other half) is 
 expression compiler that does width/value-range inference and Verilog codegen together) with
 no dependencies beyond the standard library; `formal/emet/test/` is its pytest suite.
 
-## Status: waiting on spec PRs #18 and #21
+## Status: spec PRs #18 and #21 have landed; `generated/` is compiled from the real spec
 
-`spec/emet.md` (#18) and the emet conversion of `spec/uart_tx.md` (#21) are open but not yet
-merged to `spec-provisional`, so on `main` today there is no `unit` block anywhere in `spec/`
-and `make emet` legitimately compiles zero units — `formal/emet/generated/` is committed in
-that empty state. The compiler was developed and proof-tested against `spec/uart_tx.md` as
-PR #21 converts it (copied verbatim into `formal/emet/test/fixtures/uart_tx_emet.md` — see that
-file's header) and against real formal/sim runs with that content overlaid locally
-(never committed to `spec/`, which is outside this lane). Once #18 and #21 land, `make emet`
-picks the real content up with no further change here.
+`spec/emet.md` (#18) and the emet conversion of `spec/uart_tx.md` (#21) are both merged to
+`main`, so `formal/emet/generated/` here is `python3 formal/emet/compile.py`'s real output
+against `spec/uart_tx.md` as it stands today — one unit (`UTX`), seven requirement IDs with
+properties — not the zero-unit placeholder this file described while those PRs were open.
+`formal/emet/test/fixtures/uart_tx_emet.md` is no longer the only thing exercising the
+compiler against real content; it stays as a pinned regression fixture for the compiler's own
+pytest suite, independent of whatever `spec/uart_tx.md` does next.
 
 ## 1. Reaching a unit that is not the top module
 
@@ -48,6 +47,11 @@ the block module directly, the same way the hand-written `formal/uart_tx.sby` do
 through the pin-mapped top.
 
 ## 2. Build integration
+
+**Not currently wired into the root `Makefile`.** `Makefile` is outside every agent's lane
+(PLAN.md's "No owner gates"); the targets below describe what the compiler needs, and the
+exact diff adding them lives on **issue #50** for the owner to apply. Until then, run them
+directly: `python3 formal/emet/compile.py`, `python3 -m pytest formal/emet/test -q`.
 
 - The compiler lives in `formal/emet/`, invoked by `make emet` (root `Makefile`), which writes
   `formal/emet/generated/`: one `emet_<unit>.v` monitor, one `emet_<unit>_formal.v` harness +

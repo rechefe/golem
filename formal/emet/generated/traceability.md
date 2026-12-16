@@ -10,3 +10,10 @@ silently claim a status it does not have.
 
 | Requirement | Unit | Properties | Mutation-kill |
 |---|---|---|---|
+| UTX-FRM-001 | UTX | `UTX_FRM_001` | not measured (#51) |
+| UTX-HSK-001 | UTX | `UTX_HSK_001` | not measured (#51) |
+| UTX-HSK-002 | UTX | `UTX_HSK_002` | not measured (#51) |
+| UTX-HSK-003 | UTX | `UTX_HSK_003` | not measured (#51) |
+| UTX-HSK-004 | UTX | `UTX_HSK_004` | not measured (#51) |
+| UTX-IDL-001 | UTX | `UTX_IDL_001` | not measured (#51) |
+| UTX-RST-001 | UTX | `UTX_RST_001_tx`, `UTX_RST_001_ready` | not measured (#51) |
