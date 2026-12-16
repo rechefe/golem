@@ -136,7 +136,7 @@ Statement rather than the Statement itself: a frame on `uo_out[0]` at 434 cycles
 `golem_uart_tx`'s own ports — test 5 as well, and the reason an emet block here would be a
 second copy of a `UTX-*` property rather than a check of the wiring. (#53 withdraws
 `TOP-PIN-001` and restates `TOP-CLK-001` as one clock domain, moving `clear` to `TOP-RST-001`;
-the tests reach the same answer for both, and for the 26 requirements it adds.)
+the tests reach the same answer for both, and for the 25 requirements it adds beside them.)
 
 Every shape a `TOP-*` Statement takes fails at least one test — plus one case that is not a
 shape at all, a clause sitting inside a requirement that fails, which the whole-rule keeps
@@ -169,9 +169,8 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
 - **An output pin's reset value, holding "until" a named cause** — `uio_oe`, `uio_out`, `ATTN`,
   MISO and the output-only protocol and trace pins out of reset. The *shape* is writable: an
   `at` property anchoring the value, plus a value-triggered `stable` that re-arms while the
-  value holds, which is how `UTX-RST-001` and
-  `UTX-HSK-004` cover `ready` between them (`emet.md`, "Limitations of v0"). Test 3 is what
-  stops it here, not the shape — the anchor is `clear` and the releases are causes `SEQ-*` and
+  value holds, which is how `UTX-RST-001` and `UTX-HSK-004` cover `ready` between them
+  (`emet.md`, "Limitations of v0"). Test 3 is what stops it here, not the shape — the anchor is `clear` and the releases are causes `SEQ-*` and
   `FIF-*` own, and none of those is a port of `tt_um_rechefe_golem`.
 
 So the whole file stays in one check language rather than mixing two. The open emet holes do

@@ -679,22 +679,39 @@ counted so the list stays checkable against the repo:
 | `TOP-LAT-001` | `uo_out[0]` and `uo_out[1]` are *inverted* register outputs (`golem_uart_tx`'s `tx` and `ready`) and `uo_out[7:2]`, `uio_out` and `uio_oe` are tied to constants. No input port reaches an output port combinationally today, but no output port is driven *directly* by a flip-flop either. | unfiled |
 | `TOP-LAT-002` | No external input has a synchroniser, so no input has a depth `d` for `L_in` to equal, and the gate's pad-to-pad frame timing has not shifted. | unfiled |
 
-**Unfiled** means exactly that: as of 2026-12-16 no issue asks for the work those seven rows
-need, and this table names none. They are one body of `rtl/` work — a synchroniser chain on each
-of the seventeen external inputs, the `rst_n` chain with no reset on its stages, the
-depth-2-after-reset default on the thirteen selectable pins, and a register on every output port
-— which is outside this file's lane, so it travels as an `agent:designer` issue, with an
-`agent:verifier` issue for the same IDs (`CLAUDE.md`, **Lanes**). Neither is filed while these
-requirements live only on this branch: scope for a new issue "comes only from `PLAN.md` and
-requirements merged into `spec/` on `main`", so filing them is the orchestrator's **Plan ahead**
-step once they are on `main` (`agents/orchestrator.md`, step 6).
+**Unfiled** means exactly that: as of 2026-12-16 no issue *asks* for the work those seven rows
+need, and this table names none. The column names the issue whose text asks for a row's work,
+which is why #52 is not in it: #52 (and #80, which continues it at the 48 MHz timing closure)
+asks the designer to *measure* `L_out` and `L_in` separately and report them — the constants in
+`TOP-LAT-001` and `TOP-LAT-002`, against RTL and GDS that exist — and asks for no chain, no
+`rst_n` chain, no depth default and no output register.
 
-#52 is **not** that issue, which is why it no longer appears in the column. #52 (and #80, which
-continues it at the 48 MHz timing closure) asks the designer to *measure* `L_out` and `L_in`
-separately and report them — the constants in `TOP-LAT-001` and `TOP-LAT-002`, against RTL and
-GDS that exist. It asks for no chain, no `rst_n` chain, no depth default and no output register,
-and it will close having measured, with all seven rows still unmet. A row here may not name an
-issue that closes without the row's work being done.
+Most of it is being built anyway, by a PR opened against that issue. PR #57
+(`designer/52-pad-latency`, `Closes #52`, open and mergeable as of 2026-12-16) found neither
+constant measurable on the gate wiring without first building what measures them, so it builds
+that on the transitional top level: the depth-2 `rst_n` chain whose stages take no reset, with
+`clear` from its output (`TOP-RST-001`, `TOP-RST-006`); depth-2 chains on `ui_in` and
+`uio_in[0]` with the first stage on the port (`TOP-SYN-001`, `TOP-SYN-002`); and a flip-flop on
+all 24 output bits of the generated Verilog (`TOP-LAT-001`), from which it measures `L_out` = 1 and `L_in` = 2 by the `N`-free form
+(`TOP-LAT-002`). It is ordered to merge *after* this file — `TOP-RST-001` is what makes a `clear`
+two cycles behind the pad legal, where v1's `TOP-CLK-001` on `main` accepts the UART's reset
+state after one edge of `rst_n = 0` and three are then needed — so six of these seven rows
+are expected to flip to met one PR after this one: `TOP-RST-001`, `TOP-RST-006`, `TOP-SYN-001`,
+`TOP-SYN-002`, `TOP-LAT-001` and `TOP-LAT-002`. None of the five **contradicted** requirements
+flips with it: what that PR registers and synchronises is the same gate wiring, and it clears
+`uo_out` to the gate's idle value (`tx` = 1, `ready` = 1) rather than to 0, so `uo_out[0]` still
+contradicts `TOP-RST-004` and `uo_out[1]` still contradicts `TOP-RST-007` and `TOP-PIN-006`.
+
+What remains of this body of `rtl/` work after that PR is `TOP-SYN-003` alone, in two parts: the
+chains on `uio_in[7:1]`, the seven of the thirteen protocol input bits nothing reads today, which
+#57 leaves to the pin array (`TOP-PIN-004`) because a chain on an unread input is dead logic
+synthesis removes; and the depth-1 selection, which is `SEQ-*` configuration state. Both are
+outside this file's lane, so they travel as an `agent:designer` issue with an `agent:verifier`
+issue for the same ID (`CLAUDE.md`, **Lanes**). Neither is filed while these requirements live
+only on this branch: scope for a new issue "comes only from `PLAN.md` and requirements merged
+into `spec/` on `main`", so filing them is the orchestrator's **Plan ahead** step once they are
+on `main` (`agents/orchestrator.md`, step 6) — scoped to the rows still unmet against `main` at
+that moment, not to this list of seven, which #57 is expected to have cut to one.
 
 The other six — `TOP-CLK-001`, `TOP-CLK-003`, `TOP-RST-002`, `TOP-RST-003`, `TOP-RST-005` and
 `TOP-ENA-001` — `main` meets today.
