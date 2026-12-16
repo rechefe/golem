@@ -21,7 +21,105 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Stalled agent PRs, handled without Claude: the orchestrator agent's `gh` runs on the agent
+  # app's token, whose rights come from the app installation, so it is not relied on to
+  # dispatch workflows or merge. For an agent-app PR with green required checks:
+  # - no `reviewer` status, or a review that ended without a verdict: queue a review, with the
+  #   same `pending` marker rework.yaml posts, so the two never review one commit twice;
+  # - approved but still open an hour later: the review is done and only the merge failed, so
+  #   retry the merge of the approved commit once a day. A refused merge (a conflict, most
+  #   often) is left to the orchestrator's step 8; nothing is reviewed again.
+  # Same guards as reviewer.yaml's merge job: `main` only, in the `agents` environment.
+  unstick:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    environment: agents
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+      checks: read
+      actions: write
+    steps:
+      - name: Queue reviews and retry merges for stalled agent PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          cutoff=$(date -u -d '1 hour ago' +%FT%TZ)
+          # The reviewer job's own ceiling is 45 minutes: a `pending` marker older than this
+          # belongs to a review that no longer exists (cancelled, or ended without reporting).
+          stale=$(date -u -d '90 minutes ago' +%FT%TZ)
+          gh api "repos/$R/pulls?state=open&per_page=100" \
+              --jq '.[] | select(.draft | not) | select(.user.login == "claude[bot]") | "\(.number) \(.head.sha) \(.head.ref)"' |
+          while read -r n sha ref; do
+            checks=$(gh api "repos/$R/commits/$sha/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.conclusion == "success") | .name | select(. == "rtl" or . == "sim" or . == "formal")] | unique | length')
+            [ "$checks" -ge 3 ] || continue
+            # The list endpoint, newest first: unlike the combined `/status`, it names who
+            # posted each status.
+            rev=$(gh api "repos/$R/commits/$sha/statuses?per_page=100" \
+              --jq '[.[] | select(.context == "reviewer")][0] // {} | "\(.state // "none")|\(.description // "")|\(.updated_at // "")|\(.creator.login // "")"')
+            IFS='|' read -r state desc at by <<<"$rev"
+            requeue=false
+            case "$state" in
+              none) requeue=true ;;
+              pending) [[ "$at" < "$stale" ]] && requeue=true ;;
+              failure) case "$desc" in "Reviewer did not return a verdict"|"Could not dispatch the reviewer"*) requeue=true ;; esac ;;
+            esac
+            if [ "$requeue" = true ]; then
+              echo "PR #$n: no usable review; queueing one"
+              gh api "repos/$R/statuses/$sha" -f state=pending -f context=reviewer -f description="Review queued" >/dev/null
+              if ! gh workflow run reviewer.yaml -R "$R" -f pr="$n"; then
+                gh api "repos/$R/statuses/$sha" -f state=failure -f context=reviewer \
+                  -f description="Could not dispatch the reviewer; re-run it by hand" >/dev/null
+              fi
+            elif [ "$state" = success ] && [[ "$at" < "$cutoff" ]]; then
+              # Merge only on an approval that reviewer.yaml itself posted, after its lane fence
+              # ran: a status from any other account (the agent app included) is not one.
+              if [ "$by" != "github-actions[bot]" ]; then
+                echo "PR #$n: reviewer status posted by '$by', not the reviewer workflow; skipped"; continue
+              fi
+              # And the lane fence again, as it applies to the commit being merged.
+              case "${ref%%/*}" in
+                spec|spec-provisional) lane='^spec/' ;;
+                designer) lane='^(rtl/|src/[^/]+\.v$|src/config\.json$|info\.yaml$|docs/info\.md$)' ;;
+                verifier) lane='^(formal/|test/)' ;;
+                *) lane='^$' ;;
+              esac
+              files=$(gh api "repos/$R/pulls/$n/files?per_page=100" --paginate \
+                        --jq '.[] | .filename, (.previous_filename // empty)')
+              outside=$(grep -vE "$lane" <<<"$files" | grep -vE '^\.gitignore$' || true)
+              if [ -z "$files" ] || [ -n "$outside" ]; then
+                echo "PR #$n: changes files outside its lane; not merging"; continue
+              fi
+              echo "PR #$n: approved but still open; retrying the merge"
+              if gh api -X PUT "repos/$R/pulls/$n/merge" -f merge_method=squash -f sha="$sha" >/dev/null; then
+                gh pr comment "$n" -R "$R" --body "Approved earlier; merged on retry."
+                for wf in ci.yaml docs.yaml; do gh workflow run "$wf" -R "$R" --ref main || true; done
+                if [ "$ref" = spec-provisional ]; then
+                  now=$(gh api "repos/$R/git/ref/heads/spec-provisional" --jq .object.sha)
+                  main=$(gh api "repos/$R/git/ref/heads/main" --jq .object.sha)
+                  [ "$now" = "$sha" ] && gh api -X PATCH "repos/$R/git/refs/heads/spec-provisional" -f sha="$main" -F force=true >/dev/null \
+                    || echo "spec-provisional reset refused"
+                else
+                  keep=false
+                  for p in $(gh api "repos/$R/pulls?state=open&base=$ref&per_page=100" --jq '.[].number'); do
+                    gh api -X PATCH "repos/$R/pulls/$p" -f base=main >/dev/null || { echo "PR #$p could not be retargeted"; keep=true; }
+                  done
+                  [ "$keep" = true ] || gh api -X DELETE "repos/$R/git/refs/heads/$ref" >/dev/null || true
+                fi
+              else
+                echo "PR #$n: merge refused; left to the orchestrator"
+              fi
+            fi
+          done
+
   orchestrate:
+    needs: unstick
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     environment: agents
     timeout-minutes: 45
