@@ -29,16 +29,34 @@ end
 (* 115200 baud at 50 MHz: 434 cycles per bit (TOP-PIN-001). *)
 let gate_divisor = 433
 
-(* Synchroniser depth fixed at 2, as the reset-default/host-link depth of TOP-SYN-002 /
-   TOP-SYN-003; the per-pin selectable depth of TOP-SYN-003 is SEQ-* configuration state that
-   does not exist on the transitional (gate-wiring) top level. *)
+(* Synchroniser depth fixed at 2: the depth TOP-SYN-002 requires of the host link and [rst_n],
+   and the depth TOP-SYN-003 requires of every protocol pin before any configuration write.
+   TOP-SYN-003's own reset default across all thirteen protocol input bits is not met here -
+   the gate wiring reads only [uio_in.:(0)], so [uio_in[7:1]] has no chain and a chain on an
+   input nothing reads would be dead logic synthesis removes. That default lands with the pin
+   array (TOP-PIN-004) and the pins it configures, outside this issue's L_out/L_in scope (#52);
+   the selectable depth-1 leg is SEQ-* configuration state that does not exist yet. *)
 let sync_depth = 2
+
+(* How far TOP-LAT-001's flip-flop clause reaches on this wiring. Its Acceptance is stated
+   against the generated Verilog, and there all 24 output bits are flip-flop outputs (the
+   expect test in rtl/test/test_top.ml checks exactly that). In the *synthesised netlist* only
+   the two bits that carry a value the core computes survive as flip-flops: [uo_out[7:2]],
+   [uio_out] and [uio_oe] are tied to a constant that is also their reset value
+   (TOP-RST-002, TOP-RST-003), so every one of those flip-flops has D = Q-at-reset and any
+   optimiser folds it to a tie - `yosys -p "synth"` leaves `assign uio_oe = 8'h00`. An RTL
+   `keep` attribute does not change that: yosys 0.72's `opt_dff` rewires the constant through
+   and `opt_clean` drops the dead flip-flop, keep or no keep (measured on this design and on a
+   six-line test case). So L_out = 1 is confirmed in the netlist for the bits that have a
+   latency to measure, and the remaining 22 bits get theirs when the pin array (TOP-PIN-004)
+   drives them from real logic. Area cost of the registers on the tied ports: zero. *)
 
 let create scope (i : _ I.t) : _ O.t =
   let ( -- ) = Scope.naming scope in
-  (* TOP-SYN-002: [rst_n] synchronises at depth 2. The chain itself carries no clear - an
-     external input may not be an asynchronous reset (TOP-CLK-003), and this chain is what
-     [clear] is derived from, so it cannot be cleared by it. *)
+  (* TOP-SYN-002: [rst_n] synchronises at depth 2. TOP-RST-006: this chain's two stages take
+     no reset at all - they are the source of [clear], so a chain cleared by its own output
+     would never leave reset - and an external input may not be an asynchronous reset
+     (TOP-CLK-003) either. No set, reset or clock-enable pin is connected on either stage. *)
   let rst_spec = Reg_spec.create ~clock:i.clk () in
   let rst_n_sync =
     Fn.apply_n_times ~n:sync_depth (fun d -> reg rst_spec d) i.rst_n -- "rst_n_sync"
@@ -71,6 +89,9 @@ let create scope (i : _ I.t) : _ O.t =
   let uo_out_spec = Reg_spec.override spec ~clear_to:(of_int ~width:8 0b11) in
   let uo_out_d = (zero 6 @: uart.ready @: uart.tx) -- "uo_out_d" in
   (* [ena] (always 1 while powered) and uio_in[7:1] are unused in the gate wiring. *)
+  (* TOP-RST-002, TOP-RST-003: both clear to 8'h00 and the gate wiring never changes them, so
+     every bidirectional pin is an input out of reset and Golem drives nothing it was not told
+     to drive. These two registers are the ones synthesis folds (see above). *)
   { O.uo_out = reg uo_out_spec uo_out_d -- "uo_out"
   ; uio_out = reg spec (zero 8)
   ; uio_oe = reg spec (zero 8)
