@@ -11,7 +11,7 @@ Module name: `tt_um_rechefe_golem` (Tiny Tapeout standard ports).
 host link (`HST-*`), the sequencer (`SEQ-*`) and the data path (`FIF-*`) blocks exist. Until
 they are instantiated the top level still carries the v1 gate wiring; see
 **Withdrawn requirements** at the end of this file for the criterion that sorts the
-requirements, exactly which four that wiring contradicts, and what may still be built against
+requirements, exactly which five that wiring contradicts, and what may still be built against
 it.
 
 ## Interface
@@ -219,10 +219,6 @@ its idle value.
 **Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[3] = 0` at edge e+1
 and at every edge after it at which `CSn` has not been low since the reset.
 
-**Note**: the reset value of the output-only protocol and trace pins `uo_out[7:4]` and
-`uo_out[2:1]` is set by the `SEQ-*` pin configuration, not here: they are driven by the pin
-array, whose configuration reset values that block states.
-
 ### TOP-RST-006 — The synchroniser chains carry no required value at reset
 
 **Statement**: the flip-flops of the synchroniser chains (`TOP-SYN-001`) are the one state in
@@ -230,8 +226,9 @@ this file with no required reset value: `clear` may or may not be wired to the s
 protocol pin's chain and no requirement in this directory depends on which. The `rst_n` chain's
 two stages take no reset at all, because they are the source of `clear` and cannot be reset by
 it. Consequently the core's view of a protocol input pin during the first `d` cycles after an
-edge at which `clear = 1` was sampled is a pad value sampled *before* that edge, or a power-up
-value, and no requirement in this file constrains it.
+edge at which `clear = 1` was sampled is a pad value sampled *before* that edge, a power-up
+value, or — where `clear` is wired to the stages — the value that reset loads into them, and no
+requirement in this file constrains it.
 
 **Acceptance**: no `TOP-*` property constrains the value of a synchroniser stage; no `TOP-*`
 property reads a protocol input pin's synchronised value during the first `d` cycles after an
@@ -239,12 +236,39 @@ edge at which `clear = 1` was sampled; and in the synthesised netlist neither st
 `rst_n` chain has a connected set, reset or clock-enable pin.
 
 **Note**: every other piece of state here has its reset value pinned down as a requirement
-(`TOP-RST-002` … `TOP-RST-005`) because Tiny Tapeout forces nothing. The chains are the
-exception, and saying so is the requirement: an unreset chain is only a hazard if something
-reads it, and nothing does. For `rst_n` there is no choice to make — a chain that reset itself
-from its own output would never leave reset — so `TOP-RST-001`'s per-cycle guarantee, `clear`
-carrying 1 during cycle `c+2` for every cycle `c` in which the pad carries 0, is the whole of
-what reset guarantees, and it does not depend on the chain's power-up value.
+(`TOP-RST-002` … `TOP-RST-005` and `TOP-RST-007`, which between them cover every bit of every
+output port `TOP-LAT-001` requires a register on) because Tiny Tapeout forces nothing. The
+chains are the exception, and saying so is the requirement: an unreset chain is only a hazard if
+something reads it, and nothing does. For `rst_n` there is no choice to make — a chain that
+reset itself from its own output would never leave reset — so `TOP-RST-001`'s per-cycle
+guarantee, `clear` carrying 1 during cycle `c+2` for every cycle `c` in which the pad carries 0,
+is the whole of what reset guarantees, and it does not depend on the chain's power-up value.
+
+### TOP-RST-007 — The output-only protocol and trace pins are low after reset
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled,
+`uo_out[7:4] = 4'h0` and `uo_out[2:1] = 2'b00`, and they stay so until `SEQ-*` — the only block
+that may drive them (`TOP-PIN-006`) — changes one of them, by a pin-configuration write, a pin
+drive or a trace output.
+
+**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[7:4] = 4'h0` and
+`uo_out[2:1] = 2'b00` at edge e+1 and at every edge after it at which no pin-configuration write
+has occurred and `SEQ-*` has driven none of those six pins.
+
+**Note**: `uo_out` has no output enable, so every one of its bits drives its pad unconditionally
+and these six leave reset carrying a value visible outside the chip, exactly as `ATTN`
+(`TOP-RST-004`) and MISO (`TOP-RST-005`) do. `uio` is the case that differs: `TOP-RST-002` makes
+every bidirectional pin an input out of reset, so `uio_out`'s reset value never reaches a pad —
+and `TOP-RST-003` pins it regardless. Tiny Tapeout forces nothing on any of them and an
+unselected tile's pins float, so the value has to be a requirement or it is an accident of
+whatever the RTL happens to do.
+
+**Note**: `TOP-LAT-001` makes each of these pins the output of a flip-flop holding the **final**
+pin value, so what this requirement pins is that register, and whatever configuration `SEQ-*`
+places before it — an output invert on these pins, if that block gives them one — is constrained
+only through it: whatever its fields reset to, their composition at these six ports after reset
+is 0. The value is stated here rather than deferred to `SEQ-*`, exactly as `TOP-RST-003` states
+`uio_out`'s rather than deferring it to the block that configures the array.
 
 ### TOP-ENA-001 — `ena` gates nothing
 
@@ -578,21 +602,24 @@ gate wiring is not a live requirement: no new behaviour may be built against it,
 `UTX-*` requirements it exposed are checked at `golem_uart_tx`'s own ports.
 
 **What the transitional wiring cites while it lives.** `rtl/src/top.ml` and `test/test.py`
-describe the gate wiring and nothing else, so they cite this ID with its marker —
-`TOP-PIN-001 (Withdrawn 2026-12-13)` — which is how a reader tells transitional wiring from a
-live requirement. Retiming or re-dividing that wiring is a change *to* withdrawn wiring and not
-new behaviour: the 48 MHz divisor (#8, #25) replaces `divisor = 433` / 434 cycles per bit above
-with the 48 MHz value and cites this ID for the wiring and `TOP-CLK-002` for the frequency.
-Both citations disappear when the wiring does.
+describe the gate wiring and nothing else, so they cite this ID. Citing it with its marker —
+`TOP-PIN-001 (Withdrawn 2026-12-13)` — is how a reader tells transitional wiring from a live
+requirement; today they cite it bare (`rtl/src/top.ml:29`, `test/test.py:9,64`), a correction
+owed in the designer's and the verifier's lanes rather than here. Retiming or re-dividing that
+wiring is a change *to* withdrawn wiring and not new behaviour: the 48 MHz divisor (#8, and #85
+for the test that checks it) replaces `divisor = 433` / 434 cycles per bit above with the 48 MHz
+value and cites this ID for the wiring and `TOP-CLK-002` for the frequency. Both citations
+disappear when the wiring does.
 
-**One more citation moves with this file.** `test/test.py:50` cites `TOP-CLK-001 / UTX-RST-001`
+**One more citation moves with this file.** `test/test.py:53` cites `TOP-CLK-001 / UTX-RST-001`
 for "after reset the line idles high and ready is set". The reset half of `TOP-CLK-001` is now
 `TOP-RST-001`, so that citation reads `TOP-RST-001 / UTX-RST-001` from here on; the test itself
-is unchanged and the file is the verifier's (noted on #25). `rtl/src/top.ml:36`'s `TOP-CLK-001`
-on `clock = i.clk` is still the right ID.
+is unchanged and the file is the verifier's. It was noted on #25, which closed on 2026-12-16,
+and again on #85, which replaces it. `rtl/src/top.ml:36`'s `TOP-CLK-001` on `clock = i.clk` is
+still the right ID.
 
 The wiring may remain in the RTL until the `HST-*`, `SEQ-*` and `FIF-*` blocks are instantiated,
-so that `main` keeps a submittable GDS (`PLAN.md`). While it does, this file's 25 live
+so that `main` keeps a submittable GDS (`PLAN.md`). While it does, this file's 26 live
 requirements divide three ways, by this criterion:
 
 - **Contradicted by the gate wiring** — some clause of its check is runnable today and *fails*
@@ -607,10 +634,13 @@ requirements divide three ways, by this criterion:
 
 A requirement that qualifies under both the first and the third is listed as contradicted. Where
 only part of a check is runnable, the requirement sits in the bucket of its runnable part and the
-clause that waits is named below. The three buckets are disjoint and cover all 25.
+clause that waits is named below. The three buckets are disjoint and cover all 26.
 
-- **Contradicted by the gate wiring**, and so not checked until it is gone, four: `TOP-RST-004`,
-  whose `ATTN` pin carries the gate's `tx`, which idles high; `TOP-PIN-004`, whose `uio_out` and
+- **Contradicted by the gate wiring**, and so not checked until it is gone, five: `TOP-RST-004`,
+  whose `ATTN` pin carries the gate's `tx`, which idles high; `TOP-RST-007`, whose `uo_out[1]`
+  carries `golem_uart_tx`'s `ready` = `~busy` (`rtl/src/top.ml:44`, `src/golem.v:81,173`), which
+  is 1 out of reset — the other five of its six pins are tied to 0 and conform, and it is the
+  same `ready` wiring that breaks `TOP-PIN-006`; `TOP-PIN-004`, whose `uio_out` and
   `uio_oe` are driven by the top level's constant ties rather than only by the `SEQ-*` pin array;
   `TOP-PIN-005`, whose input-only protocol pins are read by the gate as `data`
   (`rtl/src/top.ml:38`); and `TOP-PIN-006`, whose output-only protocol pins include `uo_out[1]`,
@@ -635,19 +665,36 @@ clause that waits is named below. The three buckets are disjoint and cover all 2
   while its cocotb clause needs a core that writes a pin on command and waits on `SEQ-*` too.
   The unmet table below cites the runnable clause in each case.
 
-Of that last group, these eight `main` does **not** meet as of 2026-12-13, listed rather than
+Of that last group, these eight `main` does **not** meet as of 2026-12-16, listed rather than
 counted so the list stays checkable against the repo:
 
-| ID | How `main` fails it | Lands with |
+| ID | How `main` fails it | Filed as |
 |---|---|---|
-| `TOP-CLK-002` | `info.yaml` declares `clock_hz: 50000000`, and the gate `divisor = 433` is a 50 MHz divisor. (`src/config.json`'s `CLOCK_PERIOD: 20` already conforms — the bound is an upper one.) | #8, #25 |
-| `TOP-RST-001` | `rst_n` drives `clear` directly, so `clear` follows the pad in the same cycle, not two behind. | #52 |
-| `TOP-RST-006` | `rst_n` has no chain, so there are no stages to check for a connected reset pin. | #52 |
-| `TOP-SYN-001` | `ui_in` and `uio_in[0]` reach `golem_uart_tx`'s data path with no synchroniser. | #52 |
-| `TOP-SYN-002` | None of the four fixed-depth inputs has a chain at all. | #52 |
-| `TOP-SYN-003` | No protocol input pin has a chain, so none of the thirteen has the depth-2 reset default. | #52 |
-| `TOP-LAT-001` | `uo_out[0]` and `uo_out[1]` are *inverted* register outputs (`golem_uart_tx`'s `tx` and `ready`) and `uo_out[7:2]`, `uio_out` and `uio_oe` are tied to constants. No input port reaches an output port combinationally today, but no output port is driven *directly* by a flip-flop either. | #52 |
-| `TOP-LAT-002` | No external input has a synchroniser, so no input has a depth `d` for `L_in` to equal, and the gate's pad-to-pad frame timing has not shifted. | #52 |
+| `TOP-CLK-002` | `info.yaml` declares `clock_hz: 50000000`. (`src/config.json`'s `CLOCK_PERIOD: 20` already conforms — the bound is an upper one.) | #8 |
+| `TOP-RST-001` | `rst_n` drives `clear` directly, so `clear` follows the pad in the same cycle, not two behind. | unfiled |
+| `TOP-RST-006` | `rst_n` has no chain, so there are no stages to check for a connected reset pin. | unfiled |
+| `TOP-SYN-001` | `ui_in` and `uio_in[0]` reach `golem_uart_tx`'s data path with no synchroniser. | unfiled |
+| `TOP-SYN-002` | None of the four fixed-depth inputs has a chain at all. | unfiled |
+| `TOP-SYN-003` | No protocol input pin has a chain, so none of the thirteen has the depth-2 reset default. | unfiled |
+| `TOP-LAT-001` | `uo_out[0]` and `uo_out[1]` are *inverted* register outputs (`golem_uart_tx`'s `tx` and `ready`) and `uo_out[7:2]`, `uio_out` and `uio_oe` are tied to constants. No input port reaches an output port combinationally today, but no output port is driven *directly* by a flip-flop either. | unfiled |
+| `TOP-LAT-002` | No external input has a synchroniser, so no input has a depth `d` for `L_in` to equal, and the gate's pad-to-pad frame timing has not shifted. | unfiled |
+
+**Unfiled** means exactly that: as of 2026-12-16 no issue asks for the work those seven rows
+need, and this table names none. They are one body of `rtl/` work — a synchroniser chain on each
+of the seventeen external inputs, the `rst_n` chain with no reset on its stages, the
+depth-2-after-reset default on the thirteen selectable pins, and a register on every output port
+— which is outside this file's lane, so it travels as an `agent:designer` issue, with an
+`agent:verifier` issue for the same IDs (`CLAUDE.md`, **Lanes**). Neither is filed while these
+requirements live only on this branch: scope for a new issue "comes only from `PLAN.md` and
+requirements merged into `spec/` on `main`", so filing them is the orchestrator's **Plan ahead**
+step once they are on `main` (`agents/orchestrator.md:72-77`).
+
+#52 is **not** that issue, which is why it no longer appears in the column. #52 (and #80, which
+continues it at the 48 MHz timing closure) asks the designer to *measure* `L_out` and `L_in`
+separately and report them — the constants in `TOP-LAT-001` and `TOP-LAT-002`, against RTL and
+GDS that exist. It asks for no chain, no `rst_n` chain, no depth default and no output register,
+and it will close having measured, with all seven rows still unmet. A row here may not name an
+issue that closes without the row's work being done.
 
 The other six — `TOP-CLK-001`, `TOP-CLK-003`, `TOP-RST-002`, `TOP-RST-003`, `TOP-RST-005` and
 `TOP-ENA-001` — `main` meets today.
