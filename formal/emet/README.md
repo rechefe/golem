@@ -36,9 +36,9 @@ mechanism out too (`emet.md` already says as much).
 If a future block's instance name ever diverges from its module name, `make sim` fails loudly
 (`` `include``d hierarchical path unresolved) rather than silently watching the wrong signals;
 the fix is a one-line rename in `rtl/`, not a change here. Verified against the real
-Hardcaml-generated `src/golem.v`: with `spec/uart_tx.md`'s emet conversion overlaid locally, the
-full cocotb suite passes 4/4 with the monitor live (`emet_any_fail` never rises across six
-frames) and, mutation-tested by hand (invert the `tx` net the monitor is wired to),
+Hardcaml-generated `src/golem.v` and the merged `spec/uart_tx.md`: the full cocotb suite passes
+4/4 with the monitor live (`emet_any_fail` never rises across six frames) and, mutation-tested
+by hand (invert the `tx` net the monitor is wired to),
 `UTX-IDL-001` fails at the first checkable edge, `UTX-FRM-001` inside the first frame, and the
 cocotb test fails with it.
 
