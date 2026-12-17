@@ -64,11 +64,25 @@ splits the problem:
 Designer and verifier work from the same spec in separate runs and never read each other's
 lane. Mismatches become spec clarifications. Role instructions live in `agents/`.
 
-### Owner gates (the only things that reach the owner)
+### No owner gates (since 2026-12-13)
 
-- Behaviour-changing spec PRs to `main` (enforced by CODEOWNERS on `spec/`).
-- An issue stuck after 3 failed attempts (label `status:stuck`).
-- Weakened or deleted properties: listed in the weekly digest, no ping.
+The project runs fully autonomously; nothing waits for the owner.
+
+- Every PR by the agent app, behaviour-changing spec PRs and the spec batch included, merges
+  when `ci` is green and the reviewer approves (`reviewer.yaml`). A human's PR is reviewed the
+  same way and then waits for a human to merge it.
+- An issue stuck after 3 failed attempts, a blocked issue, and any open design question are
+  decided by the orchestrator, which records each one in a `Decision:` comment.
+- Weakened or deleted properties: listed in the weekly digest.
+- An agent PR may change only one role's lane, chosen by its branch prefix (`spec/`,
+  `designer/`, `verifier/`), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/`;
+  designer `rtl/`, `src/*.v`, `src/config.json`, `info.yaml`, `docs/info.md`; verifier
+  `formal/`, `test/`; plus `.gitignore` for every role. `reviewer.yaml` refuses a PR with any
+  other path (renames included), so the agents' own rules, the `Makefile` that defines the
+  required checks, and everything else at the repo root stay out of their reach. The prefix
+  is the agent's own choice, so the fence does not prove a designer PR came from a designer
+  run; keeping designer and verifier apart rests on `agent.yaml`'s read fences and on the
+  reviewer's lane check.
 
 ### Budget
 

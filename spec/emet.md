@@ -1,10 +1,41 @@
 # emet — the property language
 
-Status: **v0.** Frozen at the 2026-10-10 milestone, with one addition since: a periodic count
-carries an obligation that its period is at least one edge, which the compiler checks
-("Counter encoding", "The period is an obligation"). That is the only observable behaviour this
-file has gained since the freeze; no syntax and no pattern's meaning has changed. Every check in
-this directory that can be written as a property of a clocked interface is written in emet.
+Status: **v0.** Frozen at the 2026-10-10 milestone. Every check in this directory that can be
+written as a property of a clocked interface is written in emet. No syntax and no pattern's
+meaning has changed since the freeze. Two things in "Expressions" have: `a - b` is max(wa,wb)
+bits rather than wa, and an arithmetic `__range` check is live wherever its own expression is
+evaluated rather than in the property's check window — both so that a width rests on shape
+alone. Four cases the file used to leave unstated are now compiler errors rather than silent
+reinterpretations: an overflowing sized literal, an operand of `!`, `&&`, `||` or `->` wider
+than one bit, a replication count that is zero or not a literal, and a `unit` block's `reset`
+expression wider than one bit. A fifth is a failed check rather than a compiler error, because
+its operand need not be a constant: `a / b` and `a % b` carry a `__range` check that `b` is at
+least 1, the same shape a subtraction's has. No property or `unit` block in `spec/` is written
+any of those ways — none divides at all — and none of them changes meaning. Two things are
+additions rather than changes, and a compiler author diffing their own against this file should
+read them: how an expression's **maximum** is computed, which is what fixes `Wn` where the file
+used to pin it with an example and an assertion, and the label `<OWNER>__range_<k>` for an
+arithmetic check — `<OWNER>` the property that writes it, or `emet` for one the `unit` block
+writes — which the file used to leave unnamed.
+
+"Counter encoding" adds no syntax either, and it moves **two** observables, which are the two an
+owner signing off the freeze should read first. One is a check: a **periodic** count — one
+written `k * X + c` — carries an obligation that its period `X` is at least one edge, which the
+compiler checks ("The period is an obligation"). For `c = 0` that is the v0 count check under
+another name; for `c = 1` it is a genuine strengthening, because the flat encoding's
+`k * X + c >= 1` is satisfied even at `X = 0`. The other is a compiler error: `$t` or `$n` in a
+pattern's **trigger** or in a **unit-level `let`** is rejected, where v0's text permitted both —
+a trigger is a plain `expr` and `$t` is a legal operand, so nothing in v0 closed those two
+placements. Both are inert for everything written today: no property in `spec/` puts a `$t` in
+either place, and `T = divisor + 1` is at least 1 at every edge, so no existing check can fail
+the period obligation.
+
+What those two cost is bounded, and the bound is on **counts**: no count that was legal in v0
+becomes unwritable, because a count whose period may be zero is written in the non-periodic form
+and keeps the v0 monitor exactly ("The period is an obligation"). The two closed placements are
+the loss — a property that wrote `$t` into a trigger or into a unit-level `let` was legal under
+v0's text and is a compiler error now — and they are the second behaviour change, not a tidying
+of the first.
 
 emet is small on purpose: six pattern types and one directive, one compile target, and no way
 to say anything that a plain-Verilog monitor cannot check. A property written here means the
@@ -61,7 +92,10 @@ Extraction rules, so that reading the Markdown is unambiguous:
   and not blocks. Everything else in `spec/` — `workloads/`, prose, tables — is invisible to
   it.
 - A block's **section** is the nearest `###` heading above it. A `property` in a block under a
-  requirement's heading belongs to that requirement.
+  requirement's heading belongs to that requirement. A `##` heading **closes** the section a
+  `###` heading opened: a block separated from the last `###` heading by a `##` heading has no
+  section at all, rather than belonging to a requirement from the section before. A `property`
+  there is a compiler error by the next subsection's rule.
 - The `unit` block sits in the block spec's `## Interface` section, directly under the
   interface table.
 
@@ -75,30 +109,43 @@ property SPI-RST-001.busy { at 1 after clear: !busy; }
 property SPI-RST-001.resp { at 1 after clear: !resp_valid; }
 ```
 
-The compiler **fails** if a property's ID does not match the ID of the section it sits in.
-That is what makes the traceability matrix (PLAN.md) a fact about the spec rather than a
-promise: requirement ID → property labels falls out of extraction.
+The compiler **fails** if a property's ID does not match the ID of the section it sits in, and
+it fails the same way on a property that sits in **no** section — above the first `###` heading
+of the file, or under a `##` heading that closed the last one. Having no ID to compare is that
+failure and not an exemption from it. That is what makes the traceability matrix (PLAN.md) a
+fact about the spec rather than a promise: requirement ID → property labels falls out of
+extraction.
 
 In generated Verilog a property's label is its name with `-` and `.` replaced by `_`:
 `SPI-RST-001.busy` becomes `SPI_RST_001_busy`. Labels containing a double underscore are reserved
-for the compiler's own checks (`__overlap`, `__range`, `__fired`); never write one in a spec.
+for the compiler's own checks (`__overlap`, `__range`, `__range_<k>`, `__fired`); never write one
+in a spec.
 
 ### What happens to the Acceptance line
 
 **A requirement has an emet block or an Acceptance line, never both.**
 
 - **Statement** stays, unchanged and prose: it says what the block does.
-- Where the check is a property of the block's clocked interface, the emet block *is* the
-  check and there is no Acceptance line. Two normative statements of one check drift; one does
-  not.
+- Where the check is a property of the block's clocked interface and the tests in `README.md`,
+  "Which check a requirement gets" send it to emet, the emet block *is* the check and there is
+  no Acceptance line. Two normative statements of one check drift; one does not.
+- A check has **one normative home across block specs too**. Where what a requirement would
+  assert is already proven as a property of *another* block, at that block's own ports, this
+  requirement does not restate it as an emet block: the Acceptance line stays and names where
+  the check lives. Of two copies of one check, the one further from the signals it constrains
+  is the one that goes stale.
 - Where emet cannot express the check — a pin map, a synthesis or flow constraint, a
-  requirement about what the *harness* may not assume (`UTX-FRM-002`) — the prose
-  **Acceptance** line stays and there is no emet block.
+  requirement about what the *harness* may not assume (`UTX-FRM-002`), a bound the block's
+  *environment* must respect — the prose **Acceptance** line stays and there is no emet block.
+  That list is illustrative; `README.md`, "Which check a requirement gets" is the exhaustive
+  one.
 
 A requirement with neither, or with both, is a spec bug; the reviewer treats it as one.
 
 Requirements written before emet still carry Acceptance lines. They are converted file by
-file; until a file is converted, its Acceptance lines are its checks.
+file; until a file is converted, its Acceptance lines are its checks. Which way a given
+requirement goes is `README.md`, "Which check a requirement gets"; which files are converted,
+and which carry prose by decision rather than by backlog, is the section after it.
 
 ## The execution model
 
@@ -182,7 +229,18 @@ unit UTX golem_uart_tx {
   human reads, this block is what the compiler reads, and a mismatch is a spec bug.
 - `let <name> = <expr>;` — a named abbreviation, available to every property in the file.
 
-Exactly one `unit` block per block spec, and every property in that file attaches to it.
+**At most one `unit` block per block spec**, and every property in that file attaches to it.
+All four cases are decided, so that none of them is settled by what a compiler happens to do:
+
+1. One `unit` block and one or more properties — the ordinary case. One monitor.
+2. No `unit` block and no properties: legal, and compiles to no monitor. That is
+   `spec/top.md`'s standing state — a block spec whose checks are all prose by the decision
+   recorded in `README.md`, "Which files carry emet", and not a conversion still pending.
+3. One `unit` block and no properties under it: legal, and compiles to no monitor too — there
+   is nothing to check. It is what a file looks like between declaring its interface and
+   converting its first requirement.
+4. Two `unit` blocks in one file, or a property in a file with no `unit` block: a spec bug, and
+   the compiler reports it.
 
 ### The property block
 
@@ -241,7 +299,7 @@ cover       ::= "cover" tag ":" expr ";"
 count       ::= expr
 
 prop-name   ::= req-id [ "." tag ]
-req-id      ::= upper{2,4} "-" upper{2,4} "-" digit{3}     // spec/README.md convention
+req-id      ::= see spec/README.md, "Conventions"          // one home for the ID shape
 tag         ::= (lower | digit | "_")+
 ident       ::= (letter | "_") { letter | digit | "_" }
 expr        ::= see "Expressions" below
@@ -265,26 +323,245 @@ combinationally, plus one operator Verilog does not have.
 concatenation `{a, b}` and replication `{n{a}}`, bit-select `a[i]` and constant part-select
 `a[i:j]`, and implication `->`.
 
+- `& | ^` are each **both** a binary operator and a unary reduction, as in Verilog, told apart
+  by position: `a & b` is bitwise and, `&a` is and over every bit of `a`. The three reductions
+  `&a`, `|a`, `^a` are the only way to collapse a vector to one bit without comparing it, and
+  are what "Conditions are one bit" below sends a wider expression to.
 - `a -> b` is implication. It binds looser than everything else and is right-associative;
   parenthesise it inside a larger expression. Verilog has no binary `->` in expressions, so
   nothing is being redefined; the compiler emits `(!(a) || (b))`.
-- Not available: `===`, `!==`, `<<`, `>>`, function calls, system functions, `$past`. The
-  x-sensitive comparisons are out because formal has no x; the shifts are out because they
-  wrap silently and `*` says what is meant.
+- Not available: `===`, `!==`, `<<`, `>>`, the negated reductions `~&`, `~|`, `~^`, function
+  calls, system functions, `$past`. The x-sensitive comparisons are out because formal has no
+  x; the shifts are out because they wrap silently and `*` says what is meant; the negated
+  reductions are out because `!(&a)` already says it and one spelling is enough.
 
 **Values are unsigned integers.** There are no signed values and no negative numbers.
 
-**Arithmetic does not wrap.** The compiler widens operands so that every intermediate result
-fits exactly: `a + b` takes max(wa,wb)+1 bits, `a * b` takes wa+wb, comparisons zero-extend to
-the wider operand. `T = divisor + 1` with a 16-bit `divisor` is 17 bits wide and reaches 65536,
-as `spec/uart_tx.md` says it must. `/` and `%` are floor division and remainder on
-non-negative integers. For every subtraction in a property the compiler emits a `__range`
-check, live in the same window as the property's own check, that the left operand is at least
-the right: `$t - 1` may not underflow silently.
+**Arithmetic does not wrap.** The widths below are chosen so that every intermediate result
+fits exactly: `T = divisor + 1` with a 16-bit `divisor` is 17 bits wide and reaches 65536, as
+`spec/uart_tx.md` says it must. `/` and `%` are floor division and remainder on non-negative
+integers.
+
+Three operators are **partial** over the non-negative integers, and for each one **a spec
+writes** the compiler emits a `__range` check that its operands are in the domain where the
+operator has a value:
+
+- `a - b`: that the left operand is at least the right. `$t - 1` may not underflow silently.
+- `a / b` and `a % b`: that the right operand is at least 1. **`a / 0` and `a % 0` have no
+  value in emet.** Nothing is claimed about the expression at an edge where its divisor is
+  zero; the check is what fails there. Defining `a / 0` to be some number instead — 0, or all
+  ones — would make this the one place in the file where an expression means something other
+  than what Verilog means by it, and what Verilog means by it is x, which formal does not have.
+
+A failed `__range` is a failed check — not necessarily a failed property, since the ones the
+`unit` block writes belong to no property, as the labelling rule below says — so both harnesses
+report a divide by zero, and report it as the same check failing: a monitor's verdict is the
+disjunction of its checks (`emet_fail` under `EMET_SIM`, the assertion set in formal) and this
+check is in both. What the division *itself* evaluates to is relied on nowhere, which is just as
+well, because the harnesses do not agree about it: in simulation `a / 0` is x, so a condition
+that reads it is x unless something else in the condition masks it, and an x condition fails on
+the `!== 1'b1` of the check form below; formal has no x and gives the divider some total value,
+which may well satisfy the condition. The `__range` check is what keeps that disagreement
+unobservable — whatever either harness makes of the division, the check has already failed at
+that edge, in both.
+
+Which edge that is, and that it is an edge both harnesses reach, is the table below. A check is
+live **wherever its own expression is evaluated**. What fixes that is where the compiler's
+emitted Verilog evaluates the expression the operator sits in, which is not always the window of
+the property's own check, and is not read off where the expression sits in the pattern:
+
+| A `-`, `/` or `%` in                       | Its `__range` is live at                     |
+|--------------------------------------------|----------------------------------------------|
+| a `<count>` or a `sample` expression       | the firing edge                              |
+| a `<trigger>`                              | `emet_started`                               |
+| the `<release>` of `stable ... until`      | `L_busy`                                     |
+| the `<cond>` of `at`                       | `L_live && L_t == L_n`                       |
+| the `<cond>` of `within` or of `hold`      | `L_live`                                     |
+| the `<expr>` of `stable`                   | the firing edge, and `L_live`                |
+| an `invariant`, an `onehot`/`mutex` entry  | `emet_started`                               |
+| a `cover` condition                        | the cover window: `L_busy` or `emet_started` |
+| the `unit` block's `reset <expr>`          | `emet_started`                               |
+| a `let`                                    | every window above that its uses sit in      |
+
+The firing edge is `L_fire` in the patterns that have one and `emet_started && (<trigger>)` in
+`stable`. The `reset` row is `emet_started` because `wire emet_reset = clear;` is read at every
+edge the monitor runs, exactly as a trigger is. A `let` has no window of its own, only its uses'
+— a property-level `let` used in a count and in the body is live at both, and a **unit-level**
+`let` is a use site in every property that mentions it, so its window is the `||` of all of them;
+a unit-level `let` that no property mentions — one the `reset` alone uses, or one nothing uses —
+is live at `emet_started`.
+
+Every window named is the one the compiler emits for that position — the monitor sketches of
+"The six patterns" for the pattern rows, the shared preamble there for `emet_started`, and "The
+cover directive" for the cover window — so every row is a reading of the rule above and not an
+exception to it. Four rows are wider than the check sitting beside them: a trigger is read at
+every edge, because the firing is `emet_started && (<trigger>)`; a `<release>` is read over
+`L_busy`, which includes the reset-cancel edge that the `stable` check's `L_live` excludes;
+`within`'s `<cond>` is read by the discharge `L_hit` at every live edge and not only at the
+deadline; and `stable`'s `<expr>` is latched at the firing edge and compared at every live edge.
+Pinning the check to the evaluation is the whole of it: `sample X = a - b;` latches at the firing
+edge, and a check that fired later would be testing operands the latched value never saw — and a
+subtraction in a trigger that underflows is itself what suppresses, or spuriously causes, the
+firing in whose window a later check would have looked.
+
+The `<trigger>` row is what a division needs and a subtraction did not. A subtraction never
+produces x, so both harnesses always agree on whether a trigger fired, and only the check's
+timing was ever at stake; a division by zero makes them disagree about the firing itself. Take
+`at 5 after (a / b == 3): c;` with `b` held at 0 for the whole trace. In simulation `a / b` is
+x, so the trigger is x, so `L_fire` is x and `if (L_fire)` takes no branch: the property never
+fires and no window ever opens. In formal there is no x, the divider has some total value
+which may equal 3, and the property fires. A `b >= 1` check pinned to the firing edge, or to the
+window that firing opens, would therefore fail in formal and never evaluate in simulation — the
+very disagreement this section exists to prevent, wearing the face of a property that passes.
+Pinned to `emet_started` the check applies at every edge from edge 2 on and fails at the first
+of them in both, whether or not anything fired.
+
+Every other row closes the same way, and the general form of the argument is short: a monitor's
+windows are built from `emet_started`, `L_busy`, `L_live`, `L_t` and `L_n`, and those are x-free
+unless a partial operator a spec wrote reaches one of them, in which case that operator's own
+check is live where the compiler evaluates it, which is at or before the first edge at which the
+two harnesses' windows can part. That is what "the check has already failed at that edge, in
+both" rests on.
+
+The argument has two hypotheses, and neither is one of the three checks above:
+
+- **The unit's own outputs are x-free.** A trigger reads them, so a register the unit has not
+  driven yet puts an x in `L_fire` in simulation where formal has a value. That is the harness's
+  obligation and not the language's, and `emet` has no way to state it.
+- **No window's expressions select a bit with a runtime index that can reach the width of its
+  operand.** Only the *part*-select is required to be constant ("Operators" above), so `a[i]`
+  with a runtime `i` is legal emet, and at `i >= wa` it is x in simulation and not x in formal —
+  the same disagreement as a divide by zero, on an expression no `__range` check covers.
+  `reset data[k] == 1'b1;`, with `data` and `k` both ports, passes all three arithmetic checks
+  and still parts the two harnesses at any edge where `k` is at least the width of `data`.
+  What an out-of-range select *means* is not settled by this file (it is issue #72); until it is,
+  the three checks above are not by themselves sufficient for a window to be x-free, and nothing
+  in this file says they are.
+
+Nothing in `spec/` selects with a runtime index today, so the second hypothesis holds of every
+property written against this file; the first is the harness's to keep, and is named with the
+initial-state anchor under "Limitations of v0".
+
+The `reset` row carries the highest stakes of any in the table, and for the same reason. With
+`reset (a / b) == 1;` and `b` held at 0, `emet_reset` is x in simulation, so `L_live` is x in
+every property whenever a firing is outstanding: a window that is x evaluates nothing, `if (W)`
+never reaches its condition, and so every triggered check in the unit silently stops checking
+while `emet_fail` stays 0. Formal, having no x, proves all of them. The firings themselves go on
+as if nothing were wrong: `L_live = L_busy && !emet_reset` is 0 and not x while `L_busy` is 0,
+because `1'b0 && 1'bx` is `1'b0`, and `L_retire = L_busy && (emet_reset || L_t == L_n)` is 1 at
+the deadline edge, because `1'bx || 1'b1` is `1'b1`, so each property fires, retires on time and
+fires again, checking nothing in between.
+An `invariant`, whose window is `emet_started`, keeps checking. The check at `emet_started`
+is what makes that trace a failure in both — and it is one check for the whole unit, because the
+reset expression belongs to the `unit` block and not to any property that reads it.
+
+Each of these checks has a label of its own, so that none of them collides with the
+`<LABEL>__range` that "Counts are at least 1" emits for `count >= 1`. The label is
+`<OWNER>__range_<k>`, where:
+
+- `<OWNER>` is the block that **writes** the operator, meaning the block whose braces textually
+  contain it: a property's label for one in that property — in its pattern, its covers, or one of
+  its own `let`s and `sample`s — and the literal `emet` for one in the `unit` block, in its
+  `reset <expr>` or in a unit-level `let`. A property's label is a requirement ID with `-` and
+  `.` replaced by `_`, and a requirement ID is upper-case (`spec/README.md`, "Conventions"), so
+  no property's label is `emet` and the two cannot collide.
+- `<k>` is numbered from 1 in source order over the partial operators that same block writes,
+  the `-`, `/` and `%` numbered together in the one sequence.
+
+An operator belongs to exactly one block, so one operator is one check whatever its window: a
+subtraction inside a `let` used in two positions is one check, over the `||` of their windows,
+and a division inside a unit-level `let` used by two properties is one `emet__range_<k>` over the
+`||` of theirs, not one check per using property.
+
+The rule is about the expressions a spec writes and not about the Verilog the compiler writes
+for its own bookkeeping; the `onehot`/`mutex` codegen is the one place that relies on a wrap,
+and says so where it is written.
+
+**Widths are structural.** Every expression has a width, computed from its leaves upwards, and
+no expression is narrower than one bit:
+
+- A **sized** literal `w'dN` is `w` bits, and `N` must fit in them: `3'd9` is a compiler error,
+  not Verilog's silent `3'd1`. A truncating literal is a silent value change, which is what
+  "Arithmetic does not wrap" above forbids everywhere else, and the error is how this paragraph
+  leaves no value as well as no width unaccounted for. An **unsized** literal is as wide as its
+  own value needs — `0` and `1` are 1 bit, `10` is 4 — never Verilog-2005's 32; the compiler
+  emits every literal with an explicit size.
+- A port is as wide as its `unit` block declares; a `let` or a `sample` is as wide as its
+  defining expression. `$t` and `$n` are `Wn` bits, the firing counter's width below.
+- `a + b` is max(wa,wb)+1 bits, `a * b` is wa+wb, `a - b` is max(wa,wb) — wide enough to hold
+  both operands untruncated, which is what makes the width exact by shape rather than by the
+  `__range` check above — and `a / b`, `a % b` are wa.
+- `~a` is wa bits; `a & b`, `a | b`, `a ^ b` are max(wa,wb) with the narrower operand
+  zero-extended; `c ? a : b` is max(wa,wb), also with the narrower operand zero-extended, and
+  `c` is one bit.
+- `{a, b}` is wa+wb bits and `{n{a}}` is n*wa, where `n` is an integer literal of at least 1: a
+  replication whose `n` is `0`, or is anything other than a literal, is a compiler error and not
+  a one-bit result. `a[i]` is 1 bit and `a[i:j]` is i-j+1.
+- Every comparison is one bit, with its operands zero-extended to the wider of the two, and so
+  are `!a`, `a && b`, `a || b`, `a -> b` and the reductions `&a`, `|a`, `^a`.
+
+A width is a property of an expression's **shape** and never of the values it can take.
+`sample F = {1'b1, data, 1'b0}` in `UTX-FRM-001` is 10 bits, and stays 10 bits if that leading
+constant is written as a zero, which is what keeps `F[9]` the bit the spec means.
+
+**Maxima are computed the same way.** One number in a monitor is fixed by a value range and not
+by a shape — `Wn`, because the firing registers of the next section hold a number and not an
+expression — so the range is computed as explicitly as the width is. Every expression has a
+**maximum**, the largest value it can take, computed from its leaves upwards beside its width:
+
+- A literal's maximum is its own value. A port's is 2^w − 1 for the width `w` its `unit` block
+  declares: a port ranges over everything its width holds, because emet has no `assume` and so
+  nothing here constrains an input. A `let`'s or a `sample`'s is its defining expression's.
+- An operator's maximum is that operator applied to its operands' maxima, with the exceptions
+  in the two bullets below: `a + b` is max_a + max_b, `a * b` is max_a · max_b, `{a, b}` is
+  max_a · 2^wb + max_b, `{n{a}}` is that same rule over its n copies, and `c ? a : b` is the
+  larger of max_a and max_b. `a - b`, `a / b` and `a % b` take max_a. A maximum bounds an
+  expression at the edges where that expression's own `__range` checks hold, and at an edge where
+  one of them fails the property has failed, so no maximum is owed there: for `/` and `%` the
+  check of "Arithmetic does not wrap" above holds only where the divisor is 1 or more, and with
+  `b >= 1` both `a / b <= a` and `a % b <= a` — the remainder is `a` itself when `b > a` and is
+  below `b` otherwise. max_a is the tight bound for `-` where the right operand can be 0, and an
+  overestimate by one where it cannot: `divisor - 1` takes max_divisor and attains
+  max_divisor − 1. It is tight for `/` at a divisor of 1; for `%` it is tight only where some
+  legal divisor exceeds the dividend, since `a % 1` is 0, and where max_b − 1 is below max_a it
+  is an overestimate, which widens `Wn` and never narrows it. Had a zero divisor been given a
+  value rather than a failed check, max_a would not bound `/`: the obvious candidate is the
+  all-ones a divider in hardware conventionally returns, which is 2^wa − 1 — not Verilog's own
+  answer, which is the x this file declines to redefine. The same convention returns the dividend
+  for `a % 0`, which max_a does bound, so it is the quotient alone that a defined zero divisor
+  would cost.
+- Four forms are not monotone in their operands' maxima and take instead the largest value
+  their own width admits, 2^w − 1 for a result `w` bits wide: `~a`, and the bitwise `a & b`,
+  `a | b`, `a ^ b`.
+- These one-bit forms have maximum 1: every comparison, `!a`, `a && b`, `a || b`, `a -> b`, the
+  reductions `&a`, `|a`, `^a`, and `a[i]`. A part-select `a[i:j]` has 2^(i−j+1) − 1. The list is
+  the rule and not an instance of a wider "one bit wide means maximum 1", which would reach
+  literals too: a one-bit literal keeps the value the first bullet gives it, so `1'b0` has
+  maximum 0 and a count `{2{1'b0}} + n` is sized from max_n and not from 3 + max_n.
+- `$t` and `$n` have no maximum and need none: a count may not mention either ("Counts are at
+  least 1"), so the recursion that computes `Wn` never reaches one.
+
+`Wn` is the number of bits the maximum of a pattern's `<count>` needs: ⌈log2(max + 1)⌉, and at
+least 1. `UTX-HSK-003`'s `at 10 * T + 1 after accept`, with `sample T = divisor + 1` over a
+16-bit `divisor`, has maximum 10 · 65536 + 1 = 655361, so `L_t` and `L_n` are 20 bits wide —
+not the 50 a 32-bit unsized literal would give. Narrowing from the count expression's own
+22-bit structural width loses nothing: every maximum above fits the width its expression's
+shape gives it, so a structural width always covers the value range underneath it.
 
 **Conditions are one bit.** The expression in an `invariant`, a trigger, a release, a pattern
-body, an `onehot`/`mutex` entry or a `cover` must be 1 bit wide. Compare wider expressions
-explicitly: `invariant state` is a compiler error, `invariant state == 3'd2` is a property.
+body, an `onehot`/`mutex` entry, a `cover` or the `unit` block's `reset` must be 1 bit wide.
+Compare wider expressions explicitly: `invariant state` is a compiler error and
+`invariant state == 3'd2` is a property; `reset state` is a compiler error and
+`reset state == 3'd0` is a reset. The `reset` is the one condition a spec writes outside any
+property, and `wire emet_reset = clear;` is where it lands, so a wider one would quietly make
+every firing's cancellation mean "the reset expression is nonzero".
+
+**So are the operands of `!`, `&&`, `||` and `->`.** The same rule one level down, and it is
+deliberate: `invariant state && ready` is a compiler error exactly as `invariant state` is,
+rather than quietly meaning `(state != 0) && ready`, and the same goes for `!state` and for
+`state -> y`. A wider expression is collapsed where a reader can see it — compare it
+(`state == 3'd2`), or reduce it (`|state` for "any bit set", `&state` for "all of them"). The
+bitwise `~ & | ^` are the operators that take wide operands; the logical ones do not.
 
 **Counts are at least 1.** A count expression may mention ports, `let`s and `sample`s — all
 evaluated at the firing edge, so the compiler substitutes a sample's defining expression there
@@ -351,7 +628,7 @@ For every firing at edge k, with N the value of `<count>` at edge k: `<cond>` is
 k+N, unless the firing is cancelled first. Nothing is claimed about edges k+1 .. k+N-1.
 
 ```verilog
-  reg [Wn-1:0] L_t = 0, L_n = 0;         // $t, $n; Wn holds the largest value <count> can take
+  reg [Wn-1:0] L_t = 0, L_n = 0;         // $t, $n; Wn as "Expressions" sizes it
   reg          L_busy = 1'b0;
   reg [Ws-1:0] L_s_<name>;               // one per `sample`, Ws its expression's width
   wire L_live   = L_busy && !emet_reset;
@@ -374,8 +651,7 @@ k+N, unless the firing is cancelled first. Nothing is claimed about edges k+1 ..
 
 - W = `L_live && L_t == L_n`, C = `<cond>`.
 
-The counter is as wide as the largest value `<count>` can take. The firing's registers are
-what `$t`, `$n` and the sample names mean inside `<cond>`.
+The firing's registers are what `$t`, `$n` and the sample names mean inside `<cond>`.
 
 ### 3. within — bounded response (a deadline)
 
@@ -468,6 +744,14 @@ reset does not cancel them.
 A one-hot over the bits of a vector is written as a list of bit-selects; emet has no vector
 form.
 
+`L_bits - 1` is the compiler's own bookkeeping, which is the wrap "Expressions" exempts: with
+`L_bits` zero it is `{K{1'b1}}`, and the `(0 & {K{1'b1}}) == 0` that falls out is exactly
+`mutex`'s legal "none of them" case. It carries no `__range` check, and `{K{1'b1}}` is a
+replication in the emitted Verilog, where `K` is a number the compiler already knows — not an
+emet expression, which "Expressions" would reject for replicating a non-literal. The all-ones
+is written with its width rather than as `~0`, because an unsized `0` is one bit here and `~0`
+would then be a single `1`.
+
 ## Counter encoding
 
 `$t` and `$n` are values in edges. The `L_t` and `L_n` registers of the sketches above are one
@@ -479,12 +763,21 @@ a property compiles to one monitor, the same one for everyone.
 untouched: a v0 property means what its pattern section says it means, before and after this
 section, and what is fixed here is only which registers the compiler emits to count with.
 
-There is **one exception, and it is an addition rather than a change**: writing a count in the
-periodic form claims that its period is at least one edge, and the compiler checks that claim
-("The period is an obligation", below). A count that cannot make the claim is written in the
-non-periodic form and keeps the v0 monitor unchanged, so no property that was legal in v0
-becomes unwritable — but the obligation is new, and it is the part of this section an owner
-signing off the v0 freeze should look at first.
+There are **two exceptions, and both are additions rather than changes**. They are the part of
+this section an owner signing off the v0 freeze should look at first, and they are both on this
+file's Status line.
+
+The first is a check. Writing a count in the periodic form claims that its period is at least one
+edge, and the compiler checks that claim ("The period is an obligation", below). A count that
+cannot make the claim is written in the non-periodic form and keeps the v0 monitor unchanged, so
+**no count that was legal in v0 becomes unwritable**.
+
+The second is a compiler error, and it is the one that costs something. `$t` and `$n` are now
+confined to a pattern's condition, a `cover` and the body of a property-level `let` ("Periodic
+counts", below). Two of the placements that closes — a pattern's **trigger** and a **unit-level
+`let`** — v0's text permitted, since a trigger is a plain `expr` and `$t` is a legal operand, so
+a property written either way was legal then and is rejected now. That is a real loss and the
+claim above does not cover it: it is about counts, not about placements.
 
 ### Why there is a second encoding
 
@@ -503,10 +796,16 @@ A count is **periodic** when it is written `k * X + c`, where
 
 - `k` is an integer literal ≥ 1,
 - `c` is the integer literal `0` or `1`, and `+ c` may be omitted for `c = 0`,
-- `X` is a single **`sample`** name — not a port, not a `let`, not a compound expression, and
-  at least 1 at every firing edge ("The period is an obligation", below).
+- `X` is a single **`sample`** name — not a port, not a `let`, not a compound expression.
 
 It counts `k` whole periods of `X`, then `c` further edges.
+
+Whether `X` is in fact at least 1 at every firing edge is **not** a condition of that list. The
+form is recognised syntactically, so a count whose `X` can be 0 is periodic all the same, and
+being periodic is what makes the compiler check it ("The period is an obligation", below). Read
+as a defining condition the requirement would be undecidable at compile time and self-defeating
+besides: the obligation would attach to exactly the counts that cannot violate it, and there
+would be nothing left to report.
 
 The form is recognised **syntactically**, on the count as the spec writes it. With
 `sample T = divisor + 1`, `10 * T + 1` is periodic with k = 10, X = `T`, c = 1, and `10 * T` is
@@ -547,20 +846,35 @@ and in a release because `stable` is the only pattern with one and has no `$t` o
 list is closed. A `let` is substituted where it is used, so `let w = $t <= 2 * T;` is an
 occurrence like any other and is matched like one.
 
-| written      | means                              | compiled to                                                       |
-|--------------|------------------------------------|-------------------------------------------------------------------|
-| `$t <= i * X` | the firing is within period i      | `L_q < i`                                                          |
-| `$t > i * X`  | the firing is past period i        | `L_q >= i`                                                         |
-| `$t == $n`    | the firing is at its check edge    | `c = 1`: `L_q == k && L_r == 0`; `c = 0`: `L_q == k-1 && L_r == L_p` |
-| `$t != $n`    | the firing is not at its check edge | the negation of the row above                                     |
+| written       | means                               | compiled to                 |
+|---------------|-------------------------------------|-----------------------------|
+| `$t <= i * X` | the firing is within period i       | `L_q < i`                   |
+| `$t > i * X`  | the firing is past period i         | `L_q >= i`                  |
+| `$t == $n`    | the firing is at its check edge     | `L_q == k && L_r == 0`      |
+| `$t != $n`    | the firing is not at its check edge | the negation of the row above |
+
+Row 3 is written for `c = 1`. For `c = 0` the check edge is one period earlier and lands on the
+last edge of it, so the row is `L_q == k-1 && L_r == L_p`; row 4 negates whichever of the two
+applies.
 
 Every other property — a non-periodic count, or a periodic one with a `$t` the table does not
-cover — keeps the flat `L_t`/`L_n` counter exactly as its pattern section gives it. The table's
-right-hand column is a rewriting, not an approximation: under the representation invariant
-below, each row is exact in both directions for every value `X` can take, so the property's own
-check is the same check under either encoding. The one place the two monitors differ is
-`__range`, which the pair makes strictly stronger — see "The period is an obligation" below,
-which also says what an author writes when that obligation is not one the block can meet.
+cover — counts in the flat `L_t`/`L_n` registers, advancing and retiring exactly as its pattern
+section says.
+
+**What falls back is the counter, and only the counter.** A periodic count's `__range` is a
+period check under either encoding, because the obligation is attached to the **notation** and
+not to the registers: writing `k * X + c` is what claims `X` is a period ("The period is an
+obligation", below). So a periodic count with one `$t` the table does not cover counts in
+`L_t`/`L_n` and still asserts `(<X>) >= 1` at its firing edge; the way back to the flat
+`k * X + c >= 1` is to stop writing the count in the periodic form, which is the escape that
+subsection gives, and it is the only way there. Any other reading would compile one property
+text to two monitors depending on where a `$t` happened to sit, which is what this section exists
+to rule out.
+
+The table's right-hand column is a rewriting, not an approximation: under the representation
+invariant below, each row is exact in both directions for every value `X` can take, so the
+property's own check is the same check under either encoding. Pair and flat differ in the width
+of what they count in, and in nothing a property can observe.
 
 The table is a whitelist and the flat counter is the fallback, which is what makes this sound by
 construction: a property the table does not cover is compiled the old way, never approximated.
@@ -640,9 +954,18 @@ The firing's retirement and window are the same conditions the pattern section g
 ### The period is an obligation
 
 **`__range` is a period check, not a count check.** For a periodic count the compiler emits
-`(<X>) >= 1` where the flat encoding emits `k * X + c >= 1` — the same check for `c = 0`, and a
-stricter one for `c = 1`, which the flat form satisfies even at `X = 0`. `X - 1` therefore never
-underflows and needs no `__range` check of its own.
+`(<X>) >= 1` in place of the `count >= 1` that "Counts are at least 1" would otherwise give it,
+which here would read `k * X + c >= 1` — the same check for `c = 0`, and a stricter one for
+`c = 1`, which `k * X + c >= 1` satisfies even at `X = 0`. The `(<X>) - 1` of "The pair" therefore
+never underflows, and it takes no `<OWNER>__range_<k>` of its own: it is a subtraction the
+compiler writes for its own bookkeeping, not one a spec wrote, which is the distinction
+"Arithmetic does not wrap" draws. Unlike the `onehot`/`mutex` codegen it does not rely on a wrap
+— this check is what rules the wrap out.
+
+**It goes by the count's form, not by which counter the property got.** A periodic count whose
+`$t` the table does not cover counts in `L_t`/`L_n` and still carries `(<X>) >= 1`: the claim is
+made by writing `k * X + c`, and nothing about where a `$t` sits in the rest of the property
+retracts it.
 
 This is the one obligation the notation adds, so it is stated as one rather than slipped in as a
 side effect of the encoding: **writing a count as `k * X + c` claims that `X` is a period, and a
@@ -677,7 +1000,7 @@ is genuinely large — which is to say, when the period really is at least 1.
 
 So the fallback is reachable by writing the count the way the requirement reads, in both
 directions: name the period and get the pair, name the count and get the flat counter. That is
-what keeps the whitelist above sound without leaving any legal v0 property unwritable.
+what keeps the whitelist above sound without leaving any legal v0 count unwritable.
 
 ## The cover directive
 
@@ -691,6 +1014,11 @@ firing is *outstanding* — `L_busy`, which unlike `L_live` includes the edge wh
 cancels it — so it may use `$t`, `$n` and samples, and so "the reset arrived mid-frame" is a
 scenario one can ask to see. In a cover-only or untriggered block a cover is evaluated at every
 edge from edge 2 on.
+
+"It fails nothing" is about the cover's own condition. A `-`, `/` or `%` written inside one is
+not an exception: that expression is evaluated over the cover window, so its `__range` is live
+there ("Arithmetic does not wrap"), and that check belongs to the property and not to the cover
+— a divide by zero in a scenario one asked to see is still a divide by zero.
 
 - Formal: W = the property's cover window (`L_busy`, or `emet_started`), and the compiler
   emits `LABEL_cover_<tag>: cover (<cond>);`. The `cover` task of the block's SymbiYosys job
@@ -715,9 +1043,10 @@ shortest bit period, a reset in the middle of one — not for repeating this.
 
 ## The compiled monitor
 
-One unit compiles to one module, `emet_<unit>` lower-cased (`emet_utx`), in one file. Its
-ports are the unit's clock and every port of the unit, all inputs, in declaration order, plus
-one output:
+One unit compiles to one module, `emet_<unit>` lower-cased (`emet_utx`), in one file — one
+*with* properties under it does, that is; a `unit` block with none compiles to no monitor at all,
+which is case 3 of "The unit block" above. Its ports are the unit's clock and every port of the
+unit, all inputs, in declaration order, plus one output:
 
 ```verilog
 // Generated by the emet compiler from spec/uart_tx.md. Do not edit.
@@ -772,7 +1101,9 @@ The two harnesses are the verifier's lane; what the language fixes is the contra
    proves unbounded at a 16-bit period.
 6. **Prefer comparisons to division.** `$t <= 2*T` is a comparator; `($t - 1) / T` is a
    divider, and a divider by a runtime value puts an unbounded proof out of reach. Multiply the
-   constant, do not divide the counter.
+   constant, do not divide the counter. The divider also owes the `b >= 1` check of "Arithmetic
+   does not wrap", so a divisor nothing bounds away from zero is a second way it fails; a
+   comparison chain owes nothing.
 7. **Name counts as the spec names them.** If the requirement says `10T`, write `10 * T`, not
    the expanded `10 * divisor + 10`.
 8. **Cover the interesting trace, not the trigger.** `__fired` already covers the trigger.
@@ -798,7 +1129,28 @@ Named so that no one has to guess whether they exist:
   is either decomposable into these six patterns (`$t` plus `sample`s reach further than they
   look — see `UTX-FRM-001`) or it keeps a prose Acceptance line and a hand-written monitor.
 - `onehot`/`mutex` take a list of conditions, not a vector.
-- Properties are per-unit; there is no way to relate two units' signals.
+- **No single pattern for "from here on until a named cause".** `hold` is bounded by a count,
+  and `stable` triggered at the anchoring edge is not the substitute it looks like: V is the
+  value the expression *had at the trigger edge* ("The execution model"), so
+  `stable port after clear until <cause>` requires the **pre-reset** value, not the reset one.
+  What the language has instead is a decomposition, in two properties: an `at` property that
+  anchors the value at the edge after the cause, and a **value-triggered**
+  `stable X after (X == V && !release && !clear) until release`, which re-arms at every edge
+  where `X == V` and so requires V by construction (the `&& !clear` is Style rule 4, which the
+  schematic carries because it is what gets copied). `UTX-RST-001` and `UTX-HSK-004` are the
+  worked pair, and `UTX-HSK-004`'s second Note is the limit of what the pair claims. The
+  shape is unwritable only when the anchor's trigger or the release condition is not nameable
+  in the unit; a requirement in that position keeps a prose Acceptance line.
+- **No x-freeness guarantee from the language.** The `__range` checks of "Arithmetic does not
+  wrap" cover `-`, `/` and `%` and nothing else; a unit output that is x before the unit drives
+  it, and a bit-select whose runtime index reaches the width of its operand, both put an x into a
+  monitor in simulation where formal has a value, and neither is checked. The two hypotheses are
+  named where the argument uses them, under that heading.
+- Properties are per-unit **and per-port**: the only signals a property can name are the unit's
+  declared ports and the `let`s and `sample`s derived from them (the remaining operands,
+  `$t`, `$n` and integer literals, are not signals — see "Expressions"). A signal internal to
+  the unit is not nameable — the monitor is wired to the unit's ports and never instantiates
+  it — and there is no way to relate two units' signals.
 - **No way to state a proof depth**, and none is wanted: how deep a check is proven is a
   property of the block, not of the property language, so a bound is a **Proof bound** line in
   the block spec (`README.md`, "Proof obligations") and emet has no syntax for one. A unit
