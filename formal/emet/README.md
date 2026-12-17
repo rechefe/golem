@@ -257,7 +257,11 @@ Three operators need more than `_sized` to hold the invariant:
   expression. Both results are bounded by `a` wherever their own `b >= 1` check holds, so the
   high bits are zero and narrowing back to wa loses nothing — but Verilog has no part-select on
   an expression, so `_divide` emits a named `emet_wide_<k>` wire and selects from it. Nothing
-  in `spec/` divides today; this is what the first spec that does will get.
+  in `spec/` divides today; this is what the first spec that does will get. The same named wire
+  serves one other case, for the same Verilog reason: a `sample` inside a `<count>` is
+  substituted by its defining expression (the count is read at the firing edge, where the
+  sample's register still holds the previous firing's value), so `F[0]` in a count has an
+  expression and not a name on its left.
 - The reductions `&a`, `|a`, `^a` are one bit wide with maximum 1, and are lexed as the same
   punctuation as the binary operators, told apart by position (`parse_unary` is only reached
   where an operand is expected). They matter more than their size: `require_bit`'s own advice

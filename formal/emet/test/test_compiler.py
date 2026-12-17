@@ -591,3 +591,21 @@ def test_implication_binds_looser_than_the_conditional(tmp_path):
     `(c ? a : b) -> d` and not `c ? a : (b -> d)`."""
     r = compile_prop(tmp_path, "property ABC-XXX-001 { invariant y ? y : y -> y; }")
     assert "(!(((y) ? (y) : (y))))" in r.compiled.verilog
+
+
+def test_a_select_on_a_sample_inside_a_count_is_legal_verilog(tmp_path):
+    """A count substitutes a sample's defining expression (it is read at the
+    firing edge, where the register holds the previous firing's value) -- and
+    Verilog has no select on an expression, so the substituted text needs a
+    name before `F[0]` can be taken from it."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample F = {1'b1, a}; "
+        "hold 4 + F[0] after clear: y; }",
+    )
+    v = r.compiled.verilog
+    assert "wire [4:0] emet_wide_1 = {1'd1, a};" in v
+    assert "(emet_wide_1[0])" in v
+    src = tmp_path / "emet_abc.v"
+    src.write_text(v)
+    subprocess.run(["iverilog", "-g2005-sv", "-tnull", str(src)], check=True)

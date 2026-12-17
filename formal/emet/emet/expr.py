@@ -298,12 +298,28 @@ class ExprCompiler:
         if not isinstance(node.base, (ast.EPort, ast.EDollar)):
             self.error(node.line, f"{what} needs a port, let or sample name on its left")
 
+    def _as_name(self, base: Result, line) -> str:
+        """The name a select is taken from.
+
+        `_selectable` has already checked the *source* is a name, and a name's
+        compiled text is one too -- except for a `sample` inside a `<count>`,
+        where compile_unit substitutes the sample's defining expression (the
+        count is read at the firing edge, where the sample's own register still
+        holds the previous firing's value). Verilog cannot select from that
+        expression, so it gets a name here.
+        """
+        if base.text.isidentifier():
+            return base.text
+        if self.hoist is None:
+            self.error(line, "internal: no wire sink for a select on a substituted sample")
+        return self.hoist(base.width, base.text)
+
     def _c_EBitSel(self, node: ast.EBitSel) -> Result:
         self._selectable(node, "a bit-select")
         base = self.compile(node.base)
         if not (0 <= node.index < base.width):
             self.error(node.line, f"bit index {node.index} out of range for a {base.width}-bit value")
-        return Result(f"({base.text}[{node.index}])", 1, 1, base.subs)
+        return Result(f"({self._as_name(base, node.line)}[{node.index}])", 1, 1, base.subs)
 
     def _c_EPartSel(self, node: ast.EPartSel) -> Result:
         self._selectable(node, "a part-select")
@@ -311,7 +327,8 @@ class ExprCompiler:
         if not (0 <= node.lo <= node.hi < base.width):
             self.error(node.line, f"part-select [{node.hi}:{node.lo}] out of range for a {base.width}-bit value")
         w = node.hi - node.lo + 1
-        return Result(f"({base.text}[{node.hi}:{node.lo}])", w, (1 << w) - 1, base.subs)
+        name = self._as_name(base, node.line)
+        return Result(f"({name}[{node.hi}:{node.lo}])", w, (1 << w) - 1, base.subs)
 
 
 def _concat_max(items) -> int:
