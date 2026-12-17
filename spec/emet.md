@@ -846,6 +846,13 @@ and in a release because `stable` is the only pattern with one and has no `$t` o
 list is closed. A `let` is substituted where it is used, so `let w = $t <= 2 * T;` is an
 occurrence like any other and is matched like one.
 
+Two positions the list does not name are settled by "The execution model" rather than here,
+because `$t` and `$n` exist only in `at`, `within` and `hold`: **`stable`'s subject** is not a
+condition and has no `$t` to permit or forbid, and "a pattern's condition" reaches only the
+patterns that have a firing, so a `$t` in an `invariant` or in an `onehot`/`mutex` entry is no
+more writable than one in a trigger. With those two read in, the three permitted positions above
+are the whole of it, and every other position in a property is an error.
+
 | written       | means                               | compiled to                 |
 |---------------|-------------------------------------|-----------------------------|
 | `$t <= i * X` | the firing is within period i       | `L_q < i`                   |
@@ -951,6 +958,10 @@ The firing's retirement and window are the same conditions the pattern section g
 `L_live && <$t == $n>`, `hold`'s window is `L_live` unchanged, and `__fired` covers
 `L_live && <$t == $n>` for `at` and `hold`.
 
+`within` is the one worth spelling out, because its retire folds in a hit: `L_retire` for
+`within` is `L_busy && (emet_reset || L_hit || <$t == $n>)`, with `L_hit` exactly as its pattern
+section builds it — the deadline half is what the table rewrites, and the hit half is untouched.
+
 ### The period is an obligation
 
 **`__range` is a period check, not a count check.** For a periodic count the compiler emits
@@ -1037,6 +1048,10 @@ anyone remembering to write a cover:
 | `stable`             | `L_live && (<release>)` — a release       |
 | `invariant A -> B`   | `A` — the antecedent is reachable         |
 | other `invariant`, `onehot`, `mutex` | nothing               |
+
+`L_t == L_n` here is the flat counter's spelling of "the check edge". Under the pair encoding it
+is row 3 of the table in "Counter encoding", which carries `__fired` across unchanged; the
+guarantee this paragraph makes does not depend on which encoding a property got.
 
 Hand-written covers are for the scenarios that matter to a reader — back-to-back frames, the
 shortest bit period, a reset in the middle of one — not for repeating this.

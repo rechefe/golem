@@ -82,6 +82,12 @@ number from the justification, which runs to the end of the paragraph. So:
 > `divisor = 3` (`10T = 40` edges) runs to edge 42, and the idle edge `UTX-HSK-003` checks at
 > `k + 10T + 1` is edge 43.
 
+**A bound is read out of block specs and out of nothing else.** This file and `emet.md` are
+conventions, not block specs, so the example above is an illustration and binds nothing: it
+names a real requirement because the arithmetic has to be checkable, and where it and
+`uart_tx.md` disagree, **`uart_tx.md` wins** — that file states no bound, and `UTX-HSK-003` is
+proven unbounded. The same house rule `emet.md` keeps for its own illustrations.
+
 A number of edges, then why that number reaches the behaviour the check is about. Both halves
 are required: a bound with no justification is a spec bug, and so is a justification that does
 not name what the bound reaches — count the edges before writing the number, because a bound
