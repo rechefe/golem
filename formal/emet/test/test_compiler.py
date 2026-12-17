@@ -289,3 +289,79 @@ def test_invariant_implication_gets_a_fired_cover(tmp_path):
 def test_plain_invariant_gets_no_fired_cover(tmp_path):
     r = compile_prop(tmp_path, "property ABC-XXX-001 { invariant y || !y; }")
     assert "ABC_XXX_001__fired" not in r.compiled.verilog
+
+
+# ---- duplicate names, labels and tags (PR #30 review round 2, non-blocking 3) ----
+# Each diagnostic already existed; none of them had a test, which is exactly the
+# gap the reviewer named.
+
+def unit_md(unit_block, prop_body="property ABC-XXX-001 { invariant y; }"):
+    return f"""\
+## Interface
+
+```emet
+{unit_block}
+```
+
+### ABC-XXX-001 — placeholder
+
+```emet
+{prop_body}
+```
+"""
+
+
+def test_duplicate_port_name_in_unit_block_is_rejected(tmp_path):
+    md = unit_md("unit ABC dut {\n  clock clock;\n  in  a 4;\n  in  a 4;\n  out y 1;\n}")
+    with pytest.raises(EmetError, match="duplicate name 'a' in unit block"):
+        compile_one(tmp_path, md)
+
+
+def test_duplicate_unit_level_let_shadowing_a_port_is_rejected(tmp_path):
+    md = unit_md(
+        "unit ABC dut {\n  clock clock;\n  in  a 4;\n  out y 1;\n  let a = a + 4'd1;\n}"
+    )
+    with pytest.raises(EmetError, match="duplicate name 'a' in unit block"):
+        compile_one(tmp_path, md)
+
+
+def test_property_level_let_shadowing_a_unit_level_let_is_rejected(tmp_path):
+    md = unit_md(
+        "unit ABC dut {\n  clock clock;\n  in  a 4;\n  out y 1;\n  let s = a;\n}",
+        "property ABC-XXX-001 { let s = a; invariant y; }",
+    )
+    with pytest.raises(EmetError, match="duplicate name 's' in property"):
+        compile_one(tmp_path, md)
+
+
+def test_duplicate_property_label_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match="duplicates"):
+        compile_prop(
+            tmp_path,
+            "property ABC-XXX-001 { invariant y; }\nproperty ABC-XXX-001 { invariant !y; }",
+        )
+
+
+def test_duplicate_cover_tag_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match="duplicate cover tag 'dup'"):
+        compile_prop(
+            tmp_path,
+            "property ABC-XXX-001 { invariant y; "
+            "cover dup: a == 4'd1; cover dup: a == 4'd2; }",
+        )
+
+
+def test_oversized_sized_literal_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match="does not fit in 4 bits"):
+        compile_prop(tmp_path, "property ABC-XXX-001 { invariant a == 4'd20; }")
+
+
+def test_zero_replication_count_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match="replication count must be at least 1"):
+        compile_prop(tmp_path, "property ABC-XXX-001 { invariant {0{a[0]}} == 1'd0; }")
+
+
+def test_wide_reset_expression_is_rejected(tmp_path):
+    md = unit_md("unit ABC dut {\n  clock clock;\n  reset clear;\n  in  clear 2;\n  out y 1;\n}")
+    with pytest.raises(EmetError, match="reset expression.*1 bit"):
+        compile_one(tmp_path, md)

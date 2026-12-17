@@ -8,7 +8,8 @@ module emet_utx_formal (
     input wire valid,
     input wire [15:0] divisor
 );
-  wire tx, ready;
+  wire tx;
+  wire ready;
   golem_uart_tx dut (
       .clock(clock),
       .clear(clear),
@@ -28,7 +29,11 @@ module emet_utx_formal (
       .ready(ready),
       .emet_fail()
   );
-  reg emet_formal_past_valid = 1'b0;
-  always @(posedge clock) emet_formal_past_valid <= 1'b1;
-  always @(*) if (!emet_formal_past_valid) assume (clear);
+  reg emet_formal_past_valid  = 1'b0;
+  reg emet_formal_past_valid2 = 1'b0;
+  always @(posedge clock) begin
+    emet_formal_past_valid  <= 1'b1;
+    emet_formal_past_valid2 <= emet_formal_past_valid;
+  end
+  always @(*) if (!emet_formal_past_valid2) assume (clear);
 endmodule

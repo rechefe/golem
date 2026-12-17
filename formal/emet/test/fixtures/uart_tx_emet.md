@@ -1,14 +1,11 @@
-<!-- Fixture: spec/uart_tx.md as PR #21 (spec/20-uart-tx-emet) converts it, once
-     PR #18 (spec/emet.md) and #21 land. Copied verbatim so the compiler has a
-     real target to compile against without depending on either PR merging.
-
-     IT IS A COPY OF AN OPEN PR AND WILL ROT SILENTLY. Nothing compares it to
-     the branch it came from, so: resync it if #21 changes before merge, and
-     DELETE it once #21 lands -- from then on `make emet` compiles the real
-     spec/uart_tx.md and the tests that use this fixture should read that
-     instead (`git show origin/spec/20-uart-tx-emet:spec/uart_tx.md` is the
-     source). Keeping both would let the fixture quietly disagree with the
-     spec the monitors are actually generated from. -->
+<!-- Fixture: a pinned copy of spec/uart_tx.md's emet conversion (originally landed by
+     PR #21). PRs #18 and #21 are both merged now, so `formal/emet/generated/` is the
+     compiler's real output against the live spec/uart_tx.md -- this fixture is kept
+     anyway (README.md, "Status") as a regression target for the compiler's own pytest
+     suite that stays stable whatever spec/uart_tx.md does next. It is not
+     auto-compared to the live spec, so prose here may drift from it; a change that
+     affects what the compiler can exercise (an added property, pattern or cover) should
+     still be ported over by hand. -->
 
 
 # UART transmitter (`UTX`)
@@ -125,6 +122,7 @@ property UTX-HSK-002 {
 property UTX-HSK-003 {
   sample T = divisor + 1;
   at 10 * T + 1 after accept: ready;
+  cover back_to_back: $t == $n && valid;
 }
 ```
 

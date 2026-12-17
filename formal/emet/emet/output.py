@@ -47,9 +47,9 @@ def formal_harness(unit: ast.Unit, compiled: CompiledUnit, spec_rel=None) -> str
         lines.append(f"    input wire {w}{p.name},")
     lines[-1] = lines[-1].rstrip(",")
     lines.append(");")
-    if outs:
-        decl = ", ".join(p.name for p in outs)
-        lines.append(f"  wire {decl};")
+    for p in outs:
+        w = "" if p.width == 1 else f"[{p.width - 1}:0] "
+        lines.append(f"  wire {w}{p.name};")
     conn_list = [f".{unit.clock}({unit.clock})"] + [f".{p.name}({p.name})" for p in unit.ports]
     lines.append(f"  {unit.module} dut (")
     lines.append("      " + ",\n      ".join(conn_list))
@@ -60,12 +60,17 @@ def formal_harness(unit: ast.Unit, compiled: CompiledUnit, spec_rel=None) -> str
     lines.append("  );")
     if unit.reset is not None:
         # spec/emet.md's execution model starts every trace at edge 1 with
-        # nothing yet clocked; the monitor itself handles that (`emet_started`).
-        # The *design* has no such guarantee here -- unlike a real reset button,
-        # PDR is free to start it in any state -- so the harness (not the
-        # monitor: `emet.md` bans `assume` from emet itself) constrains the
-        # first sampled edge to be a reset edge, the same role
-        # `formal/uart_tx_props.v`'s `past_valid`/`assume` pair plays by hand.
+        # nothing yet clocked; the monitor itself handles that (`emet_started`,
+        # which reads 0 at edge 1 and 1 from edge 2 on). The *design* has no
+        # such guarantee here -- unlike a real reset button, PDR is free to
+        # start it in any state -- so the harness (not the monitor: `emet.md`
+        # bans `assume` from emet itself) constrains the sampled reset edges to
+        # be reset edges, the same role `formal/uart_tx_props.v`'s
+        # `past_valid`/`past_valid2`/`assume` trio plays by hand. One edge is
+        # not enough: a trigger that fires on `emet_started` (true only from
+        # edge 2 on) never fires if the reset assumption is dropped at edge 2,
+        # so the anchor must hold through edges 1 *and* 2 -- until
+        # `emet_started` would read 1.
         scope = {unit.clock: Sym("port", 1, 1, unit.clock)}
         scope.update({p.name: Sym("port", p.width, (1 << p.width) - 1, p.name) for p in unit.ports})
         # Already validated once by UnitCompiler; re-compiled here only to get
@@ -79,9 +84,13 @@ def formal_harness(unit: ast.Unit, compiled: CompiledUnit, spec_rel=None) -> str
             lr = ec.compile(let.expr)
             scope[let.name] = Sym("let", lr.width, lr.max_value, f"({lr.text})")
         reset_text = ec.compile(unit.reset).text
-        lines.append("  reg emet_formal_past_valid = 1'b0;")
-        lines.append(f"  always @(posedge {unit.clock}) emet_formal_past_valid <= 1'b1;")
-        lines.append(f"  always @(*) if (!emet_formal_past_valid) assume ({reset_text});")
+        lines.append("  reg emet_formal_past_valid  = 1'b0;")
+        lines.append("  reg emet_formal_past_valid2 = 1'b0;")
+        lines.append(f"  always @(posedge {unit.clock}) begin")
+        lines.append("    emet_formal_past_valid  <= 1'b1;")
+        lines.append("    emet_formal_past_valid2 <= emet_formal_past_valid;")
+        lines.append("  end")
+        lines.append(f"  always @(*) if (!emet_formal_past_valid2) assume ({reset_text});")
     lines.append("endmodule")
     return "\n".join(lines) + "\n"
 

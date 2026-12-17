@@ -48,35 +48,39 @@ through the pin-mapped top.
 
 ## 2. Build integration
 
-**Not currently wired into the root `Makefile`.** `Makefile` is outside every agent's lane
-(PLAN.md's "No owner gates"); the targets below describe what the compiler needs, and the
-exact diff adding them lives on **issue #50** for the owner to apply. Until then, run them
-directly: `python3 formal/emet/compile.py`, `python3 -m pytest formal/emet/test -q`.
+**Not wired into the root `Makefile` on `main` today.** `Makefile` is outside every agent's
+lane (PLAN.md's "No owner gates"); a prior round of this PR added the targets below directly
+and the reviewer rejected that as a lane violation (issue #78), so the hunk was reverted.
+Nothing in this list exists in the tree yet -- run the compiler and its tests directly:
+`python3 formal/emet/compile.py`, `python3 -m pytest formal/emet/test -q`. The owner should
+add:
 
-- The compiler lives in `formal/emet/`, invoked by `make emet` (root `Makefile`), which writes
-  `formal/emet/generated/`: one `emet_<unit>.v` monitor, one `emet_<unit>_formal.v` harness +
-  `emet_<unit>.sby` job, `tb_emet.vh` (sim wiring), `sim_sources.mk` (a fragment `test/Makefile`
-  includes), `covers.py` (cover-flag labels for cocotb) and `traceability.md` per unit found.
-- `check-emet-generated` (`git status --porcelain` after a fresh `make emet`, the same role
-  `check-generated` plays for `src/golem.v`) fails when a spec edit wasn't recompiled.
-  `git status`, not `git diff`: the monitor for a newly-added unit is an *untracked* file, which
-  `git diff` does not see.
-- `make emet-test` runs the compiler's own pytest suite. While `spec/` holds no emet blocks it
-  is the only thing that exercises the compiler at all, so it is a `make ci` step of its own
-  rather than something a developer remembers to run.
-- Ordering in `make ci`:
-  `rtl unit check-generated emet-test emet check-emet-generated sim formal` -- `emet` before
-  `sim`/`formal` because both harnesses consume its output.
-- **CI does not call `make ci`** (`.github/workflows/ci.yaml` calls the individual targets), so
-  none of the above runs in CI until `ci.yaml` is changed, which is outside this lane:
-  **issue #50**. Its artifact globs (`formal/*/engine_*/*.vcd`) also miss the generated jobs'
-  run directories under `formal/emet/generated/`.
-- `SBY_JOBS` picks up `formal/emet/generated/*.sby` alongside the hand-written `formal/*.sby`;
-  `make formal`'s recipe now `cd`s to each job's own directory (`dirname`) rather than assuming
-  every job lives flat in `formal/`.
-- `make clean` no longer deletes every top-level directory under `formal/` (that would delete
-  this compiler's own source tree, `formal/emet/`, along with SymbiYosys's work directories);
-  it excludes `formal/emet` and separately sweeps `formal/emet/generated/`'s own work dirs.
+- `make emet`, invoking the compiler in `formal/emet/`, writing `formal/emet/generated/`: one
+  `emet_<unit>.v` monitor, one `emet_<unit>_formal.v` harness + `emet_<unit>.sby` job,
+  `tb_emet.vh` (sim wiring), `sim_sources.mk` (a fragment `test/Makefile` would include),
+  `covers.py` (cover-flag labels for cocotb) and `traceability.md` per unit found.
+- `check-emet-generated`: `git status --porcelain` (not `git diff` -- the monitor for a
+  newly-added unit is an *untracked* file, which `git diff` does not see) after a fresh
+  `make emet`, the same role `check-generated` plays for `src/golem.v`. Should fail when a
+  spec edit wasn't recompiled.
+- `make emet-test`, running the compiler's own pytest suite (`formal/emet/test`). While
+  `spec/` holds only one emet-converted block, this suite is most of what exercises the
+  compiler, so it belongs in `make ci` rather than something a developer has to remember.
+- An ordering in `make ci` of `rtl unit check-generated emet-test emet check-emet-generated
+  sim formal` -- `emet` before `sim`/`formal`, since both harnesses consume its output.
+- `SBY_JOBS` to pick up `formal/emet/generated/*.sby` alongside the hand-written
+  `formal/*.sby`, with `make formal`'s recipe `cd`ing to each job's own directory
+  (`dirname`) rather than assuming every job lives flat in `formal/`.
+- `make clean` to keep deleting SymbiYosys's work directories without deleting this
+  compiler's own source tree: today `find formal -mindepth 1 -maxdepth 1 -type d -exec rm -rf
+  {} +` takes `formal/emet/` with it (`! -name emet`, plus a separate sweep of
+  `formal/emet/generated/`'s own work dirs, avoids that) -- **do not run `make clean` on this
+  branch**.
+
+None of this runs in CI regardless (`.github/workflows/ci.yaml` calls the individual targets,
+not `make ci`), and its artifact globs (`formal/*/engine_*/*.vcd`) would also miss the
+generated jobs' run directories under `formal/emet/generated/`. All of the above, including
+the `make clean` hazard, is tracked on **issue #50** for the owner.
 
 ## 3. What the two harnesses do with the monitor
 
@@ -102,11 +106,13 @@ directly: `python3 formal/emet/compile.py`, `python3 -m pytest formal/emet/test 
   reads as CI flake. A timeout weakens no property -- the obligation is unchanged and an
   expired job *fails* (`sby` exits 8, `DONE (TIMEOUT)`), it does not pass. The harness
   additionally
-  `assume`s the unit's `reset` expression at the first sampled edge -- emet itself has no
-  `assume` (a property must mean the same thing to both harnesses), but a *harness*-level
-  assumption about the environment's start state is exactly what the hand-written harness
-  already does, and without it PDR finds a trivial "reset never happened" counterexample against
-  `UTX_IDL_001` in frame 0.
+  `assume`s the unit's `reset` expression through edges 1 and 2 -- emet itself has no `assume`
+  (a property must mean the same thing to both harnesses), but a *harness*-level assumption
+  about the environment's start state is exactly what the hand-written harness already does.
+  One edge is not enough: `emet_started` (and so every trigger built on it) reads 0 at edge 1,
+  so a check anchored on it cannot fire there, and without the assumption surviving to edge 2
+  PDR finds a trivial "reset never happened" counterexample against `UTX_RST_001` instead of
+  proving it (reviewer finding B1, PR #30 round 2).
 
 ## 4. Proof feasibility of the emitted counters
 
@@ -128,18 +134,22 @@ so closing this gap is not a compiler fix -- it would mean either a `smtbmc` bou
 depth `spec/uart_tx.md` states and justifies (e.g. "40 > one full frame at divisor 3", the
 style `formal/uart_tx.sby`'s own comment already uses), or a language change (letting a property
 suggest an internal encoding) that is explicitly not the verifier's call under emet v0's freeze.
-Reported on issue #19 itself with this evidence, per the issue's own instruction, and now
-filed as **issue #49** (`agent:spec`), which lays out the three candidate homes for a stated
-depth; until it's resolved, a unit whose counters are this wide should keep its hand-written
-`formal/*.sby` alongside the generated one rather than replace it. The generated `prove` job's
-`timeout` (§3) is the harness-side half of this: it makes the non-convergence a red check that
-names the job instead of a silent hang, without pretending the property is proven.
+Reported on issue #19 itself with this evidence, per the issue's own instruction, and
+originally filed as issue #49 (`agent:spec`), which laid out the three candidate homes for a
+stated depth; #49 is now closed, and the live work continues as **#76** (spec: fixing
+`emet.md`'s counter-encoding clause ambiguities) and **#55**/**#58** (compiler: emit the
+`(bit, sub)` pair encoding for periodic counts instead of a flat counter -- #58 is a draft,
+blocked on #55's design settling). Until one of those lands, a unit whose counters are this
+wide should keep its hand-written `formal/*.sby` alongside the generated one rather than
+replace it. The generated `prove` job's `timeout` (§3) is the harness-side half of this: it
+makes the non-convergence a red check that names the job instead of a silent hang, without
+pretending the property is proven.
 
-Re-measured after the operand-widening fix (§7, which changes the emitted arithmetic): the four
-requirements that converge still converge, `abc pdr`, in under a second each with the three
-wide-counter properties removed -- `UTX-RST-001` (both properties), `UTX-IDL-001`,
-`UTX-HSK-001`, `UTX-HSK-004`. The `cover` task still passes with all 11 cover statements
-reached, none unreached.
+Re-measured after the operand-widening fix (§7, which changes the emitted arithmetic) and the
+reset-anchoring fix (§3, B1): the four requirements that converge still converge, `abc pdr`, in
+under a second each with the three wide-counter properties removed -- `UTX-RST-001` (both
+properties), `UTX-IDL-001`, `UTX-HSK-001`, `UTX-HSK-004`. The `cover` task still passes with
+all 12 cover statements reached, none unreached.
 
 ## 5. Traceability
 
