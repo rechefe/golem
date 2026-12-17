@@ -79,11 +79,23 @@ def formal_harness(unit: ast.Unit, compiled: CompiledUnit, spec_rel=None) -> str
         # text rather than referenced -- a reset expression is free to use one.
         # Any error still carries the spec file's own path and line (point 6),
         # never a placeholder.
-        ec = ExprCompiler(spec_rel or unit.module, scope)
+        hoisted = []
+
+        def hoist(width, text):
+            # Only a `/` or `%` whose divisor is wider than its dividend needs
+            # one (expr.py, `_divide`); the harness declares it beside the
+            # assume that reads it.
+            w = "" if width == 1 else f"[{width - 1}:0] "
+            name = f"emet_formal_wide_{len(hoisted) + 1}"
+            hoisted.append(f"  wire {w}{name} = {text};")
+            return name
+
+        ec = ExprCompiler(spec_rel or unit.module, scope, "unit_reset", None, hoist)
         for let in unit.lets:
             lr = ec.compile(let.expr)
             scope[let.name] = Sym("let", lr.width, lr.max_value, f"({lr.text})")
         reset_text = ec.compile(unit.reset).text
+        lines.extend(hoisted)
         lines.append("  reg emet_formal_past_valid  = 1'b0;")
         lines.append("  reg emet_formal_past_valid2 = 1'b0;")
         lines.append(f"  always @(posedge {unit.clock}) begin")

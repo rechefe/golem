@@ -64,7 +64,7 @@ def extract_blocks(spec_file: Path, rel: Path | None = None) -> list[EmetBlock]:
             m = REQ_ID_RE.search(line)
             section_id = m.group(1) if m else None
         if line == "```emet":
-            start = i + 1  # 1-based line number of the first content line
+            start = i + 1  # 1-based line number of the fence itself
             body_lines = []
             i += 1
             closed = False
@@ -81,6 +81,7 @@ def extract_blocks(spec_file: Path, rel: Path | None = None) -> list[EmetBlock]:
             blocks.append(
                 EmetBlock(
                     spec_file=spec_file,
+                    # the first content line, which the lexer takes as line 1
                     start_line=start + 1,
                     text="\n".join(body_lines),
                     section_id=section_id,

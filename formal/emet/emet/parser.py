@@ -127,7 +127,6 @@ class Parser:
         tok = self.expect_kw("let")
         name = self.expect_id().text
         self.expect_punct("=")
-        # '=' is not in PUNCT list (only used here); consume '=' specially.
         expr = self.parse_expr()
         self.expect_punct(";")
         return ast.LetDecl(name, expr, tok.line)
@@ -257,9 +256,14 @@ class Parser:
         cond = self.parse_binop(0)
         if self.at_punct("?"):
             tok = self.advance()
-            then = self.parse_implies()
+            # `->` "binds looser than everything else" (spec/emet.md,
+            # "Expressions"), so neither arm swallows one: `c ? a : b -> d` is
+            # `(c ? a : b) -> d`. The arms are themselves conditionals, which is
+            # what makes `?:` right-associative and `UTX-FRM-001`'s ten-way
+            # chain one expression.
+            then = self.parse_ternary()
             self.expect_punct(":")
-            els = self.parse_implies()
+            els = self.parse_ternary()
             return ast.ETernary(cond, then, els, tok.line)
         return cond
 
@@ -273,9 +277,16 @@ class Parser:
             left = ast.EBinop(tok.text, left, right, tok.line)
         return left
 
+    # `& | ^` are "each **both** a binary operator and a unary reduction, as in
+    # Verilog, told apart by position" (spec/emet.md, "Expressions"). Position
+    # is exactly where recursive descent is: parse_unary is only reached where
+    # an operand is expected, so `a & b` takes the binary branch in parse_binop
+    # and `a & &b` takes this one for its right operand.
+    UNARY = ("!", "~", "&", "|", "^")
+
     def parse_unary(self):
         tok = self.peek()
-        if tok.kind == "punct" and tok.text in ("!", "~"):
+        if tok.kind == "punct" and tok.text in self.UNARY:
             self.advance()
             operand = self.parse_unary()
             return ast.EUnop(tok.text, operand, tok.line)

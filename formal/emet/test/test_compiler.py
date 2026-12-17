@@ -1,7 +1,10 @@
-"""Compiler self-tests. These don't depend on spec/ being converted to emet
-yet (issue #19: spec/emet.md and spec/uart_tx.md's emet blocks are still on
-unmerged spec PRs #18/#21) -- they build a small repo_root fixture per test
-and drive the compiler exactly as `make emet` will once that content lands.
+"""Compiler self-tests.
+
+Each test builds a small repo_root fixture of its own and drives the compiler
+the way `compile.py` drives it, so none of them depends on the state of the
+real `spec/` tree -- except through `fixtures/uart_tx_emet.md`, a pinned copy
+of the emet blocks `spec/uart_tx.md` carries (#21), kept as a regression target
+for the worked example `spec/emet.md` is written against.
 """
 
 import subprocess
@@ -21,7 +24,7 @@ UTX_MD = (REPO_ROOT / "formal" / "emet" / "test" / "fixtures" / "uart_tx_emet.md
 
 def make_repo(tmp_path, uart_tx_md, extra_files=None):
     spec = tmp_path / "spec"
-    spec.mkdir()
+    spec.mkdir(exist_ok=True)   # a test may build two fixtures in one tmp_path
     (spec / "README.md").write_text(
         "# fixture\n\n## Files\n\n"
         "| File          | Block                |\n"
@@ -60,14 +63,27 @@ def test_counter_widths_match_worked_example(tmp_path):
     assert "reg [19:0] UTX_HSK_003_t = 0, UTX_HSK_003_n = 0;" in v  # 10*T + 1
 
 
+def test_wn_is_the_maximums_width_not_the_counts_own(tmp_path):
+    """The one place width and maximum are allowed to disagree. `10 * T + 1`
+    has "its own 22-bit structural width" (spec/emet.md) and a maximum of
+    655361, so the expression is 22 bits and `L_t`/`L_n` are 20. Narrowing
+    loses nothing: every maximum fits the width its shape gives it."""
+    r = compile_one(tmp_path, UTX_MD)
+    v = r.compiled.verilog
+    assert "wire [21:0] UTX_HSK_003_count = " in v
+    assert "reg [19:0] UTX_HSK_003_t = 0, UTX_HSK_003_n = 0;" in v
+    assert "UTX_HSK_003_n <= UTX_HSK_003_count[19:0];" in v
+
+
 def test_sample_used_live_in_count_not_via_stale_register(tmp_path):
     """The count is evaluated at the firing edge, same edge the sample latches;
     it must inline the sample's defining expression, not reference the sample's
     register (which still holds the previous firing's value at that edge)."""
     r = compile_one(tmp_path, UTX_MD)
     v = r.compiled.verilog
-    assert "UTX_HSK_002_n <= (((4'd10) * ({{3{1'b0}}, (({1'b0, divisor}) + (1'd1))})));" in v
-    assert "UTX_HSK_002_s_T" not in v.split("UTX_HSK_002_n <=")[1].split(";")[0]
+    count = "wire [20:0] UTX_HSK_002_count = ((4'd10) * ({{4{1'b0}}, (({1'b0, divisor}) + (1'd1))}));"
+    assert count in v
+    assert "UTX_HSK_002_s_T" not in count
 
 
 def test_generated_verilog_is_syntactically_valid_under_both_ifdef_branches(tmp_path):
@@ -198,12 +214,11 @@ def test_bit_select_needs_a_name_on_its_left(tmp_path):
         compile_prop(tmp_path, "property ABC-XXX-001 { invariant (a + b)[0] == 1'd0; }")
 
 
-def test_multiply_uses_exact_max_value_not_operand_bit_growth(tmp_path):
-    """10 * a (a is 4 bits, max 15) should be sized for max 150, i.e. 8 bits,
-    not the structural 4+4=8... pick an example where the two disagree."""
+def test_wn_comes_from_the_counts_maximum(tmp_path):
+    """`Wn` is "the number of bits the maximum of a pattern's `<count>` needs".
+    max(3 * a) = 3 * 15 = 45 -> 6 bits. A naive "unsized literal is 32 bits"
+    rule would force this to 32+4=36 bits instead."""
     r = compile_prop(tmp_path, "property ABC-XXX-001 { hold 3 * a after clear: y; }")
-    # max(3*a) = 3*15 = 45 -> 6 bits. A naive "unsized literal is 32 bits"
-    # rule would force this to 32+4=36 bits instead.
     assert "reg [5:0] ABC_XXX_001_t = 0, ABC_XXX_001_n = 0;" in r.compiled.verilog
 
 
@@ -365,3 +380,214 @@ def test_wide_reset_expression_is_rejected(tmp_path):
     md = unit_md("unit ABC dut {\n  clock clock;\n  reset clear;\n  in  clear 2;\n  out y 1;\n}")
     with pytest.raises(EmetError, match="reset expression.*1 bit"):
         compile_one(tmp_path, md)
+
+
+# ---- `/` and `%` owe a `__range` check too (PR #30 review round 3, blocking 1) ----
+# spec/emet.md: "`a / b` and `a % b` carry a `__range` check that `b` is at
+# least 1, the same shape a subtraction's has."
+
+def test_division_emits_a_range_check(tmp_path):
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { invariant (a / b) == 4'd0; }")
+    v = r.compiled.verilog
+    assert "__range" in v
+    assert "(b) >= 1" in v
+
+
+def test_modulo_emits_a_range_check(tmp_path):
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { invariant (a % b) == 4'd0; }")
+    assert "(b) >= 1" in r.compiled.verilog
+
+
+def test_modulo_maximum_is_the_dividends(tmp_path):
+    """"`a - b`, `a / b` and `a % b` take max_a" -- an overestimate for `%`
+    where max_b - 1 is below max_a, which "widens `Wn` and never narrows it"."""
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { hold a % b after clear: y; }")
+    assert "reg [3:0] ABC_XXX_001_t = 0, ABC_XXX_001_n = 0;" in r.compiled.verilog
+
+
+def test_a_divisor_wider_than_its_dividend_keeps_the_dividends_width(tmp_path):
+    """`a / b` is wa bits however wide `b` is, but Verilog evaluates it at
+    max(L(a), L(b)); the named wire is what lets the result be narrowed back
+    to the width emet gives it (a part-select needs a name, not an
+    expression)."""
+    md = unit_md(
+        "unit ABC dut {\n  clock clock;\n  reset clear;\n  in clear 1;\n"
+        "  in n 2;\n  in d 8;\n  out y 1;\n}",
+        "property ABC-XXX-001 { hold n / d after clear: y; }",
+    )
+    r = compile_one(tmp_path, md)
+    v = r.compiled.verilog
+    assert "wire [7:0] emet_wide_1 = (({{6{1'b0}}, n}) / (d));" in v
+    assert "wire [1:0] ABC_XXX_001_count = (emet_wide_1[1:0]);" in v
+
+
+# ---- a `__range` is live wherever its own expression is evaluated ----
+# (PR #30 review round 3, blocking 2; spec/emet.md's per-position table)
+
+def window_of(verilog, label):
+    """The window of the one check named `label`, read back off the formal
+    branch of its emitted `always` block."""
+    for line in verilog.splitlines():
+        if f") {label}: assert (" in line:
+            return line.split("if (", 1)[1].rsplit(f") {label}: assert (", 1)[0]
+    raise AssertionError(f"no check named {label} in\n{verilog}")
+
+
+def test_a_triggers_range_check_is_live_at_emet_started(tmp_path):
+    """The row with teeth: pinned to the property's window, "the underflow that
+    *suppressed* the firing is never reported", because the window that firing
+    would have opened never opens."""
+    r = compile_prop(
+        tmp_path, "property ABC-XXX-001 { hold 4 after (a - b) > 4'd0: y; }")
+    assert window_of(r.compiled.verilog,
+                     "emet_range_1_ABC_XXX_001_trigger__range") == "emet_started"
+
+
+def test_a_counts_range_check_is_live_at_the_firing_edge(tmp_path):
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { hold a - b after clear: y; }")
+    assert window_of(r.compiled.verilog,
+                     "emet_range_1_ABC_XXX_001_count__range") == "ABC_XXX_001_fire"
+
+
+def test_a_hold_conditions_range_check_is_live_over_the_window(tmp_path):
+    r = compile_prop(
+        tmp_path, "property ABC-XXX-001 { hold 4 after clear: (a - b) == 4'd0; }")
+    assert window_of(r.compiled.verilog,
+                     "emet_range_1_ABC_XXX_001__range") == "ABC_XXX_001_live"
+
+
+def test_an_at_conditions_range_check_is_live_at_the_check_edge(tmp_path):
+    r = compile_prop(
+        tmp_path, "property ABC-XXX-001 { at 4 after clear: (a - b) == 4'd0; }")
+    assert window_of(r.compiled.verilog, "emet_range_1_ABC_XXX_001__range") == \
+        "ABC_XXX_001_live && ABC_XXX_001_t == ABC_XXX_001_n"
+
+
+def test_a_covers_range_check_is_live_over_the_cover_window(tmp_path):
+    """"a divide by zero in a scenario one asked to see is still a divide by
+    zero" -- and the cover window is `L_busy`, not the property's own."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { hold 4 after clear: y; cover c: (a - b) == 4'd0; }",
+    )
+    assert window_of(r.compiled.verilog,
+                     "emet_range_1_ABC_XXX_001_cover_c__range") == "ABC_XXX_001_busy"
+
+
+def test_a_stable_subjects_range_check_is_live_at_the_firing_edge_and_live(tmp_path):
+    r = compile_prop(
+        tmp_path, "property ABC-XXX-001 { stable a - b after clear until y; }")
+    assert window_of(r.compiled.verilog, "emet_range_1_ABC_XXX_001_value__range") == \
+        "(emet_started && (clear)) || (ABC_XXX_001_live)"
+
+
+def test_a_stable_releases_range_check_is_live_over_busy(tmp_path):
+    """`L_busy` and not `L_live`: the release is read at the reset-cancel edge
+    that the `stable` check itself excludes."""
+    r = compile_prop(
+        tmp_path, "property ABC-XXX-001 { stable y after clear until (a - b) == 4'd0; }")
+    assert window_of(r.compiled.verilog,
+                     "emet_range_1_ABC_XXX_001_release__range") == "ABC_XXX_001_busy"
+
+
+def test_a_unit_level_let_is_live_at_its_uses_windows(tmp_path):
+    """A `let` "has no window of its own, only its uses'", so the check lands
+    in the window of the property that mentions it -- never at `1'b1`, where
+    edge 1 checks nothing (spec/emet.md, "The trace starts at edge 1")."""
+    md = unit_md(
+        "unit ABC dut {\n  clock clock;\n  reset clear;\n  in clear 1;\n"
+        "  in a 4;\n  in b 4;\n  out y 1;\n  let d = a - b;\n}",
+        "property ABC-XXX-001 { hold 4 after clear: d == 4'd0; }",
+    )
+    r = compile_one(tmp_path, md)
+    assert window_of(r.compiled.verilog,
+                     "emet_range_1_unit_d__range") == "ABC_XXX_001_live"
+
+
+def test_a_let_used_twice_is_one_check_over_both_windows(tmp_path):
+    """"one operator is one check whatever its window: a subtraction inside a
+    `let` used in two positions is one check, over the `||` of their
+    windows"."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { let k = a - b; hold k after clear: k >= 4'd1; }",
+    )
+    v = r.compiled.verilog
+    assert v.count("emet_range_1_ABC_XXX_001_k__range: assert") == 1
+    assert "emet_range_2" not in v
+    assert window_of(v, "emet_range_1_ABC_XXX_001_k__range") == \
+        "(ABC_XXX_001_fire) || (ABC_XXX_001_live)"
+
+
+def test_the_unit_resets_range_check_is_live_at_emet_started(tmp_path):
+    """The row that "carries the highest stakes": an x in `emet_reset` makes
+    every triggered window x, and only a check at `emet_started` still runs."""
+    md = unit_md(
+        "unit ABC dut {\n  clock clock;\n  reset (a - b) == 4'd0;\n"
+        "  in a 4;\n  in b 4;\n  out y 1;\n}",
+        "property ABC-XXX-001 { invariant y; }",
+    )
+    r = compile_one(tmp_path, md)
+    assert window_of(r.compiled.verilog, "emet_range_1_unit_reset__range") == "emet_started"
+
+
+# ---- the reductions (PR #30 review round 3, blocking 3) ----
+# "The three reductions `&a`, `|a`, `^a` are the only way to collapse a vector
+# to one bit without comparing it, and are what "Conditions are one bit" sends
+# a wider expression to."
+
+@pytest.mark.parametrize("op", ["&", "|", "^"])
+def test_reductions_are_one_bit_conditions(tmp_path, op):
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { invariant %sa; }" % op)
+    assert f"({op}(a))" in r.compiled.verilog
+
+
+def test_a_reduction_is_told_from_the_binary_operator_by_position(tmp_path):
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { invariant (a & b) == 4'd0 && &a; }")
+    v = r.compiled.verilog
+    assert "((a) & (b))" in v      # binary
+    assert "(&(a))" in v            # reduction
+
+
+def test_a_reduction_of_a_wide_value_really_reduces(tmp_path):
+    """`&a` with a = 15 is 1 and with a = 5 is 0; a monitor that dropped the
+    reduction and compared `a != 0` would pass both."""
+    assert run_monitor(tmp_path, "property ABC-XXX-001 { invariant &a; }", "4'd15", "4'd0")
+    assert not run_monitor(tmp_path, "property ABC-XXX-001 { invariant &a; }", "4'd5", "4'd0")
+
+
+# ---- widths are structural (PR #30 review round 3, blocking 4) ----
+
+def test_replication_of_a_sum_keeps_the_sums_structural_width(tmp_path):
+    """"A width is a property of an expression's shape and never of the values
+    it can take": `a + 0` is 5 bits, so `{2{a + 0}}` is 10 and at a = 1 its
+    value is 33. Sized from the value range instead, the two are 4 and 8 bits
+    and the value is 17."""
+    assert run_monitor(tmp_path, "property ABC-XXX-001 { invariant {2{a + 0}} == 33; }",
+                       "4'd1", "4'd0")
+
+
+def test_a_sample_keeps_its_expressions_structural_width(tmp_path):
+    """The other half of the same divergence: `a + 0` is 5 bits, so `S[4]` is a
+    bit the sample has (and is 0), not an out-of-range select."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample S = a + 0; hold 4 after clear: S[4] == 1'd0; }",
+    )
+    assert "reg [4:0] ABC_XXX_001_s_S;" in r.compiled.verilog
+
+
+def test_concat_maximum_is_compositional(tmp_path):
+    """"`{a, b}` is max_a * 2^wb + max_b" -- so a replication of a one-bit zero
+    has maximum 0 and sizes `Wn` from the other operand alone."""
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { hold {2{1'b0}} + a after clear: y; }")
+    # max = 0 + 15 = 15 -> 4 bits. The all-ones reading of {2{1'b0}} would make
+    # it 3 + 15 = 18 -> 5.
+    assert "reg [3:0] ABC_XXX_001_t = 0, ABC_XXX_001_n = 0;" in r.compiled.verilog
+
+
+def test_implication_binds_looser_than_the_conditional(tmp_path):
+    """"It binds looser than everything else", so `c ? a : b -> d` is
+    `(c ? a : b) -> d` and not `c ? a : (b -> d)`."""
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { invariant y ? y : y -> y; }")
+    assert "(!(((y) ? (y) : (y))))" in r.compiled.verilog

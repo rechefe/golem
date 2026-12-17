@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""The emet compiler CLI: `make emet` runs this to regenerate everything
-under formal/emet/generated/ from the emet blocks in spec/*.md.
+"""The emet compiler CLI: `python3 formal/emet/compile.py` regenerates
+everything under formal/emet/generated/ from the emet blocks in spec/*.md.
+
+There is no `make emet` target yet -- `Makefile` is outside every agent's lane,
+and the targets that should wrap this are tracked for the owner on issue #50
+(README.md section 2).
 
 See spec/emet.md for the language and formal/emet/README.md for the
 compiler's own design decisions.
