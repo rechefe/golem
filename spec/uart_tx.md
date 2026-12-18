@@ -8,8 +8,8 @@ with a programmable bit period.
 
 Checks in this file are written in emet (`emet.md`); the two requirements that keep a prose
 **Acceptance** line are `UTX-RST-002` and `UTX-FRM-002`, and each says below why it must. Both
-are about the harness rather than the block. **Note** paragraphs are explanatory and never
-checks, as `README.md` defines them.
+*checks* are about the harness rather than the block. **Note** paragraphs are explanatory and
+never checks, as `README.md` defines them.
 
 This file states no **Proof bound** (`README.md`, "Proof obligations"), so every emet check in it
 is discharged by an unbounded proof. The Acceptance lines of `UTX-RST-002` and `UTX-FRM-002` are
@@ -78,14 +78,34 @@ true at the next edge, so the check lands on the first edge after the *last* edg
 ### UTX-RST-002 — Traces begin in reset
 
 **Statement**: In every trace presented to a checker of this block, `clear = 1` is sampled at
-edge 1 and at edge 2. A harness may hold `clear` for longer; the anchor is those two edges.
+edge 1 and at edge 2 of that trace. A harness may hold `clear` for longer; the anchor is those
+two edges.
 
-**Acceptance**: every harness for this block asserts `clear` at edges 1 and 2 of every trace —
-a formal harness as an assumption its proofs take, a simulation harness as the reset it drives
-before anything else — and therefore rejects a substitute design that holds `ready = 0` and
-`tx = 0` at every edge up to and including the first edge after the harness's initial `clear`
-run, whatever its inputs, and follows the rest of this file from the next edge on. A harness
-under which that design passes has not anchored the trace and does not check this block.
+A harness *presents* a trace to a checker from a chosen edge of its run onwards — that edge is
+edge 1 of the presented trace — and at no earlier edge of the run may that checker read a
+`UTX-*` check or a `UTX-*` firing occur. The choice is the harness's, so this requirement is
+satisfied in one of exactly two ways:
+
+- A harness whose checks are a compiled emet monitor has no choice: every property in the unit
+  is live from edge 2 of the run and fires with no regard for the harness (`emet.md`, "The
+  execution model"), so edge 1 of the trace it presents is edge 1 of its run, and it satisfies
+  this requirement only by holding `clear = 1` at the run's first two edges. Only a harness
+  that drives `golem_uart_tx.clear` itself can do that; see the carve-out Note below.
+- A harness that reads every check under its own control chooses a later edge: any edge at
+  which `clear = 1` is sampled and at whose next edge `clear = 1` is sampled too, having read
+  no `UTX-*` check before it.
+
+**Acceptance**: every harness for this block establishes the anchor — a formal harness as an
+assumption its proofs take, a simulation harness as the reset it drives before it reads any
+check — and therefore rejects a substitute design that holds `ready = 0` and `tx = 0` at every
+edge up to and including the first edge after the harness's initial `clear` run, whatever its
+inputs, and follows the rest of this file from the next edge on. A harness under which that
+design passes has not anchored the trace and does not check this block. The proofs that take
+the anchor as an assumption are every `UTX-*` assertion `formal/uart_tx.sby` discharges over
+`formal/uart_tx_props.v`, all of which are proven under that harness's two-edge `clear` assume;
+of those, `UTX-IDL-001` is the one that fails on a correct block without edge 1, and
+`UTX-RST-001` — and through it `UTX-HSK-004` — is the one that stops firing at all without
+edge 2.
 
 **This requirement has no emet block, and must not be given one.** Its check *is* the
 constraint rather than a property the block owes, which is test 2 of `README.md`, "Which check a
@@ -110,7 +130,10 @@ run — edge 3 if the harness releases `clear` there. *Edge 1* anchors the state
 checked edge reads: `UTX-IDL-001` is an `invariant` and is live from edge 2, and under formal
 the values at edge 2 come from whatever initial state the engine chose, so `ready = 1` with
 `tx = 0` there is a spurious failure of a correct block. Edge 2 anchors the firing; edge 1
-anchors what that firing's edge sees.
+anchors what that firing's edge sees. Both reasons are about a compiled monitor, the strictest
+reader of the two routes; the Statement asks the same two edges of every harness so that the
+anchor has one form, and so that a harness which later gains a monitor does not have to change
+its reset to keep it.
 
 **Note**: the floor of two edges is not a claim about how long this block takes to reset, and
 the two numbers are not to be reconciled. One asserted edge is enough for the block to reach its
@@ -118,11 +141,41 @@ reset state — that is `UTX-RST-001`, and what `top.md`'s `TOP-RST-001` rests o
 edge is what makes `UTX-RST-001` *fire* in a compiled monitor, so a harness does not trim its
 initial `clear` run to the block's reset latency.
 
-**Note**: both harnesses in the tree satisfy this requirement. `formal/uart_tx_props.v` assumes
-`clear` while fewer than two edges have passed, so every trace its `.sby` job proves over
-carries `clear` at edges 1 and 2; `test/test.py`'s shared `reset()` holds `rst_n = 0` across
-five clock edges, which covers edges 1 and 2 and more. Those files are the verifier's lane, and
-this is the ID they cite for it.
+**Note**: the carve-out for a harness that does not drive `clear`. `clear` is not `rst_n`:
+`top.md`'s `TOP-RST-001` makes every block's `clear` the inverse of `rst_n` *after* that input's
+depth-2 synchroniser, so `clear` carries 1 during cycle `c+2` for every cycle `c` in which the
+pad carries 0, and `TOP-RST-006` leaves that chain's two stages unreset because they are the
+source of `clear`. A harness that reaches `clear` only through the chain therefore cannot assert
+it at the first two edges of its run at all — the value there is a power-up value no stimulus
+reaches — and the first route above is closed to it. It takes the second, presenting its trace
+from the first edge at which `clear = 1` is sampled: hold `rst_n = 0` long enough that `clear`
+carries 1 across two consecutive cycles, and read no `UTX-*` check before the first of them.
+`TOP-RST-001`'s own Acceptance line certifies exactly such a trace, with the pad low for at
+least one cycle and then high, so the two requirements ask for the same stimulus and not for
+different ones.
+
+**Note**: a consequence for the plan in `formal/uart_tx.sby` to retire `uart_tx_props.v` in
+favour of a generated `emet_utx` monitor. That monitor takes the first route by construction, so
+it satisfies this requirement bound to `golem_uart_tx` at the block level and cannot satisfy it
+bound inside the top level. Nor would the failure be loud: `unit UTX` declares `reset clear`,
+and with the chain unreset `clear` is x at the run's first edges in simulation. That is the
+`reset` row of `emet.md`, "Expressions" — its range-check table and the paragraph under it,
+which calls that row the highest-stakes one: `emet_reset` x makes `L_live` x while a firing is
+outstanding, so every triggered check in the unit stops checking while `emet_fail` stays 0,
+and formal, having no x, proves them all. What makes that paragraph's own example loud — a
+range check on the division, live at `emet_started` in both harnesses — has no analogue here,
+because `clear` is x by the harness's wiring and not by an operator a spec wrote.
+
+**Note**: both harnesses in the tree satisfy this requirement, by the two routes above.
+`formal/uart_tx_props.v` drives `golem_uart_tx.clear` itself and assumes it while fewer than two
+edges have passed, so every trace its `.sby` job proves over carries `clear` at edges 1 and 2 of
+the run — the first route. `test/test.py` reaches `clear` only through the `rst_n` chain and
+takes the second: its shared `reset()` holds the pad at 0 across the run's first five cycles
+and returns two edges after releasing it, so under `TOP-RST-001` `clear` carries 1 across five
+consecutive cycles, every one of them before the first `UTX-*` check any test in that file
+reads. This requirement needs two of the five. The claim rests on when the pad is held, never
+on `rst_n` and `clear` being one signal. Those files are the verifier's lane, and this is the
+ID they cite for it.
 
 **Note**: this is what gives `UTX-HSK-004` a base case, and with it the whole file.
 `UTX-RST-001` puts `ready = 1` at the first edge after the initial `clear` run; `UTX-HSK-004`
