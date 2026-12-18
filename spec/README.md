@@ -8,7 +8,7 @@ checks against it; nothing here is inferred from the RTL.
 | File          | Block                                          |
 |---------------|------------------------------------------------|
 | `uart_tx.md`  | UART transmitter (Hardcaml gate block)         |
-| `top.md`      | Tiny Tapeout top-level pin mapping             |
+| `top.md`      | Tiny Tapeout top level: pin map, clock, reset, synchronisers, pad latency |
 | `emet.md`     | emet: the property language checks are written in (not a block) |
 
 ## Conventions
@@ -55,6 +55,74 @@ they are converted file by file, and until a file is converted its Acceptance li
 checks. Which files those are — and which carry prose by decision rather than by backlog — is
 "Which files carry emet" below; the test that decides any one requirement is the section before
 it.
+
+**Proof obligations** apply to the checks a formal tool discharges by proving an assertion: an
+emet block, or a hand-written monitor's asserts. An **Acceptance** line is discharged some other
+way — by simulation, by the flow, or by inspecting the harness itself: a pin map, a synthesis
+constraint, a prohibition on what the harness may assume (`UTX-FRM-002`, discharged by the formal
+harness carrying no assumes on the named ports). None of those carries a proof obligation and
+none takes a Proof bound.
+
+Every check that does carry one is discharged by an **unbounded** proof unless the block spec
+says otherwise, and it says otherwise in one place only — a **Proof bound** line. The line sits
+in the block's preamble, where it binds every proof obligation in the file, or directly under one
+requirement, where it binds that requirement's check alone and overrides the preamble's for that
+requirement. At most one of each; two preamble bounds, or two under one requirement, is a spec
+bug.
+
+**The line has exactly one form**, because a generated job reads its depth from it (below) and a
+tool cannot be asked to parse an example:
+
+> `**Proof bound**: <N> edges — <justification>`
+
+`<N>` is a decimal integer, the word `edges` follows it literally, and an em dash separates the
+number from the justification, which runs to the end of the paragraph. So:
+
+> **Proof bound**: 43 edges — the earliest accept edge is edge 2, so one full frame at
+> `divisor = 3` (`10T = 40` edges) runs to edge 42, and the idle edge `UTX-HSK-003` checks at
+> `k + 10T + 1` is edge 43.
+
+**A bound is read out of block specs and out of nothing else.** This file and `emet.md` are
+conventions, not block specs, so the example above is an illustration and binds nothing: it
+names a real requirement because the arithmetic has to be checkable, and where it and
+`uart_tx.md` disagree, **`uart_tx.md` wins** — that file states no bound, and `UTX-HSK-003` is
+proven unbounded. The same house rule `emet.md` keeps for its own illustrations.
+
+A number of edges, then why that number reaches the behaviour the check is about. Both halves
+are required: a bound with no justification is a spec bug, and so is a justification that does
+not name what the bound reaches — count the edges before writing the number, because a bound
+one edge short of the behaviour it names is the error this line exists to catch. Count them
+**from the start of the trace, not from the trigger**: the number is an absolute position, so a
+justification that reasons from a firing edge has to add that edge's own position back on, as
+the example above does.
+
+The unit is edges, because that is the unit every requirement in a block spec is written in, and
+**edge e is SymbiYosys step e-1**: edges are numbered from 1 here, steps from 0 there. So a
+Proof bound of N edges is `depth N`, which explores steps 0 through N-1 — the trace up to and
+including edge N. The translation is stated rather than left to the reader, because a bound is
+useless if the number is right and the depth is one short.
+
+This line is the whole of PLAN.md's "proven unbounded, or to a stated depth justified in the
+spec", and it governs **the job that discharges a check's assertions**: that job, generated or
+hand-written, takes its depth from here and from nowhere else. It does not govern a `cover`
+task. A cover discharges no check, so it can never be "unbounded" and always needs a depth; how
+deep to look for a witness is the verifier's call, and `formal/*.sby` carries it without the
+spec saying anything.
+
+A stated bound is discharged by a **bounded model check** to that depth, not by a bounded
+induction: an unbounded proof that will not converge does not become a bounded one by being cut
+short, it just fails. Which mode and engine deliver that is the verifier's lane, and the names a
+`.sby` uses are not the spec's business; what the spec fixes is the depth and what it has to
+reach.
+
+Two consequences, both deliberate:
+
+- A Proof bound is **not a check** and never replaces one. It bounds how far the check named
+  above it is proven, and a requirement still has exactly one emet block or one Acceptance
+  line.
+- A `prove` job that will not converge where the spec states no bound is **a defect to report,
+  not a bound to invent**. The bound is the spec's call, because it is the spec that knows which
+  traces matter; an agent that meets a non-converging proof opens an issue against the block.
 
 ## Which check a requirement gets
 
@@ -136,7 +204,7 @@ Statement rather than the Statement itself: a frame on `uo_out[0]` at 434 cycles
 `golem_uart_tx`'s own ports — test 5 as well, and the reason an emet block here would be a
 second copy of a `UTX-*` property rather than a check of the wiring. (#53 withdraws
 `TOP-PIN-001` and restates `TOP-CLK-001` as one clock domain, moving `clear` to `TOP-RST-001`;
-the tests reach the same answer for both, and for the 25 requirements it adds.)
+the tests reach the same answer for both, and for the 25 requirements it adds beside them.)
 
 Every shape a `TOP-*` Statement takes fails at least one test — plus one case that is not a
 shape at all, a clause sitting inside a requirement that fails, which the whole-rule keeps
@@ -166,12 +234,13 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
 - **Anything stated at a signal the top level does not expose** — `clear`; a synchroniser
   stage; "the value the core reads during cycle `c+d`"; a core path's own cost `N`, which the
   block providing the path states. Test 3: none of these is a port of `tt_um_rechefe_golem`.
-- **An output pin's reset value, holding "until" a named cause** — `uio_oe`, `uio_out`, `ATTN`
-  and MISO out of reset. The *shape* is writable: an `at` property anchoring the value, plus a
-  value-triggered `stable` that re-arms while the value holds, which is how `UTX-RST-001` and
-  `UTX-HSK-004` cover `ready` between them (`emet.md`, "Limitations of v0"). Test 3 is what
-  stops it here, not the shape — the anchor is `clear` and the releases are causes `SEQ-*` and
-  `FIF-*` own, and none of those is a port of `tt_um_rechefe_golem`.
+- **An output pin's reset value, holding "until" a named cause** — `uio_oe`, `uio_out`, `ATTN`,
+  MISO and the output-only protocol and trace pins out of reset. The *shape* is writable: an
+  `at` property anchoring the value, plus a value-triggered `stable` that re-arms while the
+  value holds, which is how `UTX-RST-001` and `UTX-HSK-004` cover `ready` between them
+  (`emet.md`, "Limitations of v0"). Test 3 is what stops it here, not the shape — the anchor is
+  `clear` and the releases are causes `SEQ-*` and `FIF-*` own, and none of those is a port of
+  `tt_um_rechefe_golem`.
 
 So the whole file stays in one check language rather than mixing two. The open emet holes do
 not decide this either way: the initial-state anchor (#22) and the proof bound (#49) are both
