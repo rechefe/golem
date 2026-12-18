@@ -106,16 +106,16 @@ edge up to and including the first edge after the harness's initial `clear` run,
 inputs, and follows the rest of this file from the next edge on. A harness under which that
 design passes has not anchored the trace and does not check this block. The proofs that take
 the anchor as an assumption are every `UTX-*` assertion `formal/uart_tx.sby` discharges over
-`formal/uart_tx_props.v`: each of them is proven only under that harness's two-edge `clear`
-assume, so each takes the whole anchor, and dropping the assume reopens all of them. What those
-assertions rest on is *edge 1*, which fixes the state their first checked edge reads — without
-it the engine chooses the state at edge 2, and `UTX_IDL_001` and `UTX_HSK_004` each fail there on
-a correct block, the second being the one an unanchored job reports first. *Edge 2* is not what
-those assertions rest on: that harness gates `UTX_RST_001_tx` and
-`UTX_RST_001_ready` on a *registered* `clear`, so they fire at edge 2 even when `clear` was
-sampled at edge 1 alone, and it asserts `UTX_HSK_004` globally rather than reaching it through an
-`UTX-RST-001` firing. Edge 2 is what the compiled monitor meant to replace that file needs; the
-Note below on why both edges are load-bearing says why.
+`formal/uart_tx_props.v`: each is proven under that harness's two-edge `clear` assume and none of
+them is proven without it. What those assertions rest on is *edge 1*, which fixes the state their
+first checked edge reads: without it the engine chooses the state at edge 2, and two of them fail
+there on a correct block — `UTX_IDL_001`, because the engine may choose `ready = 1` with
+`tx = 0`, and `UTX_HSK_004`, because it asserts `ready` at an edge where the engine may have
+chosen `ready = 0`. *Edge 2* is not what any of them rests on: that harness gates
+`UTX_RST_001_tx` and `UTX_RST_001_ready` on a *registered* `clear`, so both are checked at edge 2
+even when `clear` was sampled at edge 1 alone, and it asserts `UTX_HSK_004` globally rather than
+reaching it through an `UTX-RST-001` firing. Edge 2 is what the compiled monitor meant to replace
+that file needs; the Note below on why both edges are load-bearing says why.
 
 **This requirement has no emet block, and must not be given one.** Its check *is* the
 constraint rather than a property the block owes, which is test 2 of `README.md`, "Which check a
