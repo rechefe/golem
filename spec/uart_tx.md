@@ -109,9 +109,9 @@ the anchor as an assumption are every `UTX-*` assertion `formal/uart_tx.sby` dis
 `formal/uart_tx_props.v`: each of them is proven only under that harness's two-edge `clear`
 assume, so each takes the whole anchor, and dropping the assume reopens all of them. What those
 assertions rest on is *edge 1*, which fixes the state their first checked edge reads — without
-it the engine chooses the state at edge 2, and `UTX_IDL_001` and `UTX_HSK_004` fail there on a
-correct block, as can `UTX_HSK_002` and `UTX_FRM_001` once an accept edge is manufactured at
-edge 1. *Edge 2* is not what those assertions rest on: that harness gates `UTX_RST_001_tx` and
+it the engine chooses the state at edge 2, and `UTX_IDL_001` and `UTX_HSK_004` each fail there on
+a correct block, the second being the one an unanchored job reports first.
+*Edge 2* is not what those assertions rest on: that harness gates `UTX_RST_001_tx` and
 `UTX_RST_001_ready` on a *registered* `clear`, so they fire at edge 2 even when `clear` was
 sampled at edge 1 alone, and it asserts `UTX_HSK_004` globally rather than reaching it through an
 `UTX-RST-001` firing. Edge 2 is what the compiled monitor meant to replace that file needs; the
