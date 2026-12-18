@@ -78,21 +78,23 @@ true at the next edge, so the check lands on the first edge after the *last* edg
 ### UTX-RST-002 — Traces begin in reset
 
 **Statement**: In every trace presented to a checker of this block, `clear = 1` is sampled at
-edge 1 and at edge 2 of that trace. A harness may hold `clear` for longer; the anchor is those
-two edges.
+edge 1 and at edge 2 of that trace. A harness *presents* a trace to a checker from a chosen edge
+of its run onwards: that edge is edge 1 of the presented trace, and at no earlier edge of the run
+does that checker read a `UTX-*` check or a `UTX-*` firing occur. A harness may hold `clear` for
+longer; the anchor is those two edges.
 
-A harness *presents* a trace to a checker from a chosen edge of its run onwards — that edge is
-edge 1 of the presented trace — and at no earlier edge of the run does that checker read a
-`UTX-*` check, nor does a `UTX-*` firing occur. The choice is the harness's, so this
-requirement is satisfied in one of exactly two ways:
+**Note**: which edge a harness presents from is the harness's choice, and that is what makes the
+Statement satisfiable by either kind of harness there is — a checker either can be withheld or
+cannot, and the two cases exhaust it:
 
-- A harness whose checks are a compiled emet monitor has no choice: every property in the unit
-  is live from edge 2 of the run and fires with no regard for the harness (`emet.md`, "The
-  execution model"), so edge 1 of the trace it presents is edge 1 of its run, and it satisfies
-  this requirement only by holding `clear = 1` at the run's first two edges. Only a harness
-  that drives `golem_uart_tx.clear` itself can do that; see the carve-out Note below.
-- A harness that reads every check under its own control may choose any later edge: any edge at
-  which `clear = 1` is sampled and at whose next edge `clear = 1` is sampled too, having read
+- A harness that **cannot** withhold its checks — they are live from edge 2 of the run and fire
+  with no regard for the harness — has no choice: edge 1 of the trace it presents is edge 1 of
+  its run, so it satisfies the Statement only by holding `clear = 1` at the run's first two
+  edges. A compiled emet monitor is always of this kind (`emet.md`, "The execution model"), and
+  so is a hand-written monitor whose asserts are not gated on harness state. Only a harness that
+  drives `golem_uart_tx.clear` itself can anchor such a run; see the carve-out Note below.
+- A harness that **reads every check under its own control** may choose any later edge: any edge
+  at which `clear = 1` is sampled and at whose next edge `clear = 1` is sampled too, having read
   no `UTX-*` check before it.
 
 **Acceptance**: every harness for this block establishes the anchor — a formal harness as an
@@ -102,10 +104,16 @@ edge up to and including the first edge after the harness's initial `clear` run,
 inputs, and follows the rest of this file from the next edge on. A harness under which that
 design passes has not anchored the trace and does not check this block. The proofs that take
 the anchor as an assumption are every `UTX-*` assertion `formal/uart_tx.sby` discharges over
-`formal/uart_tx_props.v`, all of which are proven under that harness's two-edge `clear` assume;
-of those, `UTX-IDL-001` is the one that fails on a correct block without edge 1, and
-`UTX-RST-001` — and through it `UTX-HSK-004` — is the one that stops firing at all without
-edge 2.
+`formal/uart_tx_props.v`: each of them is proven only under that harness's two-edge `clear`
+assume, so each takes the whole anchor, and dropping the assume reopens all of them. What those
+assertions rest on is *edge 1*, which fixes the state their first checked edge reads — without
+it the engine chooses the state at edge 2, and `UTX_IDL_001` and `UTX_HSK_004` fail there on a
+correct block, as can `UTX_HSK_002` and `UTX_FRM_001` once an accept edge is manufactured at
+edge 1. *Edge 2* is not what those assertions rest on: that harness gates `UTX_RST_001_tx` and
+`UTX_RST_001_ready` on a *registered* `clear`, so they fire at edge 2 even when `clear` was
+sampled at edge 1 alone, and it asserts `UTX_HSK_004` globally rather than reaching it through an
+`UTX-RST-001` firing. Edge 2 is what the compiled monitor meant to replace that file needs, which
+the Note below argues.
 
 **This requirement has no emet block, and must not be given one.** Its check *is* the
 constraint rather than a property the block owes, which is test 2 of `README.md`, "Which check a
@@ -122,7 +130,8 @@ checks at edge 6, where the mutant still holds `ready = 0`; a mutant pinned to e
 passed by exactly those harnesses, and would then condemn a harness that satisfies this
 requirement.
 
-**Note**: both edges are load-bearing, and for different reasons. *Edge 2* is what emet needs:
+**Note**: for a compiled monitor — the strictest reader of the two routes — both edges are
+load-bearing, and for different reasons. *Edge 2* is what emet needs:
 no firing happens at edge 1 (`emet.md`, "The execution model"), so `clear` at edge 1 alone
 triggers nothing and `UTX-RST-001` never fires. With `clear` at edges 1 and 2, `UTX-RST-001`
 fires at edge 2 and its check lands at the first edge after the last edge of the initial `clear`
@@ -130,10 +139,10 @@ run — edge 3 if the harness releases `clear` there. *Edge 1* anchors the state
 checked edge reads: `UTX-IDL-001` is an `invariant` and is live from edge 2, and under formal
 the values at edge 2 come from whatever initial state the engine chose, so `ready = 1` with
 `tx = 0` there is a spurious failure of a correct block. Edge 2 anchors the firing; edge 1
-anchors what that firing's edge sees. Both reasons are about a compiled monitor, the strictest
-reader of the two routes; the Statement asks the same two edges of every harness so that the
-anchor has one form, and so that a harness which later gains a monitor does not have to change
-its reset to keep it.
+anchors what that firing's edge sees. The Statement asks the same two edges of every harness,
+including the hand-written one in the tree today that needs only the first of them, so that the
+anchor has one form and a harness which later gains a monitor does not have to change its reset
+to keep it.
 
 **Note**: the floor of two edges is not a claim about how long this block takes to reset, and
 the two numbers are not to be reconciled. One asserted edge is enough for the block to reach its
@@ -157,14 +166,18 @@ different ones.
 **Note**: a consequence for the plan in `formal/uart_tx.sby` to retire `uart_tx_props.v` in
 favour of a generated `emet_utx` monitor. That monitor takes the first route by construction, so
 it satisfies this requirement bound to `golem_uart_tx` at the block level and cannot satisfy it
-bound inside the top level. Nor would the failure be loud: `unit UTX` declares `reset clear`,
-and with the chain unreset `clear` is x at the run's first edges in simulation. That is the
-`reset` row of `emet.md`, "Expressions" — its range-check table and the paragraph under it,
-which calls that row the highest-stakes one: `emet_reset` x makes `L_live` x while a firing is
-outstanding, so every triggered check in the unit stops checking while `emet_fail` stays 0,
-and formal, having no x, proves them all. What makes that paragraph's own example loud — a
-range check on the division, live at `emet_started` in both harnesses — has no analogue here,
-because `clear` is x by the harness's wiring and not by an operator a spec wrote.
+bound inside the top level. Nor would what goes wrong there be legible: `unit UTX` declares
+`reset clear`, and with the chain unreset `clear` is x at the run's first edges in simulation.
+That is the `reset` row of `emet.md`, "Expressions" — its range-check table and the paragraph
+under it, which calls that row the highest-stakes one: `emet_reset` x makes `L_live` x while a
+firing is outstanding, so every *triggered* check in the unit stops checking while `emet_fail`
+stays 0, and formal, having no x, proves them all. The trace does not pass in silence, though:
+`UTX-IDL-001` is an `invariant`, whose window is `emet_started`, so it goes on checking, which is
+what that same paragraph says catches such a trace — and in a top-level simulation the unit's own
+outputs are x at the run's first edges anyway, the hypothesis that section names and hands to the
+harness. So the likely report is a loud x-failure of `UTX-IDL-001` at edge 2 naming neither the
+unreset chain that caused it nor the triggered checks that went quiet beside it. Loud and
+misattributed, not silent, and it argues for the same conclusion.
 
 **Note**: both harnesses in the tree satisfy this requirement, by the two routes above.
 `formal/uart_tx_props.v` drives `golem_uart_tx.clear` itself and assumes it while fewer than two

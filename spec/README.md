@@ -60,8 +60,9 @@ it.
 emet block, or a hand-written monitor's asserts. An **Acceptance** line is discharged some other
 way — by simulation, by the flow, or by inspecting the harness itself: a pin map, a synthesis
 constraint, a prohibition on what the harness may assume (`UTX-FRM-002`, discharged by the formal
-harness carrying no assumes on the named ports), an anchor the harness must establish
-(`UTX-RST-002`, discharged by that same harness carrying one — the two-edge `clear` assume).
+harness carrying no assumes on the named ports), an anchor every harness must establish
+(`UTX-RST-002`, discharged by reading what each harness drives before its first check — a
+two-edge `clear` assume in the formal one, a held reset in the simulation one).
 None of those carries a proof obligation and none takes a Proof bound.
 
 Every check that does carry one is discharged by an **unbounded** proof unless the block spec
