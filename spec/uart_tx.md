@@ -91,8 +91,10 @@ cannot, and the two cases exhaust it:
   with no regard for the harness — has no choice: edge 1 of the trace it presents is edge 1 of
   its run, so it satisfies the Statement only by holding `clear = 1` at the run's first two
   edges. A compiled emet monitor is always of this kind (`emet.md`, "The execution model"), and
-  so is a hand-written monitor whose asserts are not gated on harness state. Only a harness that
-  drives `golem_uart_tx.clear` itself can anchor such a run; see the carve-out Note below.
+  so is a hand-written monitor whose asserts a harness cannot hold back — a gate that only makes
+  them live from edge 2, as `formal/uart_tx_props.v`'s `past_valid` does, is not holding one
+  back. Only a harness that drives `golem_uart_tx.clear` itself can anchor such a run; see the
+  carve-out Note below.
 - A harness that **reads every check under its own control** may choose any later edge: any edge
   at which `clear = 1` is sampled and at whose next edge `clear = 1` is sampled too, having read
   no `UTX-*` check before it.
@@ -112,8 +114,8 @@ correct block, as can `UTX_HSK_002` and `UTX_FRM_001` once an accept edge is man
 edge 1. *Edge 2* is not what those assertions rest on: that harness gates `UTX_RST_001_tx` and
 `UTX_RST_001_ready` on a *registered* `clear`, so they fire at edge 2 even when `clear` was
 sampled at edge 1 alone, and it asserts `UTX_HSK_004` globally rather than reaching it through an
-`UTX-RST-001` firing. Edge 2 is what the compiled monitor meant to replace that file needs, which
-the Note below argues.
+`UTX-RST-001` firing. Edge 2 is what the compiled monitor meant to replace that file needs; the
+Note below on why both edges are load-bearing says why.
 
 **This requirement has no emet block, and must not be given one.** Its check *is* the
 constraint rather than a property the block owes, which is test 2 of `README.md`, "Which check a
