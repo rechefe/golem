@@ -8,8 +8,8 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge
 
-# test/Makefile:11 and .github/workflows/gds.yaml's gl_test job set this for the gate-level
-# run; unset (RTL) is everything else, including plain `make sim`.
+# Read by test/Makefile:11; supplied by the gl_test action in .github/workflows/gds.yaml for
+# the gate-level run. Unset (RTL) is everything else, including plain `make sim`.
 GATES = os.environ.get("GATES") == "yes"
 
 # Simulated clock period. Every check below counts clock *cycles*, never nanoseconds, so this
@@ -20,7 +20,7 @@ GATES = os.environ.get("GATES") == "yes"
 # three tests at 0.00 ns.
 CLOCK_NS = 20
 
-# TOP-PIN-001 (Withdrawn 2026-12-13) states the gate's bit period as `divisor`, and
+# TOP-PIN-001 (Withdrawn 2026-12-13) states the gate's bit period via its `divisor`, and
 # UTX-FRM-001's frame makes the period `T = divisor + 1` cycles. The tests derive T from the
 # DUT rather than naming it: `measure_cycles_per_bit` reads it off `uo_out[0]`, and
 # `test_bit_period_tracks_divisor` cross-checks it against the `divisor` port of the UART
@@ -89,7 +89,8 @@ async def measure_cycles_per_bit(dut):
     dut.uio_in.value = 0
 
     # An unbounded divisor would be a hung test, not a failing one; 2**16 - 1 is the widest
-    # `divisor` the UART takes (UTX-FRM-002), and nine of its bit times bound the start bit.
+    # `divisor` the UART takes (its 16-bit width, spec/uart_tx.md's interface table), and nine
+    # of its bit times bound the start bit.
     limit = 9 * (1 << 16)
     await wait_for(dut, lambda d: tx(d) == 0, limit, "the start bit")
     low = 0
