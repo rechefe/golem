@@ -82,16 +82,16 @@ edge 1 and at edge 2 of that trace. A harness may hold `clear` for longer; the a
 two edges.
 
 A harness *presents* a trace to a checker from a chosen edge of its run onwards — that edge is
-edge 1 of the presented trace — and at no earlier edge of the run may that checker read a
-`UTX-*` check or a `UTX-*` firing occur. The choice is the harness's, so this requirement is
-satisfied in one of exactly two ways:
+edge 1 of the presented trace — and at no earlier edge of the run does that checker read a
+`UTX-*` check, nor does a `UTX-*` firing occur. The choice is the harness's, so this
+requirement is satisfied in one of exactly two ways:
 
 - A harness whose checks are a compiled emet monitor has no choice: every property in the unit
   is live from edge 2 of the run and fires with no regard for the harness (`emet.md`, "The
   execution model"), so edge 1 of the trace it presents is edge 1 of its run, and it satisfies
   this requirement only by holding `clear = 1` at the run's first two edges. Only a harness
   that drives `golem_uart_tx.clear` itself can do that; see the carve-out Note below.
-- A harness that reads every check under its own control chooses a later edge: any edge at
+- A harness that reads every check under its own control may choose any later edge: any edge at
   which `clear = 1` is sampled and at whose next edge `clear = 1` is sampled too, having read
   no `UTX-*` check before it.
 
