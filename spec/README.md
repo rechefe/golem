@@ -181,8 +181,9 @@ turns away, inside one requirement instead of across two.
 **emet is the default.** A block spec with no row here carries an emet block wherever the tests
 above allow one, so a missing row is not an open question; a row is how a **file-wide**
 exception gets recorded, and nothing else. A single requirement that keeps prose is recorded at
-that requirement — `uart_tx.md` has no row, and its one prose check, `UTX-FRM-002`, says why in
-its own text. `emet.md` has no row because it is not a block spec (see **Files**).
+that requirement — `uart_tx.md` has no row, and each of its two prose checks, `UTX-RST-002` and
+`UTX-FRM-002`, says why in its own text. `emet.md` has no row because it is not a block spec
+(see **Files**).
 
 ### Why `top.md` is prose
 
@@ -242,9 +243,10 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
   `clear` and the releases are causes `SEQ-*` and `FIF-*` own, and none of those is a port of
   `tt_um_rechefe_golem`.
 
-So the whole file stays in one check language rather than mixing two. The open emet holes do
-not decide this either way: the initial-state anchor (#22) and the proof bound (#49) are both
-real, but every Statement above fails a test that neither of them touches, so closing both
-would leave the file exactly where it is. A different answer needs a change to emet — an
-`assume`, or a way to name a signal below the top level's own ports — and not a conversion pass
-over the file.
+So the whole file stays in one check language rather than mixing two. The two emet holes this
+paragraph used to name as open did not decide it either way, and both are now closed: the
+initial-state anchor is stated as a requirement with a prose **Acceptance** line (`uart_tx.md`'s
+`UTX-RST-002`), and a proof depth is the **Proof bound** line of "Conventions" above. Every
+Statement above fails a test that neither of them touches, so closing both left the file exactly
+where it is. A different answer needs a change to emet — an `assume`, or a way to name a signal
+below the top level's own ports — and not a conversion pass over the file.

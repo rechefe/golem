@@ -6,15 +6,16 @@ GDS flow end to end. It will be replaced by a sequencer program once the sequenc
 Transmits one byte as an 8N1 frame (1 start bit, 8 data bits LSB first, 1 stop bit, no parity)
 with a programmable bit period.
 
-Checks in this file are written in emet (`emet.md`); `UTX-FRM-002` is the one requirement that
-keeps a prose **Acceptance** line, and says below why it must. **Note** paragraphs are
-explanatory and never checks, as `README.md` defines them.
+Checks in this file are written in emet (`emet.md`); the two requirements that keep a prose
+**Acceptance** line are `UTX-RST-002` and `UTX-FRM-002`, and each says below why it must. Both
+are about the harness rather than the block. **Note** paragraphs are explanatory and never
+checks, as `README.md` defines them.
 
 This file states no **Proof bound** (`README.md`, "Proof obligations"), so every emet check in it
-is discharged by an unbounded proof. `UTX-FRM-002`'s Acceptance line is not a proof obligation
-and takes no bound, as that section says. Unbounded is reachable despite `UTX-HSK-003`'s count
-reaching 655361 because the three counts over `T` are periodic in it; see the Note under
-`UTX-HSK-003`.
+is discharged by an unbounded proof. The Acceptance lines of `UTX-RST-002` and `UTX-FRM-002` are
+not proof obligations and take no bound, as that section says. Unbounded is reachable despite
+`UTX-HSK-003`'s count reaching 655361 because the three counts over `T` are periodic in it; see
+the Note under `UTX-HSK-003`.
 
 ## Interface
 
@@ -73,6 +74,69 @@ property UTX-RST-001.ready { at 1 after clear: ready; }
 **Note**: the trigger is the reset itself, and a firing is cancelled when `clear` is still
 true at the next edge, so the check lands on the first edge after the *last* edge of a run of
 `clear` — which is what the statement means by "the first edge after".
+
+### UTX-RST-002 — Traces begin in reset
+
+**Statement**: In every trace presented to a checker of this block, `clear = 1` is sampled at
+edge 1 and at edge 2. A harness may hold `clear` for longer; the anchor is those two edges.
+
+**Acceptance**: every harness for this block asserts `clear` at edges 1 and 2 of every trace —
+a formal harness as an assumption its proofs take, a simulation harness as the reset it drives
+before anything else — and therefore rejects a substitute design that holds `ready = 0` and
+`tx = 0` at every edge up to and including the first edge after the harness's initial `clear`
+run, whatever its inputs, and follows the rest of this file from the next edge on. A harness
+under which that design passes has not anchored the trace and does not check this block.
+
+**This requirement has no emet block, and must not be given one.** Its check *is* the
+constraint rather than a property the block owes, which is test 2 of `README.md`, "Which check a
+requirement gets": a check that is the constraint "keeps its Acceptance line, and names the
+proofs that take it as an assumption", which the line above does. emet has nothing to write it
+with — there is no `assume` (`emet.md`, "What emet is, and what it is not") — and the Statement
+quantifies over the traces a harness presents rather than describing one trace, which no
+property inside a trace can see.
+
+**Note**: the mutant in the Acceptance line is phrased against the harness's initial `clear`
+run and not against a fixed edge, so it stays rejected under every run length the Statement
+allows. Under a harness that releases `clear` at edge 6, `UTX-RST-001`'s surviving firing
+checks at edge 6, where the mutant still holds `ready = 0`; a mutant pinned to edge 3 would be
+passed by exactly those harnesses, and would then condemn a harness that satisfies this
+requirement.
+
+**Note**: both edges are load-bearing, and for different reasons. *Edge 2* is what emet needs:
+no firing happens at edge 1 (`emet.md`, "The execution model"), so `clear` at edge 1 alone
+triggers nothing and `UTX-RST-001` never fires. With `clear` at edges 1 and 2, `UTX-RST-001`
+fires at edge 2 and its check lands at the first edge after the last edge of the initial `clear`
+run — edge 3 if the harness releases `clear` there. *Edge 1* anchors the state that the first
+checked edge reads: `UTX-IDL-001` is an `invariant` and is live from edge 2, and under formal
+the values at edge 2 come from whatever initial state the engine chose, so `ready = 1` with
+`tx = 0` there is a spurious failure of a correct block. Edge 2 anchors the firing; edge 1
+anchors what that firing's edge sees.
+
+**Note**: the floor of two edges is not a claim about how long this block takes to reset, and
+the two numbers are not to be reconciled. One asserted edge is enough for the block to reach its
+reset state — that is `UTX-RST-001`, and what `top.md`'s `TOP-RST-001` rests on — but the second
+edge is what makes `UTX-RST-001` *fire* in a compiled monitor, so a harness does not trim its
+initial `clear` run to the block's reset latency.
+
+**Note**: both harnesses in the tree satisfy this requirement. `formal/uart_tx_props.v` assumes
+`clear` while fewer than two edges have passed, so every trace its `.sby` job proves over
+carries `clear` at edges 1 and 2; `test/test.py`'s shared `reset()` holds `rst_n = 0` across
+five clock edges, which covers edges 1 and 2 and more. Those files are the verifier's lane, and
+this is the ID they cite for it.
+
+**Note**: this is what gives `UTX-HSK-004` a base case, and with it the whole file.
+`UTX-RST-001` puts `ready = 1` at the first edge after the initial `clear` run; `UTX-HSK-004`
+arms there and pins `ready` to the next accept edge; `UTX-HSK-002` and `UTX-HSK-003` carry it
+across a frame and hand it back at k+10T+1, where `UTX-HSK-004` re-arms. Every edge after the
+initial `clear` run is covered, so a design that holds `ready = 0` until the first `clear` —
+which satisfies every emet property in this file on its own — is rejected by `UTX-RST-001`
+instead.
+
+**Note**: a requirement of this shape carries an **Acceptance** line and no emet property, so
+what catches a harness that stops asserting `clear` at those edges is a reviewer reading that
+line, not a tool; nothing downstream should assume otherwise. Whether an ID with no property of
+its own can satisfy `PLAN.md`'s per-block definition of done is issue #84, an owner's question
+and not this file's.
 
 ### UTX-IDL-001 — Idle line is high
 
@@ -153,15 +217,15 @@ went high through the next accept edge. UTX-RST-001 anchors it at the first edge
 `clear` edge and UTX-HSK-003 restores it at k+10T+1, where this property re-arms. So from any
 edge at which `ready = 1`, every later edge at which no frame is in progress is covered.
 
-**Note**: *from any edge at which `ready = 1`* is the whole of the claim, and this file does
-not say that such an edge exists. Every trigger here requires `ready = 1`, directly or through
-`accept`; UTX-RST-001 supplies one only at an edge that follows a `clear` edge, and emet has
-no `assume` with which to require that a trace contains one (`emet.md`, "Limitations of v0").
-A design that held `ready = 0` from edge 1 until the first `clear` would therefore satisfy
-every emet property in this file. Until emet can anchor an initial state, that anchor is an
-obligation on the harness — begin the trace with `clear` asserted — discharged today by
-`formal/uart_tx_props.v` and **not** by anything in this file. Where it should live in the MAS
-is issue #22; carrying it forward when that harness retires is issue #23.
+**Note**: *from any edge at which `ready = 1`* is the whole of the claim, so this property is
+only as strong as the guarantee that such an edge exists. Every trigger in this file requires
+`ready = 1`, directly or through `accept`; UTX-RST-001 supplies one only at an edge that follows
+a `clear` edge, and emet has no `assume` with which to require that a trace contains one
+(`emet.md`, "Limitations of v0"). The edge is supplied instead by UTX-RST-002, which puts
+`clear` at edges 1 and 2 of every trace: UTX-RST-001 fires at edge 2, so `ready = 1` at the
+first edge after the initial `clear` run — edge 3 if the harness releases `clear` there. That
+anchor is an obligation on the harness, written here as a requirement so that it has an ID to
+cite and cannot be dropped silently; UTX-RST-002 says why it cannot be an emet block instead.
 
 ### UTX-FRM-001 — Frame waveform
 
