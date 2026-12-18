@@ -2,9 +2,15 @@
 # cocotb tests for the Tiny Tapeout top (spec/top.md) through the real pins.
 # Runs on RTL (`make sim`) and on the gate-level netlist (GATES=yes, in the gds workflow).
 
+import os
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge
+
+# test/Makefile:11 and .github/workflows/gds.yaml's gl_test job set this for the gate-level
+# run; unset (RTL) is everything else, including plain `make sim`.
+GATES = os.environ.get("GATES") == "yes"
 
 # Simulated clock period. Every check below counts clock *cycles*, never nanoseconds, so this
 # only scales simulated time; the board clock itself (info.yaml `clock_hz`, src/config.json
@@ -14,12 +20,13 @@ from cocotb.triggers import ClockCycles, FallingEdge
 # three tests at 0.00 ns.
 CLOCK_NS = 20
 
-# TOP-PIN-001 states the gate's bit period as `divisor`, and UTX-FRM-001's frame makes the
-# period `T = divisor + 1` cycles. The tests derive T from the DUT rather than naming it:
-# `measure_cycles_per_bit` reads it off `uo_out[0]`, and `test_bit_period_tracks_divisor`
-# cross-checks it against the `divisor` port of the UART instance inside the top. A literal
-# here would have to be edited in lockstep with `rtl/src/top.ml`'s `gate_divisor` -- different
-# lane, different PR -- so neither change could land first (#8/#25, #26/#28).
+# TOP-PIN-001 (Withdrawn 2026-12-13) states the gate's bit period as `divisor`, and
+# UTX-FRM-001's frame makes the period `T = divisor + 1` cycles. The tests derive T from the
+# DUT rather than naming it: `measure_cycles_per_bit` reads it off `uo_out[0]`, and
+# `test_bit_period_tracks_divisor` cross-checks it against the `divisor` port of the UART
+# instance inside the top. A literal here would have to be edited in lockstep with
+# `rtl/src/top.ml`'s `gate_divisor` -- different lane, different PR -- so neither change could
+# land first (#8/#25, #26/#28).
 DIVISOR_PATH = ("user_project", "golem_uart_tx", "divisor")
 
 # A frame is 10 bit times, so no bounded wait below needs more than a few frames.
@@ -71,10 +78,10 @@ async def wait_for(dut, predicate, limit, what):
 
 
 async def measure_cycles_per_bit(dut):
-    """TOP-PIN-001: derive the bit period T from the DUT's own output, so no cycle count is
-    written down here. Sending 0x00 holds tx low for the start bit plus eight zero data bits --
-    nine bit times exactly, by UTX-FRM-001's frame -- so the low interval divided by nine is T.
-    Leaves the DUT idle and ready, with the frame finished."""
+    """TOP-PIN-001 (Withdrawn 2026-12-13): derive the bit period T from the DUT's own output,
+    so no cycle count is written down here. Sending 0x00 holds tx low for the start bit plus
+    eight zero data bits -- nine bit times exactly, by UTX-FRM-001's frame -- so the low
+    interval divided by nine is T. Leaves the DUT idle and ready, with the frame finished."""
     await FallingEdge(dut.clk)
     dut.ui_in.value = 0x00
     dut.uio_in.value = 1
@@ -125,7 +132,7 @@ async def send_and_capture(dut, byte, cycles_per_bit):
 
 @cocotb.test()
 async def test_reset_idle(dut):
-    """TOP-CLK-001 / UTX-RST-001: after reset the line idles high and ready is set."""
+    """TOP-RST-001 / UTX-RST-001: after reset the line idles high and ready is set."""
     await reset(dut)
     assert tx(dut) == 1
     assert ready(dut) == 1
@@ -136,14 +143,19 @@ async def test_reset_idle(dut):
 
 @cocotb.test()
 async def test_bit_period_tracks_divisor(dut):
-    """TOP-PIN-001: the bit period observed at the pins is `divisor + 1` cycles, with
-    `divisor` read from the UART instance the top wires up -- the only check anywhere that
-    ties the top level's bit period to the divisor the generator chose (nothing in `make unit`
-    or `make formal` pins `gate_divisor`; see the N3 finding on PR #26). On the flattened
-    gate-level netlist there is no divisor signal to read, and the measurement stands alone."""
+    """TOP-PIN-001 (Withdrawn 2026-12-13): the bit period observed at the pins is
+    `divisor + 1` cycles, with `divisor` read from the UART instance the top wires up -- the
+    only check anywhere that ties the top level's bit period to the divisor the generator
+    chose (nothing in `make unit` or `make formal` pins `gate_divisor`; see the N3 finding on
+    PR #26). On the flattened gate-level netlist there is no divisor signal to read, and the
+    measurement stands alone."""
     await reset(dut)
     cycles_per_bit = await measure_cycles_per_bit(dut)
     divisor = gate_divisor(dut)
+    assert GATES or divisor is not None, (
+        "no divisor at " + ".".join(DIVISOR_PATH) + " in the RTL build -- "
+        "the hierarchy moved; fix the path, do not fall through"
+    )
     if divisor is None:
         dut._log.info(
             "no readable divisor port (flattened netlist); measured %d cycles per bit",
@@ -158,7 +170,8 @@ async def test_bit_period_tracks_divisor(dut):
 
 @cocotb.test()
 async def test_frames_on_pins(dut):
-    """TOP-PIN-001: bytes appear on uo_out[0] as 8N1 frames at `divisor + 1` cycles per bit."""
+    """TOP-PIN-001 (Withdrawn 2026-12-13): bytes appear on uo_out[0] as 8N1 frames at
+    `divisor + 1` cycles per bit."""
     await reset(dut)
     cycles_per_bit = await measure_cycles_per_bit(dut)
     for byte in (0x55, 0xA5, 0x00, 0xFF, 0x3C):
