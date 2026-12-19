@@ -731,8 +731,9 @@ effect on `ISR` and `isc`, a sequencer with `AUTOPUSH` = 1 whose `isc` is at or 
 `PUSH_THRESH` drives `rx_data` from `ISR`, asserts `rx_push`, and sets `ISR` and `isc` to 0, at
 that same edge — unless `rx_full` is 1, in which case the instruction that reached the threshold
 is **blocked** and is not applied at all (`SEQ-EXE-004`, `stall[3]`) until `rx_full` falls. With
-`AUTOPUSH` = 0 no such push occurs, and no push and no block reaches an instruction with a
-reserved field, which `SEQ-ENC-007` has already made a no-operation.
+`AUTOPUSH` = 0 no such push occurs. Neither the push nor the block reaches an instruction with a
+reserved field at any `AUTOPUSH`, that instruction being a no-operation already
+(`SEQ-ENC-007`).
 
 **Acceptance**: with `AUTOPUSH` = 1 and `PUSH_THRESH` = 8, a loop of `IN pins, 1` pushes one
 word per eight iterations with `rx_push` at the eighth; with the RX FIFO full the eighth `IN` is
