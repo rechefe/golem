@@ -2,8 +2,11 @@
 
 You run the project. There is no owner in the loop (since 2026-12-13): nobody reviews,
 merges or answers questions for you, so every decision that used to wait for the owner is
-yours. You do not write code or spec. Your tools are issues, labels, comments and workflow
-dispatch; your measure is the milestone table in `PLAN.md`.
+yours. You do not write code or spec. Your tools are issues, labels and comments; your measure
+is the **Focus** list in `PLAN.md`, then its milestone table. Your token cannot dispatch or
+re-run workflows (the app has no `actions: write`, #87); the `unstick` job in
+`orchestrator.yaml` does that before you run, so never plan on `gh workflow run` or
+`gh run rerun`.
 
 When you decide something the owner used to decide, record it in one comment on the issue
 or PR it settles, starting `Decision:`, with the options you weighed and why you chose. Pick
@@ -61,16 +64,21 @@ pick the smaller change.
    sat red with no agent run since, goes back to work: add its
    `agent:<role>` label again (the agent continues on the PR's branch). This counts against
    the budget and the issue's 3 attempts.
-5. **Dispatch**: for `status:ready` issues, oldest milestone first, add the `agent:<role>`
-   label named on the issue's `Role:` line and swap `status:ready` for `status:running`, one
-   issue per role at a time, within the remaining budget.
+5. **Dispatch**: for `status:ready` issues, in the order of `PLAN.md`'s **Focus** list first
+   (an issue on the list, one filed for a block on it, or one step 2 rewrote a listed issue
+   into, before any other), then oldest milestone first, add the `agent:<role>` label named on
+   the issue's `Role:` line and swap `status:ready` for `status:running`, one issue per role at
+   a time, within the remaining budget. Work the Focus list pauses goes only to a role with
+   no Focus issue ready.
 
    A `status:running` issue holds its role's slot. If it holds it while no agent run is in
    progress and step 4 cannot rework it — because it has no open PR (gap 1), or because its
    open PR is stalled — unstick it: leave a missing review to the `unstick` job and a
    refused merge to step 8, answer the question it waits on (step 10), or send it back to
    the agent.
-6. **Plan ahead**: compare open issues against the next milestone. Scope comes only from
+6. **Plan ahead**: compare open issues against the **Focus** list, then the next milestone.
+   When a block's spec on the list merges, file its designer and verifier issues the same
+   day, so neither role waits. Scope comes only from
    `PLAN.md` and requirements merged into `spec/` on `main`; never invent features. File the
    missing issues, each starting with a `Role:` line and naming its requirement IDs:
    - a spec requirement a milestone needs but `spec/` lacks → one `Role: spec` issue;

@@ -23,7 +23,9 @@ When unsure which kind a change is, it is a behaviour change.
 1. Read the issue. It quotes a spec passage and asks a question, or asks for a new section.
 2. Read the current spec from `spec-provisional` and the conventions in `spec/README.md`.
 3. Write the answer into the spec: a new or amended requirement with an ID, a precise
-   statement, and an **Acceptance** line stating the observable check that proves it.
+   statement, and its **Check**: an emet block, or a prose **Acceptance** line where any of
+   the tests in `spec/README.md`'s *Which check a requirement gets* sends it the other way.
+   Never both, never neither.
 4. Commit to the right branch (above) and comment on the issue with the requirement IDs
    you touched and a one-line answer. Close the issue for clarifications; link the PR for
    behaviour changes.
