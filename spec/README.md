@@ -247,9 +247,11 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
   `tt_um_rechefe_golem`.
 
 So the whole file stays in one check language rather than mixing two. The two emet holes this
-paragraph used to name as open did not decide it either way, and both are now closed: the
-initial-state anchor is stated as a requirement with a prose **Acceptance** line (`uart_tx.md`'s
-`UTX-RST-002`), and a proof depth is the **Proof bound** line of "Conventions" above. Every
-Statement above fails a test that neither of them touches, so closing both left the file exactly
-where it is. A different answer needs a change to emet — an `assume`, or a way to name a signal
-below the top level's own ports — and not a conversion pass over the file.
+paragraph used to name as open did not decide it either way, and both are now answered, outside
+emet: the initial-state anchor is stated as a requirement with a prose **Acceptance** line
+(`uart_tx.md`'s `UTX-RST-002`), and a proof depth is the **Proof bound** line of "Conventions"
+above. Both stay listed under `emet.md`, "Limitations of v0", because neither answer gave emet a
+syntax for them. Every Statement above fails a test that neither of them touches, so answering
+both left the file exactly where it is. A different answer needs a change to emet — an `assume`,
+or a way to name a signal below the top level's own ports — and not a conversion pass over the
+file.
