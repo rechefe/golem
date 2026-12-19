@@ -533,11 +533,11 @@ the chip boundary — a test sees a synchronised value only after an output regi
 **Note**: `N` is carried as a term rather than assumed zero because no path from a synchroniser
 output to an output register exists for free, and because which path a check used decides the
 count. `SEQ-PIN-013` provides one and states its `N`: `MOV pins, pins` is one instruction that
-reads and writes within its own tick, `N` = 0. A second route exists — `IN pins, 1`, `MOV osr,
-isr`, `OUT pins, 1` — and `SEQ-PIN-013`'s Note costs it at 2 ticks, but in a Note, which is
-explanatory and never a check, and in ticks rather than cycles. It therefore has no `N` this
-Acceptance can accept a check citing, and a check wanting that route needs the `N`-free form
-below or a `SEQ-*` Statement that states its cost. A test that runs it
+reads and writes within its own tick, `N` = 0. A second route exists — the three instructions
+`IN pins, 1`, `MOV osr, isr`, `OUT pins, 1` — and `SEQ-PIN-013`'s Note costs it at 2 ticks, but
+in a Note, which is explanatory and never a check, and in ticks rather than cycles. That route
+therefore has no stated `N` for a check to cite under the Acceptance above, and a check wanting
+it needs the `N`-free form or a `SEQ-*` Statement that states its cost. A test that runs it
 against a `d + 1` count measures `d + 3` and reports this requirement violated when `L_in` was
 exactly right, which is why a check must name its path rather than assume one. Today there is no
 such path at all: `uo_out[0]` and `uo_out[1]` carry the gate's `tx` and `ready` and every other

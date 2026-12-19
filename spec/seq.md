@@ -1631,16 +1631,15 @@ switches a cycle late fails the first, one that switches a cycle early fails the
 **Statement**: the *synchronised value* of an input pin during a cycle is the output of the
 chain stage that pin's `SDEPTH` selects during that cycle (`SEQ-PIN-010`), taken **before** the
 input invert of `SEQ-PIN-009`. For every cycle `k` in which a pin's synchronised value differs
-from its synchronised value during cycle `k-1`, there is a cycle `j` with
-`j + 1 ≤ k ≤ j + 2` such that the pad's value during cycle `j` differs from its value during
+from its synchronised value during cycle `k-1`, and where **neither cycle `k` nor cycle `k-1` is
+one of the first `d` cycles after an edge at which `clear = 1` was sampled**, there is a cycle `j`
+with `j + 1 ≤ k ≤ j + 2` such that the pad's value during cycle `j` differs from its value during
 cycle `j-1` and the synchronised value during cycle `k` equals the pad's value during cycle `j`.
 This holds across a cycle in which that pin's `SDEPTH` changes as well as away from one. The
-condition is **not** required of a cycle `k` where cycle `k` or cycle `k-1` is one of the first
-`d` cycles after an edge at which `clear = 1` was sampled — the window `TOP-RST-006` leaves
-unconstrained, cycles `e` to `e + d - 1` for such an edge `e`, with `d` = 2: the deepest chain
-this file configures (`SEQ-PIN-010`) and the depth `SEQ-RST-003` leaves selected at every `clear`
-edge. The condition therefore reaches every cycle after `e + 2` and none of `e`, `e + 1` and
-`e + 2`. Neither
+excluded window is the one `TOP-RST-006` leaves unconstrained — cycles `e` to `e + d - 1` for
+such an edge `e`, with `d` = 2: the deepest chain this file configures (`SEQ-PIN-010`) and the
+depth `SEQ-RST-003` leaves selected at every `clear` edge — so the condition reaches every cycle
+after `e + 2` and none of `e`, `e + 1` and `e + 2`. Neither
 flip-flop of a chain is loaded, cleared, held or otherwise disturbed by a write to `SDEPTH`:
 both are clocked at every edge, the first from `prot_in` and the second from the first,
 whatever `SDEPTH` holds.
