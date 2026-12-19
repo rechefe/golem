@@ -83,7 +83,8 @@ def clip01(x):
 def health(components, weights):
     got = {k: v for k, v in components.items() if v is not None and k in weights}
     total_w = sum(weights[k] for k in got)
-    if not total_w:
+    # One component alone is not a health score: report none rather than a misleading 100.
+    if not total_w or len(got) < 2:
         return None
     return round(100 * sum(weights[k] * v for k, v in got.items()) / total_w)
 
@@ -212,28 +213,44 @@ def main():
 
     # Workers.
     merged = facts.get("merged_prs", [])
-    stuck, blocked = set(facts.get("stuck", [])), set(facts.get("blocked", []))
+
+    def issues(key):
+        # Issue numbers (old facts) or {number, role} objects (evals.yaml); GitHub's own
+        # record of the role wins over the one inferred from metrics.
+        out = set()
+        for x in facts.get(key, []):
+            if isinstance(x, dict):
+                if x.get("role"):
+                    role_of_issue[x["number"]] = x["role"]
+                out.add(x["number"])
+            else:
+                out.add(x)
+        return out
+    stuck, blocked = issues("stuck"), issues("blocked")
     for role in WORKERS:
         rr = [r for r in runs if r.get("role") == role]
         prs = [p for p in merged if (p.get("head") or "").split("/")[0] == role]
-        pr_issue = {p["number"]: issue_from_body(p.get("body")) for p in prs}
+        pr_issue = {p["number"]: p.get("issue") or issue_from_body(p.get("body")) for p in prs}
         n_stuck = sum(1 for i in stuck if role_of_issue.get(i) == role)
         n_blocked = sum(1 for i in blocked if role_of_issue.get(i) == role)
 
         denom = len(prs) + n_stuck + n_blocked
         delivery = len(prs) / denom if denom else None
 
-        rounds = []
+        rounds, round_pr = [], []
         for p in prs:
-            n = sum(1 for v in reviews if v.get("pr") == p["number"] and v.get("verdict"))
+            n = p.get("rounds") or sum(1 for v in reviews if v.get("pr") == p["number"] and v.get("verdict"))
             if n:
                 rounds.append(n)
+                round_pr.append(p)
         first_pass = (sum(1 for n in rounds if n == 1) / len(rounds)) if rounds else None
 
         att = []
         for p in prs:
             i = pr_issue.get(p["number"])
             ns = [r.get("attempt") for r in rr if r.get("issue") == i and r.get("attempt")]
+            if p.get("attempts"):
+                ns.append(p["attempts"])
             if ns:
                 att.append(max(ns))
         mean_att = statistics.mean(att) if att else None
@@ -283,7 +300,7 @@ def main():
                 findings.append((1, role, f"run {r.get('run_id')} on {where} ended `{r.get('conclusion')}`"))
             if r.get("first_edit_call") is None and r.get("parsed") and r.get("outcome") == "done":
                 findings.append((1, role, f"run {r.get('run_id')} on {where} reported done without editing a file"))
-        for p, n in zip(prs, rounds):
+        for p, n in zip(round_pr, rounds):
             if n >= 3:
                 findings.append((1, role, f"PR #{p['number']} needed {n} review rounds"))
         for i in sorted(stuck):

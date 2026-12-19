@@ -158,7 +158,8 @@ jobs:
       # and the telemetry script must be main's copy, not whatever that branch holds.
       - name: Stash the telemetry script
         if: steps.attempt.outputs.go == 'true'
-        run: mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/"
+        # Never fails the run: telemetry is not worth an agent attempt.
+        run: mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/" || true
 
       - name: Run agent
         if: steps.attempt.outputs.go == 'true'
