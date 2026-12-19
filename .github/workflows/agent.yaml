@@ -7,9 +7,8 @@
 #    for dispatched runs (rework.yaml, reviewer.yaml, evals.yaml, as github-actions[bot]) this
 #    rests on those callers: the first two check the author, and evals.yaml dispatches only on
 #    an issue it filed itself. A new dispatcher must check the author too.
-#  - `Skill` is allowed here and in the probes (evals.yaml), which test these roles: skills
-#    under `.claude/skills/` are in the harness lane, so the reviewer and the orchestrator,
-#    which gate and steer the agents, never get the tool that would run one.
+#  - `Skill` is allowed here only: skills under `.claude/skills/` are in the harness lane, so
+#    the reviewer, the orchestrator and the probes never get the tool that would run one.
 #  - The Claude token lives in the `agents` environment, readable only from `main`.
 #  - claude-code-action re-checks that the actor has write access (bots only via allowed_bots).
 #
@@ -71,6 +70,9 @@ jobs:
           if [ "$EVENT" = workflow_dispatch ]; then role="$IN_ROLE"; issue="$IN_ISSUE"
           else role="${LABEL#agent:}"; issue="$EV_ISSUE"; fi
           case "$role" in spec|designer|verifier|harness) ;; *) echo "unknown role '$role'"; exit 1;; esac
+          # The harness agent starts only from a dispatch (evals.yaml, reviewer.yaml, rework.yaml,
+          # each after checking the issue), never from a label an agent could add.
+          if [ "$role" = harness ] && [ "$EVENT" != workflow_dispatch ]; then echo "harness runs only by dispatch"; exit 1; fi
           echo "role=$role" >> "$GITHUB_OUTPUT"
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
 

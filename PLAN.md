@@ -107,10 +107,12 @@ The project runs fully autonomously; nothing waits for the owner.
   which an agent can forge), from the branch `harness/<that issue>-...`. That narrows, but
   does not close, the gap the other prefixes have: a worker run that read an open harness
   issue's number could still use it while it is open, and the reviewer's harness checklist
-  stands behind that. Skills under `.claude/skills/`
-  can be run only by worker runs and the probes; a harness run counts toward
-  `AGENT_RUNS_PER_DAY` like any agent run, at most one a night plus its reworks; the reviewer and the orchestrator never get
-  the `Skill` tool, and the reviewer reads every skill PR as instructions to itself.
+  stands behind that. Skills under `.claude/skills/` can be run only by worker runs; the
+  reviewer, the orchestrator and the probes never get the `Skill` tool, and the reviewer
+  reads every skill PR as instructions to itself. A harness run counts toward
+  `AGENT_RUNS_PER_DAY` like any agent run: one harness issue at a time, each up to three Opus
+  agent runs and their Opus reviews, and a night that finds nothing worth changing still
+  costs one run.
 
 ### Budget
 

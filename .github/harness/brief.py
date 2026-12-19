@@ -53,8 +53,11 @@ def main():
             seen.add(k)
             uniq.append(r)
 
+    def names_fix(text):
+        t = re.sub(r"[^a-z/ ]", "", (text or "").strip().lower())
+        return bool(t) and not re.match(r"^(none|n/a|na|nothing|no change|no fix)\b", t)
     retros = [r for r in uniq if r.get("workflow") == "agent" and isinstance(r.get("retro"), dict)
-              and (r["retro"].get("harness_fix") or "").strip().lower() not in ("", "none", "none.")]
+              and names_fix(r["retro"].get("harness_fix"))]
     reviews = [r for r in uniq if r.get("workflow") == "reviewer" and r.get("verdict") == "request_changes"]
     acts = [f for f in sc.get("findings", []) if f.get("severity") == 2 and f.get("text", "") not in prev_body]
 

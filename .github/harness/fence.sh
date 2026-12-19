@@ -74,7 +74,7 @@ for f in $(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$files" | 
 done
 
 # Rule 3.
-ev=$(awk '/^## /{on=(tolower($0) ~ /^## +evidence/)} on' <<<"$body")
+ev=$(awk '/^## /{on=(tolower($0) ~ /^## +evidence/); next} on' <<<"$body")
 if ! grep -qE '(#[0-9]+|actions/runs/[0-9]+|\brun [0-9]{6,})' <<<"$ev"; then
   fail+=("the PR body has no '## Evidence' section citing a run, PR or issue")
 fi

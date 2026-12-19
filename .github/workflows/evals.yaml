@@ -127,7 +127,7 @@ jobs:
           claude_args: >-
             --model ${{ steps.prep.outputs.model }}
             --max-turns ${{ steps.prep.outputs.turns }}
-            --allowedTools "Read,Glob,Grep,Skill,Bash(git show:*),Bash(git log:*),Bash(git branch:*)"
+            --allowedTools "Read,Glob,Grep,Bash(git show:*),Bash(git log:*),Bash(git branch:*)"
             ${{ steps.prep.outputs.deny && format('--disallowedTools {0}', steps.prep.outputs.deny) || '' }}
             --json-schema '{"type":"object","properties":{"answer":{"type":"array","items":{"type":"string"}}},"required":["answer"]}'
 
@@ -360,10 +360,17 @@ jobs:
             fi
             exit 0
           fi
-          last=$(gh api "repos/$R/issues?state=all&labels=harness&per_page=10&sort=created&direction=desc" --jq '[.[] | select(.pull_request | not)][0] // empty' || true)
-          since=$(jq -r '.created_at // empty' <<<"${last:-{\}}")
+          # The previous harness issue sets `since` and the dedupe of act findings. A failed
+          # lookup is not "no previous issue": stop rather than file a duplicate.
+          if ! last=$(gh api "repos/$R/issues?state=all&labels=harness&per_page=10&sort=created&direction=desc" \
+                        --jq '[.[] | select(.pull_request | not)][0] // empty'); then
+            echo "Could not read the previous harness issue; not filing tonight." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          [ -n "$last" ] || last='{}'
+          since=$(jq -r '.created_at // empty' <<<"$last")
           [ -n "$since" ] || since=$(jq -r .since scorecard.json)
-          jq -r '.body // ""' <<<"${last:-{\}}" > last-harness.md
+          # An issue closed as stale (not planned) fixed nothing: its findings may be filed again.
+          jq -r 'if .state_reason == "not_planned" then "" else (.body // "") end' <<<"$last" > last-harness.md
           if ! decision=$(python3 -I .github/harness/brief.py scorecard.json metrics "$since" harness.md last-harness.md); then
             echo "brief.py failed; no harness issue tonight." | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
           fi

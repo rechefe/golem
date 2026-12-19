@@ -5,9 +5,11 @@ a team of agents. Decisions, milestones and the definition of done are in `PLAN.
 
 ## Your role
 
+<!-- owner:begin -->
 Every run is one of: spec, designer, verifier, reviewer, orchestrator, harness. Your prompt names it.
 Read `agents/<role>.md` before anything else; it defines your **lane** (the paths you may
 write) and your completion criterion.
+<!-- owner:end -->
 
 ## Lanes
 
