@@ -318,6 +318,13 @@ The remaining shapes, each by its Statement:
   `TOP-RST-002`, `TOP-RST-003` and `TOP-RST-007`, and `SEQ-PIN-009`'s placement of the input
   invert is `TOP-SYN-005`. Test 5, and the reason both Acceptance lines name where the check
   lives instead of restating it.
+- **A trace anchor** — `SEQ-RST-006`, which states which traces a harness may present to a
+  checker of this block rather than what the block does in one of them. Tests 1 and 2, the same
+  pair that keeps `uart_tx.md`'s `UTX-RST-002` in prose in a file that otherwise carries emet
+  throughout: the check *is* the constraint, emet has no `assume`, and a Statement quantified over
+  the traces a harness presents is not visible from inside any one of them. PLAN.md's definition
+  of done gives the shape its coverage rule — such a requirement has no property of its own and is
+  covered by the harness assumption or stimulus that discharges it.
 - **Determinism stated as a relation between two runs** — `SEQ-EXE-006`: two runs that agree on
   the named inputs agree on the pins. Test 1, the same reason `top.md` gives for a latency stated
   as a difference between two designs — it compares two traces and so is a property of neither.
