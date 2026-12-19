@@ -233,17 +233,31 @@ def main():
            "proposed_budgets": {}, "skills": {}}
 
     # Probes: latest run of each probe in the window.
-    latest = {}
+    # A probe whose run did not complete (no result, an error, a timeout) asked nothing: it is
+    # missing data, not a wrong answer. Grade each probe's latest completed run, and report
+    # one that has none as telemetry, outside the score.
+    def completed(r):
+        return bool(r.get("parsed")) and r.get("conclusion") == "success" and r.get("structured_output")
+    latest, latest_any = {}, {}
     for r in sorted(probe_runs, key=lambda r: r.get("recorded_at") or ""):
         if r.get("probe") in probes:
-            latest[r["probe"]] = r
-    for pid, r in latest.items():
+            latest_any[r["probe"]] = r
+            if completed(r):
+                latest[r["probe"]] = r
+    for pid, r in latest_any.items():
+        role = probes[pid]["role"]
+        if pid not in latest:
+            out["probes"][pid] = {"role": role, "passed": None, "notes": ["the probe run did not complete"],
+                                  "tokens_weighted": None, "turns": r.get("turns"), "at": r.get("recorded_at")}
+            findings.append((1, role, f"probe `{pid}` did not complete (run {r.get('run_id')}, {r.get('conclusion') or 'no result'})"))
+            continue
+        r = latest[pid]
         passed, notes = grade_probe(probes[pid], r.get("answer"))
-        out["probes"][pid] = {"role": probes[pid]["role"], "passed": passed, "notes": notes,
+        out["probes"][pid] = {"role": role, "passed": passed, "notes": notes,
                               "tokens_weighted": r.get("weighted_tokens"),
                               "turns": r.get("turns"), "at": r.get("recorded_at")}
         if not passed:
-            findings.append((2, probes[pid]["role"], f"probe `{pid}` failed: {'; '.join(notes)}"))
+            findings.append((2, role, f"probe `{pid}` failed: {'; '.join(notes)}"))
     pb = (budgets.get("probe") or {}).get("answer")
     probe_tokens = [p["tokens_weighted"] for p in out["probes"].values() if p["tokens_weighted"]]
     if pb:
@@ -323,7 +337,7 @@ def main():
         if not b.get("implement") and per_pr:
             out["proposed_budgets"][f"{role}.implement"] = round_budget(p75(per_pr))
 
-        rp = [p for p in out["probes"].values() if p["role"] == role]
+        rp = [p for p in out["probes"].values() if p["role"] == role and p["passed"] is not None]
         probes_c = (sum(1 for p in rp if p["passed"]) / len(rp)) if rp else None
 
         comps = {"delivery": delivery, "first_pass": first_pass, "attempts": attempts,
@@ -378,7 +392,7 @@ def main():
         tokens = budget_score(median(tok), b)
         if not b and tok:
             out["proposed_budgets"][f"{role}.run"] = round_budget(p75(tok))
-        rp = [p for p in out["probes"].values() if p["role"] == role]
+        rp = [p for p in out["probes"].values() if p["role"] == role and p["passed"] is not None]
         comps = {"reliability": reliability, "tokens": tokens,
                  "probes": (sum(1 for p in rp if p["passed"]) / len(rp)) if rp else None}
         out["roles"][role] = {"health": health(comps, WEIGHTS[role], min_components=1), "components": comps,
@@ -461,7 +475,7 @@ def render(out, budgets):
         h = "–" if r["health"] is None else f"{r['health']} ({r.get('band')})"
         d = "–" if r.get("delta") is None else f"{r['delta']:+d}"
         if role in WORKERS:
-            pr = [p for p in out["probes"].values() if p["role"] == role]
+            pr = [p for p in out["probes"].values() if p["role"] == role and p["passed"] is not None]
             probes = f"{sum(p['passed'] for p in pr)}/{len(pr)}" if pr else "–"
             ma = "–" if r["mean_attempts"] is None else f"{r['mean_attempts']:.1f}"
             L.append(f"| {role} | {h} | {d} | {r['runs']} | {r['merged']} | {fmt_pct(r['components']['first_pass'])} | {ma} | {fmt_tok(r['median_understand'])} | {fmt_tok(r['median_per_pr'])} | {probes} |")
@@ -483,7 +497,8 @@ def render(out, budgets):
         L.append("| Probe | Role | Result | Weighted tokens to answer | Turns |")
         L.append("|---|---|---|---|---|")
         for pid, p in sorted(out["probes"].items()):
-            res = ("pass" if p["passed"] else "fail") + (": " + "; ".join(p["notes"]) if p["notes"] else "")
+            res = ("no result" if p["passed"] is None else "pass" if p["passed"] else "fail") \
+                + (": " + "; ".join(p["notes"]) if p["notes"] else "")
             L.append(f"| `{pid}` | {p['role']} | {res} | {fmt_tok(p['tokens_weighted'])} | {p['turns'] or '–'} |")
         L.append("")
     if out["proposed_budgets"]:
