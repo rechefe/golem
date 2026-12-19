@@ -418,8 +418,8 @@ any other means that block states.
 cycle in which its depth change takes effect; and `SEQ-*` carries a requirement that names that
 cycle, together with a property that the core reads only values the pad carried, in the order
 the pad carried them, across a depth change as well as away from one — cycle-exactly: for every
-cycle `k` none of whose edges `k-2`, `k-1` and `k` is an edge at which `clear = 1` was sampled,
-and in which the synchronised value of a pin differs from its value during cycle `k-1`,
+cycle `k` in which the synchronised value of a pin differs from its value during cycle `k-1`, and
+where none of edges `k-2`, `k-1` and `k` is an edge at which `clear = 1` was sampled,
 there is a cycle `j` with `j+1 ≤ k ≤ j+2` such that the pad's value during cycle `j` differs
 from its value during cycle `j-1` and the synchronised value during cycle `k` equals the pad's
 value during cycle `j`.

@@ -1636,20 +1636,22 @@ that pin's `SDEPTH` on an arbitrary schedule, with that pin's `IINV` held consta
 length of the run and the run repeated at `IINV` = 0 and `IINV` = 1, every transition in the
 value a sequencer reads from that pin, at a cycle `k` the Statement asserts the condition for,
 satisfies the condition above — against the pad value where `IINV` = 0 and against its complement
-where `IINV` = 1. The read value is observed through
-a `MOV pins, pins` loop with the pin under test at `IN_BASE`, so that it lands in bit 0 of the
-read value (`SEQ-PIN-003`), and with the `OUT` group placed over a pin the harness can observe —
+where `IINV` = 1. The read value is observed through a `MOV pins, pins` loop with the pin under
+test at `IN_BASE`, so that it lands in bit 0 of the read value (`SEQ-PIN-003`), and with the `OUT`
+group placed over a pin the harness can observe —
 `MOV pins, pins` writes through the `OUT` group, not the `IN` window (`SEQ-MOV-003`), so a
 verifier building this loop configures both — and with `L_out` = 1 accounted for
 (`SEQ-PIN-013`), or equivalently against the reference model of `SEQ-EXE-006`. The earliest cycle
-the check reads is cycle `e + 3`, for `e` the last edge at which `clear = 1` was sampled — cycle 6
+the check reads is cycle `e + 3`, for `e` the last edge of the run's initial `clear` — cycle 6
 where a harness holds `clear` for exactly `SEQ-RST-006`'s three edges, and later where it holds it
-for longer. Every cycle the check reads therefore has `k` ≥ 6 and every witness `j` the condition
-asks of it is at cycle 4 or later, so edges `k-2`, `k-1` and `k`, and the pad values during cycles
-`j` and `j-1`, are all inside the presented trace. And in the generated Verilog no path from
-`SDEPTH` reaches either chain flip-flop's data, enable, set or
-reset input. A design that reloads or clears a stage on a depth write fails the first clause;
-one that stops clocking a stage fails both.
+for longer. This stimulus asserts `clear` nowhere else, so that `e` is the only one in the run; a
+harness that re-asserted `clear` mid-run would owe the same three-edge exclusion around each later
+edge, which is what the Statement says and this line need not restate. Every cycle the check reads
+therefore has `k` ≥ 6 and every witness `j` the condition asks of it is at cycle 4 or later, so
+edges `k-2`, `k-1` and `k`, and the pad values during cycles `j` and `j-1`, are all inside the
+presented trace. And in the generated Verilog no path from `SDEPTH` reaches either chain
+flip-flop's data, enable, set or reset input. A design that reloads or clears a stage on a depth
+write fails the first clause; one that stops clocking a stage fails both.
 
 **Note**: this is `TOP-SYN-004`'s second obligation, quoted from its Acceptance so that the two
 cannot drift. The property must be the general one: a pad *held constant* across a depth change
@@ -1682,9 +1684,13 @@ sentence constrains one. At `d` = 2 and a last `clear` edge `e`, `TOP-RST-006`'s
 but the transition *into* cycle `e+2` is measured against cycle `e+1`, which is inside it. With
 `clear` wired to the stages, which `TOP-RST-006` permits and `SEQ-RST-003`'s second Note confirms
 this file does not forbid, and a pad held at 1 for the whole trace: both stages read 0 during
-cycle `e+1`, the second carries `prot_in` from cycle `e` during cycle `e+2`, so the synchronised
-value changes at `k` = `e+2` and a witness would need a pad edge the trace never had. A window
-that stopped where `TOP-RST-006`'s does would still fail a correct design on that cycle.
+cycle `e` — reset at edge `e` is a value held for the interval after it, as `SEQ-RST-006`'s second
+Note counts the same cycles — so the second stage reads 0 during cycle `e+1` as well, that being
+the first stage's value during cycle `e`, while edge `e+1` is clean and loads the first stage with
+`prot_in` from cycle `e`. The second stage carries that value during cycle `e+2`, so at depth 2
+the synchronised value is 0 during cycle `e+1` and 1 during cycle `e+2`: it changes at `k` = `e+2`
+and a witness would need a pad edge the trace never had. A window that stopped where
+`TOP-RST-006`'s does would still fail a correct design on that cycle.
 **In edges rather than in `d`**, because `SDEPTH` may be written inside the window and the failing
 cycle is then not the one `d` names: a pin at depth 2 during cycle `e+1` and depth 1 during cycle
 `e+2` reads 0 and then `prot_in` from cycle `e+1`, a transition with no witness at a cycle that
