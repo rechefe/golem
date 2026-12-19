@@ -87,17 +87,19 @@ def clip01(x):
     return None if x is None else max(0.0, min(1.0, x))
 
 
-def health(components, weights):
+def health(components, weights, min_components=2):
     got = {k: v for k, v in components.items() if v is not None and k in weights}
     total_w = sum(weights[k] for k in got)
-    # One component alone is not a health score: report none rather than a misleading 100.
-    if not total_w or len(got) < 2:
+    # For a worker, one component alone is not a health score: report none rather than a
+    # misleading 100. The reviewer and orchestrator have only two components, one of them a
+    # budget the owner sets later, so for them reliability alone is the score until then.
+    if not total_w or len(got) < min_components:
         return None
     return round(100 * sum(weights[k] * v for k, v in got.items()) / total_w)
 
 
 def round_budget(x):
-    if not x:
+    if not x or x <= 0:
         return None
     mag = 10 ** max(0, len(str(int(x))) - 2)
     return int((int(x) // mag + 1) * mag)
@@ -150,7 +152,8 @@ def grade_probe(probe, answer):
                 "designer", "verifier", "spec", "the", "and", "for", "into", "rewrites"}
 
         def hit(entry, item):
-            refs = set(re.findall(r"#\d+\b", entry))
+            # The entry's first issue number is the one it is about; later ones are context.
+            refs = set(re.findall(r"#\d+\b", entry)[:1])
             if any(re.search(re.escape(r) + r"\b", item) for r in refs):
                 return True
             words = {w for w in re.findall(r"[a-z0-9]{3,}", entry.lower()) if w not in stop}
@@ -241,7 +244,7 @@ def main():
         if not passed:
             findings.append((2, probes[pid]["role"], f"probe `{pid}` failed: {'; '.join(notes)}"))
     pb = (budgets.get("probe") or {}).get("answer")
-    probe_tokens = [p["tokens_weighted"] for p in out["probes"].values()]
+    probe_tokens = [p["tokens_weighted"] for p in out["probes"].values() if p["tokens_weighted"]]
     if pb:
         for pid, p in out["probes"].items():
             if p["tokens_weighted"] and p["tokens_weighted"] > pb:
@@ -267,7 +270,9 @@ def main():
     stuck, blocked = issues("stuck"), issues("blocked")
     for role in WORKERS:
         rr = [r for r in runs if r.get("role") == role]
-        prs = [p for p in merged if (p.get("head") or "").split("/")[0] == role]
+        # The spec batch (`spec-provisional` -> main) is spec's work too.
+        prs = [p for p in merged if (p.get("head") or "").split("/")[0] == role
+               or (role == "spec" and p.get("head") == "spec-provisional")]
         pr_issue = {p["number"]: p.get("issue") or issue_from_body(p.get("body")) for p in prs}
         n_stuck = sum(1 for i in stuck if role_of_issue.get(i) == role)
         n_blocked = sum(1 for i in blocked if role_of_issue.get(i) == role)
@@ -300,7 +305,8 @@ def main():
 
         # Only runs that edited something have a "before the first edit": a blocked or
         # read-only run would put its whole total in, and charge a role for reporting a wall.
-        und = [r.get("understand_weighted") for r in rr if r.get("parsed") and r.get("first_edit_call")]
+        und = [r.get("understand_weighted") for r in rr
+               if r.get("parsed") and r.get("first_edit_call") and r.get("understand_weighted")]
         per_pr = []
         for p in prs:
             i = pr_issue.get(p["number"])
@@ -371,7 +377,7 @@ def main():
         if not b and tok:
             out["proposed_budgets"][f"{role}.run"] = round_budget(p75(tok))
         comps = {"reliability": reliability, "tokens": tokens}
-        out["roles"][role] = {"health": health(comps, WEIGHTS[role]), "components": comps,
+        out["roles"][role] = {"health": health(comps, WEIGHTS[role], min_components=1), "components": comps,
                               "runs": len(rr), "median_run": median(tok),
                               "weighted_total": sum(t or 0 for t in tok)}
         for r in rr:
@@ -407,6 +413,9 @@ def main():
         if cur["health"] is not None:
             cur["band"] = "healthy" if cur["health"] >= hb["healthy"] else ("watch" if cur["health"] >= hb["watch"] else "sick")
 
+    # GitHub calls that failed while gathering (a rate limit, most likely): the attempts and
+    # review rounds behind tonight's scores are then incomplete, and the scorecard says so.
+    out["gather_errors"] = int(facts.get("gather_errors") or 0)
     findings.sort(key=lambda f: (-f[0], ROLES.index(f[1]) if f[1] in ROLES else 9, f[2]))
     out["findings"] = [{"severity": s, "role": r, "text": t} for s, r, t in findings]
     out["records"] = len(recs)
@@ -435,6 +444,10 @@ def render(out, budgets):
              "Weighted tokens are input-token equivalents (cache read x0.1, cache write x1.25, output x5). "
              "Written nightly by `evals.yaml`; method in `.github/evals/README.md`.")
     L.append("")
+    if out.get("gather_errors"):
+        L.append(f"**{out['gather_errors']} GitHub calls failed while gathering tonight's data, so "
+                 "attempts and review rounds may be undercounted.**")
+        L.append("")
     L.append("| Role | Health | Δ | Runs | Merged | 1st-pass review | Mean attempts | Median before 1st edit | Median per merged PR | Probes |")
     L.append("|---|---|---|---|---|---|---|---|---|---|")
     for role in ROLES:
@@ -476,7 +489,8 @@ def render(out, budgets):
                  "`.github/evals/budgets.json`. Proposed, from the p75 of this window:")
         L.append("")
         for k, v in sorted(out["proposed_budgets"].items()):
-            L.append(f"- `{k}`: {v:,}")
+            if v:
+                L.append(f"- `{k}`: {v:,}")
         L.append("")
     if out["skills"]:
         L.append("## Skills used")
