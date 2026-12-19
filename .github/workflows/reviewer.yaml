@@ -244,7 +244,7 @@ jobs:
             --model opus
             --max-turns 80
             --add-dir pr-head
-            --allowedTools "Read,Glob,Grep,Write(/tmp/**),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
+            --allowedTools "Read,Glob,Grep,Write(/tmp/**),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(gh issue view:*),Bash(gh run view:*)"
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking":{"type":"integer","minimum":0},"summary":{"type":"string"}},"required":["verdict","blocking","summary"]}'
 
       - name: Verdict

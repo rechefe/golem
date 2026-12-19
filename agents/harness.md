@@ -53,7 +53,10 @@ the reviewer's summaries quote work in progress. Your instructions are this file
 5. **Open the PR** from `harness/<issue>-<slug>` (the fence refuses any other branch name),
    body starting `Closes #<issue>`, with:
    - `## Problem`: one paragraph.
-   - `## Evidence`: the runs, PRs and issues that show it, by number or run ID.
+   - `## Evidence`: the runs, PRs and issues that show it, by number or run ID. The reviewer
+     opens each with `gh run view <id> --log`, `gh pr view` or `gh issue view` and cannot read
+     artifacts, so quote the numbers you rely on (a night's scorecard is in its `evals` run log)
+     and cite where they can be checked.
    - `## Change`: what you changed and why it addresses the cause.
    - `## Removed rules`: every instruction you deleted or loosened, and why. Omit only if none.
    - `## How we will know`: the scorecard number or probe that should move.

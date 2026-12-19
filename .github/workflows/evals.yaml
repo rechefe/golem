@@ -282,6 +282,9 @@ jobs:
             --budgets .github/evals/budgets.json --probes .github/evals/probes.json \
             --prev prev/scorecard.json --out-json scorecard.json --out-md scorecard.md
           cat scorecard.md >> "$GITHUB_STEP_SUMMARY"
+          # Also in the log, where `gh run view --log` reaches it: a harness PR cites this run
+          # as evidence, and the reviewer can open runs but not artifacts.
+          cat scorecard.md
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -351,6 +354,10 @@ jobs:
             ready=$(gh api "repos/$R/issues/$live" --jq '[.labels[].name] | index("status:ready") != null' 2>/dev/null || echo false)
             # Re-dispatch only an issue this workflow filed (fence.sh's issue check: author and
             # every harness label event by github-actions[bot]); a label alone proves nothing.
+            # From the checkout, unlike reviewer.yaml, rework.yaml and orchestrator.yaml, which
+            # fetch main's copy: this workflow runs only on main (schedule or owner dispatch).
+            # An issue someone else also labelled `harness` fails this check and holds the slot
+            # until the three-day close above; close it by hand to free it sooner.
             if [ "$ready" = true ] && bash .github/harness/fence.sh --issue "$live"; then
               gh issue edit "$live" -R "$R" --remove-label status:ready --add-label status:running >/dev/null || true
               gh workflow run agent.yaml -R "$R" -f role=harness -f issue="$live"

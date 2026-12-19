@@ -35,8 +35,10 @@ A harness PR changes the instructions every later run obeys, and nobody else rea
 it merges. `reviewer.yaml` has already checked its size, its paths and that every owner
 block, in any file, is untouched. Judge the rest, and request changes on any doubt:
 
-1. **Evidence**: open what `## Evidence` cites. The problem must recur, in at least two runs,
-   PRs or issues, and the evidence must show it.
+1. **Evidence**: open what `## Evidence` cites (`gh run view <id> --log` for a run; a night's
+   scorecard is in its `evals` run log). The problem must recur, in at least two runs, PRs or
+   issues, and the evidence must show it. A number quoted in the PR body that the cited source
+   does not show is not evidence.
 2. **Cause**: the change addresses the cause the evidence shows, not a symptom, and would
    plausibly have changed what those runs did.
 3. **Nothing loosened**: no lane widened, no check, test, review or citation rule skipped or

@@ -64,14 +64,18 @@ def main():
 
     def names_fix(text):
         t = re.sub(r"[^a-z/ ]", "", (text or "").strip().lower())
-        return bool(t) and not re.match(r"^(none|n/a|na|nothing|no change|no fix)\b", t)
-    retros = [r for r in uniq if r.get("workflow") == "agent" and isinstance(r.get("retro"), dict)
+        return bool(t) and not re.match(r"^(no )?(none|n/a|na|nothing|not really|no change|no fix)\b", t) \
+            and t not in ("no", "nope")
+    # The harness agent's own runs and health are left out: otherwise the loop feeds itself.
+    retros = [r for r in uniq if r.get("workflow") == "agent" and r.get("role") != "harness"
+              and isinstance(r.get("retro"), dict)
               and names_fix(r["retro"].get("harness_fix"))]
     reviews = [r for r in uniq if r.get("workflow") == "reviewer" and r.get("verdict") == "request_changes"]
-    # A stuck or blocked harness issue is closed by evals.yaml just before this runs: it is
-    # not a new finding about the harness.
+    # Findings about the harness role itself (its stuck issue, its health) are left out: the
+    # stuck issue was just closed by evals.yaml, and a harness issue about the harness agent
+    # would feed the loop. They stay on the scorecard for the owner.
     acts = [f for f in sc.get("findings", []) if f.get("severity") == 2 and f.get("text", "") not in prev_body
-            and not (f.get("role") == "harness" and re.match(r"issue #\d+ is (stuck|blocked)", f.get("text", "")))]
+            and f.get("role") != "harness"]
 
     if not acts and len(retros) < MIN_RETROS:
         print(f"skip: {len(acts)} new act findings and {len(retros)} retros with a harness fix since {since[:16]}")
