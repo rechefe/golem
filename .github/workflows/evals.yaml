@@ -88,7 +88,7 @@ jobs:
           ROLE: ${{ matrix.probe.role }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/"
+          mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/" || true
           q=$(jq -r --arg id "$ID" '.probes[] | select(.id == $id) | .question' .github/evals/probes.json)
           turns=$(jq -r '.max_turns' .github/evals/probes.json)
           # The role's own model, as agent.yaml and orchestrator.yaml pick it, so the probe
@@ -208,14 +208,43 @@ jobs:
             rm -f p.zip
           fi
 
-          # Merged PRs and stuck / blocked issues.
+          # Merged PRs, with their attempts and review rounds read from GitHub itself, so the
+          # score has history from the first night rather than only from the metrics.
+          #  - attempts: `Attempt N/3` comments on the PR's issue (agent.yaml's own counter);
+          #  - rounds: commits of the PR that carry a reviewer verdict status.
           gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=100" \
-            --jq "[.[] | select(.merged_at != null and .merged_at >= \"$since\") | {number, head: .head.ref, body: (.body // \"\"), merged_at}]" > merged.json || echo '[]' > merged.json
-          stuck=$(gh api "repos/$R/issues?state=open&labels=status:stuck&per_page=100" --jq '[.[] | select(.pull_request | not) | .number]' || echo '[]')
-          blocked=$(gh api "repos/$R/issues?state=open&labels=status:blocked&per_page=100" --jq '[.[] | select(.pull_request | not) | .number]' || echo '[]')
+            --jq "[.[] | select(.merged_at != null and .merged_at >= \"$since\") | {number, head: .head.ref, body: (.body // \"\"), merged_at}]" > merged0.json || echo '[]' > merged0.json
+          echo '[]' > merged.json
+          for row in $(jq -c '.[] | {number, head, merged_at, issue: ((.body | capture("(?i)\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#(?<n>[0-9]+)") | .n | tonumber) // null)}' merged0.json); do
+            n=$(jq .number <<<"$row"); i=$(jq .issue <<<"$row")
+            att=null
+            if [ "$i" != null ]; then
+              att=$(gh api "repos/$R/issues/$i/comments?per_page=100" --paginate --slurp \
+                | jq '[.[][] | select(.user.login=="github-actions[bot]" and (.body|startswith("Attempt ")))] | length' 2>/dev/null || echo null)
+            fi
+            rounds=0
+            for sha in $(gh api "repos/$R/pulls/$n/commits?per_page=100" --jq '.[].sha' 2>/dev/null); do
+              v=$(gh api "repos/$R/commits/$sha/statuses?per_page=100" \
+                    --jq '[.[] | select(.context=="reviewer" and (.description=="Approved" or .description=="Changes requested"))] | length' 2>/dev/null || echo 0)
+              [ "${v:-0}" -gt 0 ] && rounds=$((rounds + 1))
+            done
+            jq --argjson r "$row" --argjson a "${att:-null}" --argjson k "$rounds" '. + [$r + {attempts: $a, rounds: $k}]' merged.json > m.tmp && mv m.tmp merged.json
+          done
+
+          # Stuck and blocked issues, each with the role of the last agent label it carried.
+          role_of() { gh api "repos/$R/issues/$1/timeline?per_page=100" --paginate --slurp \
+              | jq -r '[.[][] | select(.event=="labeled" and (.label.name|startswith("agent:"))) | .label.name] | last // "" | sub("^agent:";"")' 2>/dev/null; }
+          issues() {
+            echo '['; sep=''
+            for i in $(gh api "repos/$R/issues?state=open&labels=$1&per_page=100" --jq '.[] | select(.pull_request | not) | .number' 2>/dev/null); do
+              printf '%s{"number":%s,"role":"%s"}' "$sep" "$i" "$(role_of "$i")"; sep=','
+            done
+            echo ']'
+          }
+          issues status:stuck > stuck.json; issues status:blocked > blocked.json
           jq -n --arg since "$since" --arg now "$(date -u +%FT%TZ)" \
-            --slurpfile merged merged.json --argjson stuck "$stuck" --argjson blocked "$blocked" \
-            '{since: $since, now: $now, merged_prs: $merged[0], stuck: $stuck, blocked: $blocked}' > facts.json
+            --slurpfile merged merged.json --slurpfile stuck stuck.json --slurpfile blocked blocked.json \
+            '{since: $since, now: $now, merged_prs: $merged[0], stuck: $stuck[0], blocked: $blocked[0]}' > facts.json
 
       - name: Score
         run: |
