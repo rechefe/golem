@@ -1622,7 +1622,11 @@ input invert of `SEQ-PIN-009`. For every cycle `k` in which a pin's synchronised
 from its synchronised value during cycle `k-1`, there is a cycle `j` with
 `j + 1 ≤ k ≤ j + 2` such that the pad's value during cycle `j` differs from its value during
 cycle `j-1` and the synchronised value during cycle `k` equals the pad's value during cycle `j`.
-This holds across a cycle in which that pin's `SDEPTH` changes as well as away from one. Neither
+This holds across a cycle in which that pin's `SDEPTH` changes as well as away from one. The
+condition is asserted for a cycle `k` **only where none of edges `k-2`, `k-1` and `k` is an edge
+at which `clear = 1` was sampled**, and for any other cycle `k` it is not asserted: over that
+window `TOP-RST-006` leaves the core's view of a protocol input pin unconstrained, and a design
+this file must accept can transition there with no pad edge anywhere to witness it. Neither
 flip-flop of a chain is loaded, cleared, held or otherwise disturbed by a write to `SDEPTH`:
 both are clocked at every edge, the first from `prot_in` and the second from the first,
 whatever `SDEPTH` holds.
@@ -1630,14 +1634,20 @@ whatever `SDEPTH` holds.
 **Acceptance**: over a cocotb test that toggles a pad on an arbitrary schedule while writing
 that pin's `SDEPTH` on an arbitrary schedule, with that pin's `IINV` held constant for the
 length of the run and the run repeated at `IINV` = 0 and `IINV` = 1, every transition in the
-value a sequencer reads from that pin satisfies the condition above — against the pad value
-where `IINV` = 0 and against its complement where `IINV` = 1. The read value is observed through
+value a sequencer reads from that pin, at a cycle `k` the Statement asserts the condition for,
+satisfies the condition above — against the pad value where `IINV` = 0 and against its complement
+where `IINV` = 1. The read value is observed through
 a `MOV pins, pins` loop with the pin under test at `IN_BASE`, so that it lands in bit 0 of the
 read value (`SEQ-PIN-003`), and with the `OUT` group placed over a pin the harness can observe —
 `MOV pins, pins` writes through the `OUT` group, not the `IN` window (`SEQ-MOV-003`), so a
 verifier building this loop configures both — and with `L_out` = 1 accounted for
-(`SEQ-PIN-013`), or equivalently against the reference model of `SEQ-EXE-006`. And in the
-generated Verilog no path from `SDEPTH` reaches either chain flip-flop's data, enable, set or
+(`SEQ-PIN-013`), or equivalently against the reference model of `SEQ-EXE-006`. The earliest cycle
+the check reads is cycle `e + 3`, for `e` the last edge at which `clear = 1` was sampled — cycle 6
+where a harness holds `clear` for exactly `SEQ-RST-006`'s three edges, and later where it holds it
+for longer. Every cycle the check reads therefore has `k` ≥ 6 and every witness `j` the condition
+asks of it is at cycle 4 or later, so edges `k-2`, `k-1` and `k`, and the pad values during cycles
+`j` and `j-1`, are all inside the presented trace. And in the generated Verilog no path from
+`SDEPTH` reaches either chain flip-flop's data, enable, set or
 reset input. A design that reloads or clears a stage on a depth write fails the first clause;
 one that stops clocking a stage fails both.
 
@@ -1662,15 +1672,51 @@ boundary. A write to `IINV` itself may change the read value with the pad consta
 `SEQ-PIN-009`'s business, not a depth change's: it is a configuration write doing exactly what
 its encoding says.
 
-**Note**: this Statement quantifies over every cycle `k`, including the cycles right after a
-reset that `TOP-RST-006` puts out of contract for `TOP-*` — "the core's view of a protocol input
-pin during the first `d` cycles after an edge at which `clear = 1` was sampled … no requirement
-in this file constrains it". Over that window the condition has no witness inside the trace: with
-`clear` wired to the stages, which `TOP-RST-006` permits, the first transition out of the loaded
-value needs a pad edge that need never have happened. The carve-out is **filed as issue #109**
-and is not taken here, so this requirement reads as written until that issue lands;
-`SEQ-RST-006`'s anchor makes the window part of every presented trace and so makes the question
-one a verifier meets rather than one a harness can avoid.
+**Note**: the window the condition is not asserted over is `TOP-RST-006`'s — "the core's view of
+a protocol input pin during the first `d` cycles after an edge at which `clear = 1` was sampled is
+a pad value sampled *before* that edge, a power-up value, or … the value that reset loads into
+them, and no requirement in this file constrains it" — taken one cycle wider and counted in edges
+rather than in `d`. **One cycle wider**, because this condition compares two cycles while that
+sentence constrains one. At `d` = 2 and a last `clear` edge `e`, `TOP-RST-006`'s window is cycles
+`e` and `e+1`, and the synchronised value during cycle `e+2` is the first the trace determines —
+but the transition *into* cycle `e+2` is measured against cycle `e+1`, which is inside it. With
+`clear` wired to the stages, which `TOP-RST-006` permits and `SEQ-RST-003`'s second Note confirms
+this file does not forbid, and a pad held at 1 for the whole trace: both stages read 0 during
+cycle `e+1`, the second carries `prot_in` from cycle `e` during cycle `e+2`, so the synchronised
+value changes at `k` = `e+2` and a witness would need a pad edge the trace never had. A window
+that stopped where `TOP-RST-006`'s does would still fail a correct design on that cycle.
+**In edges rather than in `d`**, because `SDEPTH` may be written inside the window and the failing
+cycle is then not the one `d` names: a pin at depth 2 during cycle `e+1` and depth 1 during cycle
+`e+2` reads 0 and then `prot_in` from cycle `e+1`, a transition with no witness at a cycle that
+"the first `d` = 1 cycles after edge `e`" does not reach, and `TOP-LAT-002` leaves `L_in`
+undefined across exactly that cycle.
+
+**Note**: three edges is tight, not rounded up. Where none of edges `k-2`, `k-1` and `k` sampled
+`clear = 1`, both stages are clocked from the trace at each of them, so the synchronised value
+during cycle `k` is `prot_in` from cycle `k-1` (depth 1) or from cycle `k-2` (depth 2) and the
+synchronised value during cycle `k-1` is `prot_in` from cycle `k-2` or from cycle `k-3` — at
+either depth and across a change of depth, and in every case a pad value the trace carried. A
+witness then exists at every depth schedule, by the depth selected during cycle `k` and whatever
+was selected during cycle `k-1`. **Depth 1 during cycle `k`**: the reading is `prot_in` from cycle
+`k-1`, and where that differs from its value during cycle `k-2`, `j` = `k-1` is the witness; where
+it does not, the reading during cycle `k-1` is `prot_in` from cycle `k-2`, which carries the same
+value and so is no transition, or from cycle `k-3`, and then `prot_in` during cycle `k-2` differs
+from cycle `k-3` and carries the value read during cycle `k`, so `j` = `k-2`. **Depth 2 during
+cycle `k`**: the reading is `prot_in` from cycle `k-2`, and where that differs from its value
+during cycle `k-3`, `j` = `k-2` is the witness; where it does not, the reading during cycle `k-1`
+is `prot_in` from cycle `k-2` or from cycle `k-3`, which carry the same value, so again there is
+no transition. One edge fewer is the counterexample in the Note above. So the window costs the
+cycles on which a design this file must accept may fail and no more, and `SEQ-PIN-010`'s and
+`SEQ-PIN-011`'s depth-write stimuli stay interior in the sense of `SEQ-RST-006`'s last Note: the
+cycles they name are relative to a depth write the harness places, not to a `clear` edge.
+
+**Note**: `SEQ-IN-003` needs no carve-out of this kind and does not take one. What it states is
+structural — the value an instruction applied at edge `e` reads is the chain output `SDEPTH`
+selects during cycle `e-1`, through the input invert and `SEQ-PIN-003`'s rotate and mask, with no
+flip-flop of the sequencer's own in between — and that holds of a chain output reset loaded
+exactly as it holds of one the pad drove. It makes no claim about *which* pad value a chain output
+carries, which is this requirement's and `TOP-LAT-002`'s; its Acceptance's pad-relative leg places
+the pad change itself, so the cycles it counts are interior too.
 
 **Note**: what a depth write may do is cost the core a pad value (2 → 1 skips one cycle of
 history) or repeat one (1 → 2 stalls for one cycle). What it may not do is show the core a value,

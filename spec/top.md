@@ -418,7 +418,8 @@ any other means that block states.
 cycle in which its depth change takes effect; and `SEQ-*` carries a requirement that names that
 cycle, together with a property that the core reads only values the pad carried, in the order
 the pad carried them, across a depth change as well as away from one — cycle-exactly: for every
-cycle `k` in which the synchronised value of a pin differs from its value during cycle `k-1`,
+cycle `k` none of whose edges `k-2`, `k-1` and `k` is an edge at which `clear = 1` was sampled,
+and in which the synchronised value of a pin differs from its value during cycle `k-1`,
 there is a cycle `j` with `j+1 ≤ k ≤ j+2` such that the pad's value during cycle `j` differs
 from its value during cycle `j-1` and the synchronised value during cycle `k` equals the pad's
 value during cycle `j`.
@@ -436,6 +437,16 @@ selecting which stage the core reads — under any schedule of depth writes. A w
 core a pad value (depth 2 → 1 skips one cycle of history) or repeat one (depth 1 → 2 stalls for
 one cycle); what it may not do is show the core a value or an order the pad never carried, which
 is what an implementation that reloads or clears a stage on a depth write would do.
+
+**Note**: the `clear` exclusion on that cycle `k` is `TOP-RST-006`'s, which leaves the core's view
+of a protocol input pin unconstrained for the first `d` cycles after an edge at which `clear = 1`
+was sampled, taken one cycle wider because this condition compares two cycles and counted in edges
+rather than in `d` because `d` may change inside the window. Without it this Acceptance would ask
+`SEQ-*` for a property that a design this file permits — one whose `clear` reaches the chain
+stages — fails on a pad that never moved, which is the one thing `TOP-RST-006` says no requirement
+in this directory depends on. `SEQ-PIN-011` is the requirement that carries the property; its
+Notes do the arithmetic and quote this line, and the exclusion is written here so that the two
+cannot drift.
 
 **Note**: without this, "depth is selectable 1 or 2" reads as "any implementation is
 conformant" for the transition itself. A configuration write that drops a toggling pin from
