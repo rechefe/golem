@@ -80,13 +80,14 @@ tool cannot be asked to parse an example:
 `<N>` is a decimal integer, the word `edges` follows it literally, and an em dash separates the
 number from the justification, which runs to the end of the paragraph. So:
 
-> **Proof bound**: 43 edges — the earliest accept edge is edge 2, so one full frame at
-> `divisor = 3` (`10T = 40` edges) runs to edge 42, and the idle edge `UTX-HSK-003` checks at
-> `k + 10T + 1` is edge 43.
+> **Proof bound**: 44 edges — `UTX-RST-002` puts `clear` at edges 1 and 2 of the trace and an
+> accept edge samples `clear = 0`, so the earliest accept edge is edge 3; one full frame at
+> `divisor = 3` (`10T = 40` edges) runs to edge 43, and the idle edge `UTX-HSK-003` checks at
+> `k + 10T + 1` is edge 44.
 
 **A bound is read out of block specs and out of nothing else.** This file and `emet.md` are
 conventions, not block specs, so the example above is an illustration and binds nothing: it
-names a real requirement because the arithmetic has to be checkable, and where it and
+names real requirements because the arithmetic has to be checkable, and where it and
 `uart_tx.md` disagree, **`uart_tx.md` wins** — that file states no bound, and `UTX-HSK-003` is
 proven unbounded. The same house rule `emet.md` keeps for its own illustrations.
 
