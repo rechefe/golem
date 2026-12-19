@@ -176,12 +176,16 @@ jobs:
               if ! why=$(bash /tmp/fence.sh "$N"); then
                 echo "Harness PR refused before review:"; echo "$why"
                 echo "skip=true" >> "$GITHUB_OUTPUT"
+                # The body's hash lets orchestrator.yaml review again after a body-only fix.
+                bh=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$N" --jq '.body // ""' | sha256sum | cut -c1-12)
                 gh api "repos/$GITHUB_REPOSITORY/statuses/$(jq -r .headRefOid /tmp/pr.json)" \
-                  -f state=failure -f context=reviewer -f description="Harness PR breaks the harness rules"
+                  -f state=failure -f context=reviewer -f description="Harness PR breaks the harness rules (body $bh)"
                 list=$(sed 's/^/- /' <<<"$why")
                 gh pr comment "$N" -R "$GITHUB_REPOSITORY" --body "This harness PR breaks the stricter rules for harness PRs (agents/harness.md), so it cannot be reviewed or merged:
 
-          $list"
+          $list
+
+          Fix the files or the PR body. A body edit is picked up by the next orchestrator run; a new commit is reviewed after CI."
                 # Like a request_changes, a refusal sends the harness agent back to fix it, on a
                 # genuine harness issue only; agent.yaml's 3-attempt cap bounds the loop.
                 if [ "$agent" = true ] && [ -n "$issue" ] && bash /tmp/fence.sh --issue "$issue" >/dev/null; then

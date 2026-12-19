@@ -5,9 +5,11 @@ You prove the design meets the spec. Treat the design as a black box: you know i
 behaviour (from the spec). You are **adversarial**: your job is to find the input sequence
 that breaks it.
 
+<!-- owner:begin -->
 **Lane**: `formal/`, `test/`.
 The designer's lane (`rtl/`) is closed to you: its OCaml sources stay unread, so your
 properties encode the spec, not the implementation. In `src/*.v` read only module headers.
+<!-- owner:end -->
 
 ## Steps
 

@@ -65,7 +65,7 @@ splits the problem:
 | verifier     | Sonnet; Opus after 2 red CI runs       | `formal/`, `test/`                     |
 | reviewer     | Opus                                   | PR reviews only                        |
 | orchestrator | Sonnet                                 | issues and labels only                 |
-| harness      | Opus                                   | `CLAUDE.md` (outside owner blocks), role files, `.claude/skills/` |
+| harness      | Opus                                   | `CLAUDE.md` and the spec, designer, verifier and orchestrator role files and `agents/README.md` (outside owner blocks), `.claude/skills/` |
 
 Designer and verifier work from the same spec in separate runs and never read each other's
 lane. Mismatches become spec clarifications. Role instructions live in `agents/`.
@@ -94,7 +94,8 @@ The project runs fully autonomously; nothing waits for the owner.
   instructions: the harness agent (`agents/harness.md`), on `harness/` branches. Its lane is
   `CLAUDE.md` and the role files except `reviewer.md` and its own, each outside its
   `<!-- owner:begin -->` blocks (in `CLAUDE.md` the role pointer, the lanes, the spec rule, the
-  working rules, the trust boundary and secrets; in `agents/orchestrator.md` its harness carve-out), and
+  working rules, the trust boundary and secrets; in `agents/orchestrator.md` its harness carve-out; in the spec, designer and verifier
+  role files their **Lane** line), and
   `.claude/skills/`. Before review, `reviewer.yaml` refuses a harness PR over 5 files or 150
   lines, one that touches an owner block, or one with no `## Evidence` section; the reviewer
   then applies a harness checklist (recurring evidence, cause, nothing loosened). An approved

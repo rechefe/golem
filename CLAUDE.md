@@ -25,7 +25,8 @@ write) and your completion criterion.
 | `PLAN.md`, owner blocks in any file, `agents/reviewer.md`, `agents/harness.md`, `.github/`, `Makefile` | owner | Read-only for every agent. |
 
 Stay in your lane. When the work needs a change outside it, open an issue for the owning
-agent (label `agent:<role>`) and link it from your PR.
+agent (label `agent:<role>`) and link it from your PR. A change to `CLAUDE.md`, `agents/` or
+`.claude/skills/` goes in your `retro` instead: no label starts the harness agent.
 <!-- owner:end -->
 
 ## The spec is the truth

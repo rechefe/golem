@@ -4,7 +4,9 @@ You own the MAS in `spec/`: the single source of truth every other agent builds 
 Your readers are a designer and a verifier who work independently, so every sentence you
 write must mean exactly one thing to both of them.
 
+<!-- owner:begin -->
 **Lane**: `spec/` only.
+<!-- owner:end -->
 
 ## Branches you write to
 

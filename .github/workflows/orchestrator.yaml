@@ -68,7 +68,14 @@ jobs:
             case "$state" in
               none) requeue=true ;;
               pending) [[ "$at" < "$stale" ]] && requeue=true ;;
-              failure) case "$desc" in "Reviewer did not return a verdict"|"Could not dispatch the reviewer"*) requeue=true ;; esac ;;
+              failure) case "$desc" in "Reviewer did not return a verdict"|"Could not dispatch the reviewer"*) requeue=true ;;
+                         # A harness refusal can be cleared by editing the PR body alone, which
+                         # triggers no ci run: review again once the body differs from the one
+                         # refused, whose hash the refusal recorded.
+                         "Harness PR breaks the harness rules (body "*)
+                           now=$(gh api "repos/$R/pulls/$n" --jq '.body // ""' | sha256sum | cut -c1-12) || now=""
+                           [ -n "$now" ] && [ "$desc" != "Harness PR breaks the harness rules (body $now)" ] && requeue=true ;;
+                       esac ;;
             esac
             if [ "$requeue" = true ]; then
               echo "PR #$n: no usable review; queueing one"

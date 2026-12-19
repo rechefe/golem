@@ -20,12 +20,21 @@ import sys
 MIN_RETROS = 3
 
 
+def findings_section(body):
+    """The `## Findings` lines of a previous issue body: the agents' retros below it are free
+    text, and a retro that quotes a finding must not suppress it."""
+    m = re.search(r"^## Findings\n(.*?)(?=^## |\Z)", body, re.M | re.S)
+    return m.group(1) if m else ""
+
+
 def main():
+    if len(sys.argv) < 5:
+        sys.exit("usage: brief.py <scorecard.json> <metrics_dir> <since_iso> <out.md> [previous.md]")
     score_p, mdir, since, out = sys.argv[1:5]
     prev_body = ""
     if len(sys.argv) > 5 and os.path.exists(sys.argv[5]):
         with open(sys.argv[5]) as f:
-            prev_body = f.read()
+            prev_body = findings_section(f.read())
     with open(score_p) as f:
         sc = json.load(f)
     # The metrics on hand cover only the scorecard window; say so rather than pretend.
@@ -59,7 +68,10 @@ def main():
     retros = [r for r in uniq if r.get("workflow") == "agent" and isinstance(r.get("retro"), dict)
               and names_fix(r["retro"].get("harness_fix"))]
     reviews = [r for r in uniq if r.get("workflow") == "reviewer" and r.get("verdict") == "request_changes"]
-    acts = [f for f in sc.get("findings", []) if f.get("severity") == 2 and f.get("text", "") not in prev_body]
+    # A stuck or blocked harness issue is closed by evals.yaml just before this runs: it is
+    # not a new finding about the harness.
+    acts = [f for f in sc.get("findings", []) if f.get("severity") == 2 and f.get("text", "") not in prev_body
+            and not (f.get("role") == "harness" and re.match(r"issue #\d+ is (stuck|blocked)", f.get("text", "")))]
 
     if not acts and len(retros) < MIN_RETROS:
         print(f"skip: {len(acts)} new act findings and {len(retros)} retros with a harness fix since {since[:16]}")

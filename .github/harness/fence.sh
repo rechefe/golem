@@ -14,7 +14,7 @@
 #     above each, are unchanged
 #     in every changed file that has them at the merge base (CLAUDE.md's role pointer, lanes,
 #     spec rule, working rules, trust boundary and secrets; agents/orchestrator.md's harness
-#     carve-out). Text inserted between a heading and its block is not fenced here: the
+#     carve-out; the spec, designer and verifier role files' Lane line). Text inserted between a heading and its block is not fenced here: the
 #     reviewer reads every edited file whole (agents/reviewer.md, harness checklist).
 #     A file that cannot be fetched at either commit fails the check.
 #  3. The PR body has an `## Evidence` section that cites at least one run, PR or issue. A
@@ -71,9 +71,10 @@ blocks() {  # the owner blocks of a file at a commit, markers included, each wit
   # failure to fetch it fails, so a 502 cannot read as "no blocks".
   local raw errf; errf=$(mktemp)
   if ! raw=$(gh api "repos/$R/contents/$2?ref=$1" -H "Accept: application/vnd.github.raw" 2>"$errf"); then
-    grep -q "HTTP 404" "$errf" || return 1
+    grep -q "HTTP 404" "$errf" || { rm -f "$errf"; return 1; }
     raw=""
   fi
+  rm -f "$errf"
   awk '/^#+ /{h=$0} /^<!-- owner:begin -->$/{on=1; print "[under] " h} on{print} /^<!-- owner:end -->$/{on=0}' <<<"$raw"
 }
 while IFS= read -r f; do
@@ -86,7 +87,8 @@ while IFS= read -r f; do
 done < <(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$files" | sort -u)
 
 # Rule 3.
-ev=$(awk '/^## /{on=(tolower($0) ~ /^## +evidence/); next} on' <<<"$body")
+# The PR's own `Closes #<n>` does not count as evidence.
+ev=$(awk '/^## /{on=(tolower($0) ~ /^## +evidence/); next} on' <<<"$body" | sed -E 's/\b[Cc]loses #[0-9]+//g')
 if ! grep -qE '(#[0-9]+|actions/runs/[0-9]+|\brun [0-9]{6,})' <<<"$ev"; then
   fail+=("the PR body has no '## Evidence' section citing a run, PR or issue")
 fi
