@@ -203,7 +203,8 @@ jobs:
         if: always()
         with:
           name: metrics
-          path: ${{ runner.temp }}/metrics/
+          # The one file, not the directory: nothing else a run leaves there is uploaded.
+          path: ${{ runner.temp }}/metrics/orchestrator.json
           retention-days: 90
           if-no-files-found: ignore
           overwrite: true

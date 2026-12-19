@@ -2,8 +2,11 @@
 
 Measures how well the agents and their harness (`CLAUDE.md`, `agents/`, skills) are working,
 so a change to the harness can be judged by what it did rather than by how it reads.
-Everything here is under `.github/`, outside every agent lane: no agent can edit the files
-it is scored by.
+Everything here is under `.github/`, outside every agent lane: no agent can change how it
+is scored. A worker agent runs with `Bash` on the same runner that writes its metrics, so it
+could still tamper with its own record; `score.py` drops any record that names a run other
+than the one that uploaded it, and attempts and review rounds are read from GitHub, which no
+agent can rewrite.
 
 ## What is recorded
 
@@ -23,8 +26,9 @@ reads; the weighted number tracks plan usage. Each run is split at its first fil
 
 ## The nightly scorecard (`evals.yaml`, 03:00 UTC)
 
-`score.py` reads the last `window_days` (7) of metrics plus GitHub state (merged PRs,
-`status:stuck` and `status:blocked` issues) and writes, per role, a health score from 0 to
+`score.py` reads the last `window_days` (7) of metrics plus GitHub state (merged PRs with
+their attempts and review rounds, `status:stuck` and `status:blocked` issues with their role)
+and writes, per role, a health score from 0 to
 100. No Claude, no secrets, no cost.
 
 | Role | Components (points) |
@@ -56,9 +60,10 @@ model, its read fences, read-only tools). A probe checks that the harness gets a
 right answer, and its weighted tokens are the cost of understanding the project to that
 depth. Answer keys of kind `ids` are read from the spec when graded, so they follow the spec.
 
-They cost plan usage (about six short runs, one on Opus), so they run on Sundays, the night
-after any change to `CLAUDE.md`, `agents/`, `.claude/`, `PLAN.md` or `spec/`, or on a manual
-dispatch with `probes: true`.
+They cost plan usage: six short read-only runs (one on Opus) each time they run. They run on
+Sundays, the night after any change to `CLAUDE.md`, `agents/`, `.claude/` or `PLAN.md`, and on
+a manual dispatch with `probes: true`. In a week with daily harness changes that is six runs
+a night. The keys are not secret: each restates what the harness or the spec already says.
 
 ## The harness loop
 
