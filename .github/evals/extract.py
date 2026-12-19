@@ -21,17 +21,21 @@ Never fails the job: a missing or unreadable file yields a record with `"parsed"
 """
 import json
 import os
+import re
 import sys
 import time
 
 # Tools whose first call marks the end of "understanding" and the start of "implementing".
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 
-# Input-token equivalents, from the API's relative prices (cache write 1.25x, cache read
-# 0.1x, output 5x of the input price). The ratios are the same on Sonnet and Opus, so one
-# weighted number tracks plan usage across models better than a raw sum, where cache reads
-# dominate by an order of magnitude.
+# Weighted tokens are Sonnet-input-token equivalents, so runs on different models compare.
+# Within one model the API's relative prices apply (cache write 1.25x, cache read 0.1x,
+# output 5x of its input price). Across models the run's own `total_cost_usd`, which the CLI
+# prices per model, sets the scale: weighted = cost / Sonnet's input price. Only when a run
+# reports no cost does MODEL_FACTOR stand in, keyed on the model alias the workflow chose.
 WEIGHTS = {"input": 1.0, "cache_creation": 1.25, "cache_read": 0.1, "output": 5.0}
+SONNET_INPUT_USD = 3e-6
+MODEL_FACTOR = {"sonnet": 1.0, "opus": 5 / 3, "haiku": 1 / 3}
 
 
 def load_events(path):
@@ -79,7 +83,7 @@ def zero():
     return {k: 0 for k in WEIGHTS}
 
 
-def analyse(events):
+def analyse(events, model=None):
     # The stream repeats an assistant message once per content block, with the same id and
     # usage; count each id once, keeping the largest output count seen.
     calls = {}          # message id -> usage
@@ -130,6 +134,7 @@ def analyse(events):
     first_edit_call = order.index(first_edit_id) + 1 if first_edit_id else None
 
     out = {
+        "parsed": len(order) > 0,
         "api_calls": len(order),
         "tools": dict(sorted(tools.items())),
         "skills": dict(sorted(skills.items())),
@@ -141,19 +146,33 @@ def analyse(events):
         "understand_tokens": understand,
         "understand_weighted": weighted(understand),
     }
+    within = out["weighted_tokens"]   # this model's input-token equivalents, per-call sum
     if result:
         ru = usage_of(result.get("usage"))
         if sum(ru.values()) > 0:
             # The result's totals are authoritative; the per-call sum is only for the split.
             out["tokens"] = ru
-            out["weighted_tokens"] = weighted(ru)
+            within = weighted(ru)
+        out["parsed"] = out["parsed"] or sum(ru.values()) > 0
         out["result_subtype"] = result.get("subtype")
         out["max_turns_hit"] = result.get("subtype") == "error_max_turns"
         out["is_error"] = bool(result.get("is_error"))
         out["turns"] = result.get("num_turns")
         out["duration_ms"] = result.get("duration_ms")
         out["cost_usd"] = result.get("total_cost_usd")
-    out["implement_weighted"] = max(0, out["weighted_tokens"] - out["understand_weighted"])
+    # Scale to Sonnet-input equivalents: by the run's own cost when it reports one, else by
+    # the model alias. The understanding share keeps its within-model proportion.
+    cost = out.get("cost_usd") or 0
+    if cost > 0:
+        total = round(cost / SONNET_INPUT_USD)
+        out["weight_basis"] = "cost"
+    else:
+        total = round(within * MODEL_FACTOR.get((model or "").lower(), 1.0))
+        out["weight_basis"] = "model" if model else "unscaled"
+    share = (out["understand_weighted"] / out["weighted_tokens"]) if out["weighted_tokens"] else 0
+    out["weighted_tokens"] = total
+    out["understand_weighted"] = round(total * share)
+    out["implement_weighted"] = max(0, total - out["understand_weighted"])
     return out
 
 
@@ -189,6 +208,9 @@ def main():
         res = {}
     if isinstance(res, dict):
         rec["outcome"] = res.get("outcome")
+        if rec["pr"] is None:
+            m = re.search(r"(\d+)\s*$", str(res.get("pr") or ""))
+            rec["pr"] = int(m.group(1)) if m else None
         rec["verdict"] = res.get("verdict")
         rec["blocking"] = res.get("blocking")
         if rec["workflow"] == "reviewer":
@@ -197,8 +219,9 @@ def main():
             rec["answer"] = res.get("answer")
     rec["structured_output"] = bool(raw)
     try:
-        rec.update(analyse(load_events(path)) if path and os.path.exists(path) else {})
-        rec["parsed"] = bool(path and os.path.exists(path))
+        rec["parsed"] = False   # true only once at least one model call was recognised
+        if path and os.path.exists(path):
+            rec.update(analyse(load_events(path), rec["model"]))
     except Exception as exc:  # never fail the caller's job over telemetry
         rec["parsed"] = False
         rec["parse_error"] = type(exc).__name__

@@ -16,13 +16,20 @@ with `extract.py`, which turns the run's execution file into one small `metrics`
 failed tool calls, skills invoked, and tokens. It holds no prompt, tool input or tool output,
 because the repository is public.
 
-Tokens are reported as **weighted tokens**: input-token equivalents at the API's relative
-prices (cache write x1.25, cache read x0.1, output x5). The raw counts are dominated by cache
-reads; the weighted number tracks plan usage. Each run is split at its first file edit:
+Tokens are reported as **weighted tokens**: Sonnet-input-token equivalents. Each run is
+priced by its own `total_cost_usd`, which the CLI computes per model, so an Opus attempt
+counts at Opus rates; within a model the API's relative prices apply (cache write x1.25,
+cache read x0.1, output x5). The raw counts are dominated by cache reads; the weighted number
+tracks plan usage. A run counts as parsed only when at least one model call was recognised
+in its execution file, so a format mismatch shows up as a finding, never as a clean run.
+Each run is split at its first file edit:
 
 - **understanding**: what the run spent before its first `Edit`/`Write`: reading the issue,
   the spec, the role file and the code.
 - **implementing**: the rest.
+
+Runs that edit nothing (a blocked outcome, the reviewer, the orchestrator, the probes) have no
+understanding share and are left out of that median.
 
 ## The nightly scorecard (`evals.yaml`, 03:00 UTC)
 

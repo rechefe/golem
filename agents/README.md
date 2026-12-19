@@ -25,7 +25,7 @@ not this one.
 
 There are **five agent roles** carried by **three** workflows: `orchestrator.yaml`,
 `reviewer.yaml`, and `agent.yaml` — which runs `spec`, `designer` and `verifier`, differing
-only in their role file and their lane. The other six files build, harden, set up or measure
+only in their role file and their lane. The other seven files build, harden, set up or measure
 the repository; no agent does work in them (`evals.yaml`'s probes run a role's harness
 read-only, to measure it).
 

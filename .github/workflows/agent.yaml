@@ -283,6 +283,7 @@ jobs:
           EVAL_WORKFLOW: agent
           EVAL_ROLE: ${{ steps.ctx.outputs.role }}
           EVAL_ISSUE: ${{ steps.ctx.outputs.issue }}
+          # EVAL_PR comes from the agent's own `pr` output, read by extract.py.
           EVAL_ATTEMPT: ${{ steps.attempt.outputs.n }}
           EVAL_MODEL: ${{ steps.attempt.outputs.model }}
           EVAL_CONCLUSION: ${{ steps.claude.outputs.conclusion }}

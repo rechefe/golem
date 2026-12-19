@@ -240,14 +240,14 @@ def main():
                               "turns": r.get("turns"), "at": r.get("recorded_at")}
         if not passed:
             findings.append((2, probes[pid]["role"], f"probe `{pid}` failed: {'; '.join(notes)}"))
-    pb = (budgets.get("probe") or {}).get("understand")
+    pb = (budgets.get("probe") or {}).get("answer")
     probe_tokens = [p["tokens_weighted"] for p in out["probes"].values()]
     if pb:
         for pid, p in out["probes"].items():
             if p["tokens_weighted"] and p["tokens_weighted"] > pb:
                 findings.append((1, p["role"], f"probe `{pid}` took {p['tokens_weighted']:,} weighted tokens to answer (budget {pb:,})"))
     elif probe_tokens:
-        out["proposed_budgets"]["probe.understand"] = round_budget(p75(probe_tokens))
+        out["proposed_budgets"]["probe.answer"] = round_budget(p75(probe_tokens))
 
     # Workers.
     merged = facts.get("merged_prs", [])
@@ -298,7 +298,9 @@ def main():
                 and not r.get("max_turns_hit")]
         reliability = len(good) / len(rr) if rr else None
 
-        und = [r.get("understand_weighted") for r in rr if r.get("parsed")]
+        # Only runs that edited something have a "before the first edit": a blocked or
+        # read-only run would put its whole total in, and charge a role for reporting a wall.
+        und = [r.get("understand_weighted") for r in rr if r.get("parsed") and r.get("first_edit_call")]
         per_pr = []
         for p in prs:
             i = pr_issue.get(p["number"])
@@ -391,11 +393,16 @@ def main():
             if r.get("role") and r["role"] not in e["roles"]:
                 e["roles"].append(r["role"])
 
-    # Regressions against last night.
+    # Regressions against last night. A score is only comparable with one built from the same
+    # components: when a component gains or loses its data (a role's first PR of the week
+    # merges, its last one ages out), the delta is shown but is not a finding.
     for role, cur in out["roles"].items():
-        before = ((prev.get("roles") or {}).get(role) or {}).get("health")
+        cur["present"] = sorted(k for k, v in cur["components"].items() if v is not None)
+        pr = (prev.get("roles") or {}).get(role) or {}
+        before = pr.get("health")
         cur["delta"] = (cur["health"] - before) if (cur["health"] is not None and before is not None) else None
-        if cur["delta"] is not None and cur["delta"] <= -10:
+        same = pr.get("present") == cur["present"]
+        if cur["delta"] is not None and cur["delta"] <= -10 and same:
             findings.append((2, role, f"health fell {-cur['delta']} points since the last scorecard"))
         if cur["health"] is not None:
             cur["band"] = "healthy" if cur["health"] >= hb["healthy"] else ("watch" if cur["health"] >= hb["watch"] else "sick")

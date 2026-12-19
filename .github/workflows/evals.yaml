@@ -189,7 +189,7 @@ jobs:
           # Artifacts are fetched by id through the REST API, which also lists those of a
           # run still in progress.
           runs=$(for wf in agent.yaml reviewer.yaml orchestrator.yaml evals.yaml; do
-                   gh api "repos/$R/actions/workflows/$wf/runs?created=>=$day&per_page=100" --paginate \
+                   gh api "repos/$R/actions/workflows/$wf/runs?created=%3E%3D$day&per_page=100" --paginate \
                      --jq '.workflow_runs[].id' 2>/dev/null || true
                  done; echo "$GITHUB_RUN_ID")
           for id in $(echo "$runs" | sort -u); do
@@ -215,8 +215,15 @@ jobs:
           # score has history from the first night rather than only from the metrics.
           #  - attempts: `Attempt N/3` comments on the PR's issue (agent.yaml's own counter);
           #  - rounds: commits of the PR that carry a reviewer verdict status.
-          gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=100" \
-            --paginate --slurp | jq "[.[][] | select(.merged_at != null and .merged_at >= \"$since\") | {number, head: .head.ref, body: (.body // \"\"), merged_at}]" > merged0.json || echo '[]' > merged0.json
+          # Newest-updated first, page by page, stopping at the first page that reaches back
+          # past the window: a PR merged in the window was updated in it too.
+          echo '[]' > merged0.json
+          for page in $(seq 1 20); do
+            gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" > page.json || break
+            jq --arg s "$since" --slurpfile p page.json '. + [$p[0][] | select(.merged_at != null and .merged_at >= $s) | {number, head: .head.ref, body: (.body // ""), merged_at}]' merged0.json > m0.tmp && mv m0.tmp merged0.json
+            [ "$(jq length page.json)" -eq 100 ] || break
+            [ "$(jq -r '.[-1].updated_at' page.json)" \> "$since" ] || break
+          done
           echo '[]' > merged.json
           for row in $(jq -c '.[] | {number, head, merged_at, issue: ((.body | capture("(?i)\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#(?<n>[0-9]+)") | .n | tonumber) // null)}' merged0.json); do
             n=$(jq .number <<<"$row"); i=$(jq .issue <<<"$row")
