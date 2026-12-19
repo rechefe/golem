@@ -53,6 +53,18 @@ let sync_depth = 2
    latency to measure, and the remaining 22 bits get theirs when the pin array (TOP-PIN-004)
    drives them from real logic. Area cost of the registers on the tied ports: zero. *)
 
+(* L_out and L_in at the 48 MHz closure (TOP-CLK-002, #80, task 3 of #52): unchanged - still
+   1 and 2 cycles. Nothing in this wiring changed when the clock moved from 50 MHz to 48 MHz
+   (gate_divisor above is the only constant that did), so the structural clauses above still
+   hold unaltered, and the gds workflow's post-PnR STA against the retargeted design (run
+   50479472818, commit c634a04, the `gds` and `precheck` jobs) confirms no stage was added
+   anywhere to close timing: 0 setup and 0 hold violations in every PVT corner
+   (nom_fast_1p32V_m40C, nom_slow_1p08V_125C, nom_typ_1p20V_25C), worst setup slack 15.1 ns
+   against the 20.833 ns period. The pin path (pad -> sync_depth flops -> golem_uart_tx ->
+   uo_out_spec flop -> pad) has no combinational logic for a resizer to need a register on,
+   and the 48 MHz period is longer than 50 MHz's, so this is the easier of the two closures -
+   consistent with #80's own expectation, now measured rather than assumed. *)
+
 let create scope (i : _ I.t) : _ O.t =
   let ( -- ) = Scope.naming scope in
   (* TOP-SYN-002: [rst_n] synchronises at depth 2. TOP-RST-006: this chain's two stages take
