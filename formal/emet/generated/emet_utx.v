@@ -139,17 +139,6 @@ module emet_utx (
 `endif
 
 `ifdef EMET_SIM
-  reg UTX_RST_001_tx__range_fail = 1'b0;
-  always @(posedge clock)
-    if (1'b1) if ((!UTX_RST_001_tx_fire || ((UTX_RST_001_tx_count) >= 1)) !== 1'b1) begin
-      $display("emet: UTX_RST_001_tx__range failed at edge %0d (%0t)", emet_edge, $time);
-      UTX_RST_001_tx__range_fail <= 1'b1;
-    end
-`else
-  always @(posedge clock) if (1'b1) UTX_RST_001_tx__range: assert (!UTX_RST_001_tx_fire || ((UTX_RST_001_tx_count) >= 1));
-`endif
-
-`ifdef EMET_SIM
   reg UTX_RST_001_tx_fail = 1'b0;
   always @(posedge clock)
     if (UTX_RST_001_tx_live && UTX_RST_001_tx_t == UTX_RST_001_tx_n) if ((tx) !== 1'b1) begin
@@ -168,6 +157,17 @@ module emet_utx (
 `endif
 
 `ifdef EMET_SIM
+  reg UTX_RST_001_tx__range0_fail = 1'b0;
+  always @(posedge clock)
+    if (1'b1) if ((!UTX_RST_001_tx_fire || ((UTX_RST_001_tx_count) >= 1)) !== 1'b1) begin
+      $display("emet: UTX_RST_001_tx__range0 failed at edge %0d (%0t)", emet_edge, $time);
+      UTX_RST_001_tx__range0_fail <= 1'b1;
+    end
+`else
+  always @(posedge clock) if (1'b1) UTX_RST_001_tx__range0: assert (!UTX_RST_001_tx_fire || ((UTX_RST_001_tx_count) >= 1));
+`endif
+
+`ifdef EMET_SIM
   reg UTX_RST_001_ready__overlap_fail = 1'b0;
   always @(posedge clock)
     if (1'b1) if ((!(UTX_RST_001_ready_fire && UTX_RST_001_ready_busy && !UTX_RST_001_ready_retire)) !== 1'b1) begin
@@ -176,17 +176,6 @@ module emet_utx (
     end
 `else
   always @(posedge clock) if (1'b1) UTX_RST_001_ready__overlap: assert (!(UTX_RST_001_ready_fire && UTX_RST_001_ready_busy && !UTX_RST_001_ready_retire));
-`endif
-
-`ifdef EMET_SIM
-  reg UTX_RST_001_ready__range_fail = 1'b0;
-  always @(posedge clock)
-    if (1'b1) if ((!UTX_RST_001_ready_fire || ((UTX_RST_001_ready_count) >= 1)) !== 1'b1) begin
-      $display("emet: UTX_RST_001_ready__range failed at edge %0d (%0t)", emet_edge, $time);
-      UTX_RST_001_ready__range_fail <= 1'b1;
-    end
-`else
-  always @(posedge clock) if (1'b1) UTX_RST_001_ready__range: assert (!UTX_RST_001_ready_fire || ((UTX_RST_001_ready_count) >= 1));
 `endif
 
 `ifdef EMET_SIM
@@ -205,6 +194,17 @@ module emet_utx (
   always @(posedge clock) if (1'b1) if ((UTX_RST_001_ready_live && UTX_RST_001_ready_t == UTX_RST_001_ready_n) === 1'b1) UTX_RST_001_ready__fired_hit <= 1'b1;
 `else
   always @(posedge clock) if (1'b1) UTX_RST_001_ready__fired: cover (UTX_RST_001_ready_live && UTX_RST_001_ready_t == UTX_RST_001_ready_n);
+`endif
+
+`ifdef EMET_SIM
+  reg UTX_RST_001_ready__range0_fail = 1'b0;
+  always @(posedge clock)
+    if (1'b1) if ((!UTX_RST_001_ready_fire || ((UTX_RST_001_ready_count) >= 1)) !== 1'b1) begin
+      $display("emet: UTX_RST_001_ready__range0 failed at edge %0d (%0t)", emet_edge, $time);
+      UTX_RST_001_ready__range0_fail <= 1'b1;
+    end
+`else
+  always @(posedge clock) if (1'b1) UTX_RST_001_ready__range0: assert (!UTX_RST_001_ready_fire || ((UTX_RST_001_ready_count) >= 1));
 `endif
 
 `ifdef EMET_SIM
@@ -255,17 +255,6 @@ module emet_utx (
 `endif
 
 `ifdef EMET_SIM
-  reg UTX_HSK_002__range_fail = 1'b0;
-  always @(posedge clock)
-    if (1'b1) if ((!UTX_HSK_002_fire || ((UTX_HSK_002_count) >= 1)) !== 1'b1) begin
-      $display("emet: UTX_HSK_002__range failed at edge %0d (%0t)", emet_edge, $time);
-      UTX_HSK_002__range_fail <= 1'b1;
-    end
-`else
-  always @(posedge clock) if (1'b1) UTX_HSK_002__range: assert (!UTX_HSK_002_fire || ((UTX_HSK_002_count) >= 1));
-`endif
-
-`ifdef EMET_SIM
   reg UTX_HSK_002_fail = 1'b0;
   always @(posedge clock)
     if (UTX_HSK_002_live) if (((!(ready))) !== 1'b1) begin
@@ -291,6 +280,17 @@ module emet_utx (
 `endif
 
 `ifdef EMET_SIM
+  reg UTX_HSK_002__range0_fail = 1'b0;
+  always @(posedge clock)
+    if (1'b1) if ((!UTX_HSK_002_fire || ((UTX_HSK_002_count) >= 1)) !== 1'b1) begin
+      $display("emet: UTX_HSK_002__range0 failed at edge %0d (%0t)", emet_edge, $time);
+      UTX_HSK_002__range0_fail <= 1'b1;
+    end
+`else
+  always @(posedge clock) if (1'b1) UTX_HSK_002__range0: assert (!UTX_HSK_002_fire || ((UTX_HSK_002_count) >= 1));
+`endif
+
+`ifdef EMET_SIM
   reg UTX_HSK_003__overlap_fail = 1'b0;
   always @(posedge clock)
     if (1'b1) if ((!(UTX_HSK_003_fire && UTX_HSK_003_busy && !UTX_HSK_003_retire)) !== 1'b1) begin
@@ -299,17 +299,6 @@ module emet_utx (
     end
 `else
   always @(posedge clock) if (1'b1) UTX_HSK_003__overlap: assert (!(UTX_HSK_003_fire && UTX_HSK_003_busy && !UTX_HSK_003_retire));
-`endif
-
-`ifdef EMET_SIM
-  reg UTX_HSK_003__range_fail = 1'b0;
-  always @(posedge clock)
-    if (1'b1) if ((!UTX_HSK_003_fire || ((UTX_HSK_003_count) >= 1)) !== 1'b1) begin
-      $display("emet: UTX_HSK_003__range failed at edge %0d (%0t)", emet_edge, $time);
-      UTX_HSK_003__range_fail <= 1'b1;
-    end
-`else
-  always @(posedge clock) if (1'b1) UTX_HSK_003__range: assert (!UTX_HSK_003_fire || ((UTX_HSK_003_count) >= 1));
 `endif
 
 `ifdef EMET_SIM
@@ -335,6 +324,17 @@ module emet_utx (
   always @(posedge clock) if (UTX_HSK_003_busy) if ((((((UTX_HSK_003_t) == (UTX_HSK_003_n))) && (valid))) === 1'b1) UTX_HSK_003_cover_back_to_back_hit <= 1'b1;
 `else
   always @(posedge clock) if (UTX_HSK_003_busy) UTX_HSK_003_cover_back_to_back: cover (((((UTX_HSK_003_t) == (UTX_HSK_003_n))) && (valid)));
+`endif
+
+`ifdef EMET_SIM
+  reg UTX_HSK_003__range0_fail = 1'b0;
+  always @(posedge clock)
+    if (1'b1) if ((!UTX_HSK_003_fire || ((UTX_HSK_003_count) >= 1)) !== 1'b1) begin
+      $display("emet: UTX_HSK_003__range0 failed at edge %0d (%0t)", emet_edge, $time);
+      UTX_HSK_003__range0_fail <= 1'b1;
+    end
+`else
+  always @(posedge clock) if (1'b1) UTX_HSK_003__range0: assert (!UTX_HSK_003_fire || ((UTX_HSK_003_count) >= 1));
 `endif
 
 `ifdef EMET_SIM
@@ -364,17 +364,6 @@ module emet_utx (
     end
 `else
   always @(posedge clock) if (1'b1) UTX_FRM_001__overlap: assert (!(UTX_FRM_001_fire && UTX_FRM_001_busy && !UTX_FRM_001_retire));
-`endif
-
-`ifdef EMET_SIM
-  reg UTX_FRM_001__range_fail = 1'b0;
-  always @(posedge clock)
-    if (1'b1) if ((!UTX_FRM_001_fire || ((UTX_FRM_001_count) >= 1)) !== 1'b1) begin
-      $display("emet: UTX_FRM_001__range failed at edge %0d (%0t)", emet_edge, $time);
-      UTX_FRM_001__range_fail <= 1'b1;
-    end
-`else
-  always @(posedge clock) if (1'b1) UTX_FRM_001__range: assert (!UTX_FRM_001_fire || ((UTX_FRM_001_count) >= 1));
 `endif
 
 `ifdef EMET_SIM
@@ -410,7 +399,18 @@ module emet_utx (
 `endif
 
 `ifdef EMET_SIM
-  assign emet_fail = UTX_RST_001_tx__overlap_fail || UTX_RST_001_tx__range_fail || UTX_RST_001_tx_fail || UTX_RST_001_ready__overlap_fail || UTX_RST_001_ready__range_fail || UTX_RST_001_ready_fail || UTX_IDL_001_fail || UTX_HSK_001_fail || UTX_HSK_002__overlap_fail || UTX_HSK_002__range_fail || UTX_HSK_002_fail || UTX_HSK_003__overlap_fail || UTX_HSK_003__range_fail || UTX_HSK_003_fail || UTX_HSK_004_fail || UTX_FRM_001__overlap_fail || UTX_FRM_001__range_fail || UTX_FRM_001_fail;
+  reg UTX_FRM_001__range0_fail = 1'b0;
+  always @(posedge clock)
+    if (1'b1) if ((!UTX_FRM_001_fire || ((UTX_FRM_001_count) >= 1)) !== 1'b1) begin
+      $display("emet: UTX_FRM_001__range0 failed at edge %0d (%0t)", emet_edge, $time);
+      UTX_FRM_001__range0_fail <= 1'b1;
+    end
+`else
+  always @(posedge clock) if (1'b1) UTX_FRM_001__range0: assert (!UTX_FRM_001_fire || ((UTX_FRM_001_count) >= 1));
+`endif
+
+`ifdef EMET_SIM
+  assign emet_fail = UTX_RST_001_tx__overlap_fail || UTX_RST_001_tx_fail || UTX_RST_001_tx__range0_fail || UTX_RST_001_ready__overlap_fail || UTX_RST_001_ready_fail || UTX_RST_001_ready__range0_fail || UTX_IDL_001_fail || UTX_HSK_001_fail || UTX_HSK_002__overlap_fail || UTX_HSK_002_fail || UTX_HSK_002__range0_fail || UTX_HSK_003__overlap_fail || UTX_HSK_003_fail || UTX_HSK_003__range0_fail || UTX_HSK_004_fail || UTX_FRM_001__overlap_fail || UTX_FRM_001_fail || UTX_FRM_001__range0_fail;
 `else
   assign emet_fail = 1'b0;
 `endif

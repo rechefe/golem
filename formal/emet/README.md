@@ -203,12 +203,21 @@ diagnostics rather than silent reinterpretations:
   index`), which is the safe direction while #72 is open: nothing in `spec/` selects with a
   runtime index today, and accepting one would put an x in a simulation window that formal
   does not have. When #72 settles, this is where it lands.
-- **Labels of arithmetic `__range` checks** read `emet_range_<k>_<hint>__range`, with `<k>`
-  unit-global and `<hint>` naming the position (`UTX_HSK_002_trigger`, `unit_reset`). `emet.md`
-  fixes them as `<OWNER>__range_<k>` with `<k>` numbered per writing block; that renaming is
-  **issues #69/#70** (spec PR open, compiler PR #71 draft behind it), and doing it here as
-  well would collide with that branch. No check is lost or weakened either way — only the name
-  a counterexample prints.
+- **Labels of arithmetic range checks** read `<OWNER>__range<k>` (issue #70): `<OWNER>` is a
+  property's label, or the literal `emet` for one the `unit` block owes; `<k>` counts from 0
+  over every range check that block owes — a `<count>`'s own `count >= 1` included — in the
+  order of the sites in that block's source (`emet.md`, "Range checks are numbered" / "The
+  order is the order of the sites"). `compile_unit.py`'s `_emit_range_checks` sorts each
+  block's Obligations by the line of the token that owes them to get that order, which also
+  survives a forward reference compiling things out of turn (next point). No check is lost or
+  weakened by the renaming — only the name a counterexample prints.
+- **A `let` may name another declared after it**, in the `unit` block and in a property alike
+  (`emet.md`, "The unit block" / "The property block"); a `sample` may name a `let` the same
+  way but a sample only before it, and a reference cycle among `let`s is a compiler error, not
+  unbounded recursion. `compile_unit.py`'s `LazyScope` resolves a name the first time anything
+  asks for it, compiling that declaration right then wherever it sits in the file; `_Pending`'s
+  `compiling` set is what turns a ring back into itself into the diagnostic instead of a stack
+  overflow.
 
 ## 7. Arithmetic widths: the emitted text is exactly as wide as the value
 
