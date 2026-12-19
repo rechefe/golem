@@ -3,7 +3,11 @@
 Measures how well the agents and their harness (`CLAUDE.md`, `agents/`, skills) are working,
 so a change to the harness can be judged by what it did rather than by how it reads.
 Everything here is under `.github/`, outside every agent lane: no agent can change how it
-is scored. What is measured, the harness itself, is partly in the harness lane by design. A worker agent runs with `Bash` on the same runner that writes its metrics, so it
+is scored.
+
+What is measured is another matter: the harness itself (the role files, the editable parts of
+`CLAUDE.md`, the skills) is partly in the harness lane by design, since improving it is the
+point. A worker agent runs with `Bash` on the same runner that writes its metrics, so it
 could still tamper with its own record; `score.py` drops any record that names a run other
 than the one that uploaded it, and attempts and review rounds are read from GitHub, which no
 agent can rewrite.

@@ -28,10 +28,12 @@ agent (label `agent:<role>`) and link it from your PR.
 
 ## The spec is the truth
 
+<!-- owner:begin -->
 Every behaviour traces to a requirement ID in `spec/` (e.g. `UTX-FRM-001`). When the spec is
 silent or ambiguous, open an `agent:spec` issue that quotes the passage and states the
 question, then continue with the parts the spec does settle. Cite requirement IDs in code
 comments, property names, test names and PR bodies.
+<!-- owner:end -->
 
 ## Commands
 

@@ -12,14 +12,17 @@
 #     (the lanes, the trust boundary, the weakened-properties rule, secrets), are unchanged.
 #  3. The PR body has an `## Evidence` section that cites at least one run, PR or issue. A
 #     tripwire only: judging the evidence is the reviewer's harness checklist, item 1.
-#  4. The PR is tied to a live harness dispatch: its body closes (Closes/Fixes/Resolves) an
-#     open issue labelled `harness` and `status:running` that `evals.yaml` filed (author
-#     github-actions[bot], which no agent run can post as), and its branch is
-#     `harness/<that issue>-...`.
-#     Limit, stated plainly: this ties the PR to the dispatch window, not to the run. A worker
-#     run that knows the open harness issue's number could still push `harness/<n>-...` while
-#     that issue is live. The same limit holds for every prefix (PLAN.md, "Lanes"); here the
-#     reviewer's harness checklist is what stands behind it.
+#  4. The PR is tied to a harness issue: its body closes (Closes/Fixes/Resolves) an open
+#     issue that `evals.yaml` filed as a harness issue, and its branch is
+#     `harness/<that issue>-...`. "Filed as a harness issue" is read from what no agent can
+#     forge: the issue's author is github-actions[bot] and every event that added its
+#     `harness` label was made by github-actions[bot]. Labels themselves are agent-writable
+#     (claude[bot] can label issues), so the label alone proves nothing; who added it does.
+#     Limit, stated plainly: this ties the PR to an open harness issue, not to the run
+#     dispatched on it. A worker run that read the live harness issue's number could still
+#     push `harness/<n>-...` while it is open (at most three days). The reviewer's harness
+#     checklist is what stands behind that, as the reviewer's lane check does for the other
+#     prefixes (PLAN.md, "Lanes").
 set -uo pipefail
 N="$1"; R="$GITHUB_REPOSITORY"
 MAX_LINES=150; MAX_FILES=5
@@ -55,10 +58,14 @@ branch=$(jq -r .head.ref <<<"$pr")
 if [ -z "$issue" ]; then
   fail+=("the PR body names no harness issue with Closes, Fixes or Resolves #<issue>")
 else
-  meta=$(gh api "repos/$R/issues/$issue" --jq '"\(.state)|\(.user.login)|\([.labels[].name] | index("harness") != null)|\([.labels[].name] | index("status:running") != null)|\(.pull_request != null)"' 2>/dev/null || echo "error||||")
-  IFS='|' read -r st author labelled running ispr <<<"$meta"
-  if [ "$st" != open ] || [ "$author" != "github-actions[bot]" ] || [ "$labelled" != true ] || [ "$running" != true ] || [ "$ispr" = true ]; then
-    fail+=("#$issue is not a live harness issue filed by evals.yaml (state $st, author $author, harness $labelled, running $running)")
+  meta=$(gh api "repos/$R/issues/$issue" --jq '"\(.state)|\(.user.login)|\([.labels[].name] | index("harness") != null)|\(.pull_request != null)"' 2>/dev/null || echo "error|||")
+  IFS='|' read -r st author labelled ispr <<<"$meta"
+  # Who added the `harness` label, every time it was added. One actor, github-actions[bot].
+  actors=$(gh api "repos/$R/issues/$issue/timeline?per_page=100" --paginate --slurp 2>/dev/null \
+    | jq -r '[.[][] | select(.event == "labeled" and .label.name == "harness") | .actor.login] | unique | join(",")' 2>/dev/null || echo error)
+  if [ "$st" != open ] || [ "$author" != "github-actions[bot]" ] || [ "$labelled" != true ] || [ "$ispr" = true ] \
+     || [ "$actors" != "github-actions[bot]" ]; then
+    fail+=("#$issue is not an open harness issue filed by evals.yaml (state $st, author $author, harness label $labelled, labelled by '${actors}')")
   fi
   case "$branch" in
     "harness/$issue-"*) ;;

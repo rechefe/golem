@@ -29,8 +29,7 @@ differing only in their role file and their lane. `harness` is dispatched by `ev
 not by the orchestrator, and changes the other agents' instructions. Its stricter rules are
 in `PLAN.md` ("Harness lane"), `.github/evals/README.md` ("The harness loop") and
 `.github/harness/` (`fence.sh` and `brief.py`). The other seven files build, harden, set up
-or measure
-the repository; no agent does work in them (`evals.yaml`'s probes run a role's harness
+or measure the repository; no agent does work in them (`evals.yaml`'s probes run a role's harness
 read-only, to measure it).
 
 ## The whole loop

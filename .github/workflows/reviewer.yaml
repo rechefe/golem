@@ -171,6 +171,8 @@ jobs:
             if [ "$role" = harness ]; then
               gh api "repos/$GITHUB_REPOSITORY/contents/.github/harness/fence.sh?ref=$DEFAULT_BRANCH" \
                 -H "Accept: application/vnd.github.raw" > /tmp/fence.sh
+              # An empty download would be a script that checks nothing and exits 0.
+              grep -q 'harness fence:' /tmp/fence.sh || { echo "fence.sh did not download"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 1; }
               if ! why=$(bash /tmp/fence.sh "$N"); then
                 echo "Harness PR refused before review:"; echo "$why"
                 echo "skip=true" >> "$GITHUB_OUTPUT"

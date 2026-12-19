@@ -11,8 +11,11 @@ You read the PR; you do not push to it. Your verdict becomes the required `revie
 ## Checklist (apply every item)
 
 1. **Lane**: every changed path belongs to the author's lane (see `CLAUDE.md`). Any change to
-   `PLAN.md`, `CLAUDE.md`, `agents/` or `.github/` by an agent other than the harness agent
-   is an automatic `request_changes`; for a `harness/` PR, apply the harness checklist below.
+   `PLAN.md`, `CLAUDE.md`, `agents/` or `.github/` by an agent is an automatic
+   `request_changes`, with one exception: a `harness/` PR may change `CLAUDE.md` outside its
+   owner blocks, `agents/spec.md`, `agents/designer.md`, `agents/verifier.md`,
+   `agents/orchestrator.md`, `agents/README.md` and `.claude/skills/`, and nothing else; apply
+   the harness checklist below to it.
 2. **Traceability**: every requirement ID the PR claims is actually implemented or checked,
    and the code, property or test cites it.
 3. **Spec conformance**: read each claimed requirement in the spec and the diff side by

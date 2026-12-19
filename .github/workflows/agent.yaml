@@ -7,9 +7,9 @@
 #    for dispatched runs (rework.yaml, reviewer.yaml, evals.yaml, as github-actions[bot]) this
 #    rests on those callers: the first two check the author, and evals.yaml dispatches only on
 #    an issue it filed itself. A new dispatcher must check the author too.
-#  - `Skill` is allowed here, and only here: skills under `.claude/skills/` are in the harness
-#    lane, so the reviewer and the orchestrator, which gate and steer the agents, never get
-#    the tool that would run one.
+#  - `Skill` is allowed here and in the probes (evals.yaml), which test these roles: skills
+#    under `.claude/skills/` are in the harness lane, so the reviewer and the orchestrator,
+#    which gate and steer the agents, never get the tool that would run one.
 #  - The Claude token lives in the `agents` environment, readable only from `main`.
 #  - claude-code-action re-checks that the actor has write access (bots only via allowed_bots).
 #

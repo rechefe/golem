@@ -101,11 +101,12 @@ The project runs fully autonomously; nothing waits for the owner.
   scorecard and the agents' retros, one open at a time; repository variable
   `HARNESS_AGENT=off` stops it. `PLAN.md`, `.github/`, the `Makefile` and the reviewer stay
   the owner's. Since a branch prefix is the agent's own choice, the fence also ties a harness
-  PR to a live dispatch: it must close an open `harness` issue, still `status:running`, filed
-  by `evals.yaml` (author `github-actions[bot]`, which no agent run can post as), from the
-  branch `harness/<that issue>-...`. That narrows, but does not close, the same gap as for
-  the other prefixes: a worker run that knew a live harness issue's number could still use
-  it, and the reviewer's harness checklist stands behind that. Skills under `.claude/skills/`
+  PR to a harness issue: it must close an open issue that `evals.yaml` filed as one (author
+  `github-actions[bot]`, and every `harness` label event by `github-actions[bot]`, neither of
+  which an agent can forge), from the branch `harness/<that issue>-...`. That narrows, but
+  does not close, the gap the other prefixes have: a worker run that read an open harness
+  issue's number could still use it while it is open, and the reviewer's harness checklist
+  stands behind that. Skills under `.claude/skills/`
   can be run only by worker runs and the probes; the reviewer and the orchestrator never get
   the `Skill` tool, and the reviewer reads every skill PR as instructions to itself.
 

@@ -100,7 +100,7 @@ jobs:
               # And a harness PR's stricter rules (reviewer.yaml), with the script from main.
               if [ "${ref%%/*}" = harness ]; then
                 gh api "repos/$R/contents/.github/harness/fence.sh?ref=${{ github.event.repository.default_branch }}" -H "Accept: application/vnd.github.raw" > /tmp/fence.sh
-                if ! bash /tmp/fence.sh "$n"; then echo "PR #$n: breaks the harness rules; not merging"; continue; fi
+                if ! grep -q 'harness fence:' /tmp/fence.sh || ! bash /tmp/fence.sh "$n"; then echo "PR #$n: breaks the harness rules; not merging"; continue; fi
               fi
               echo "PR #$n: approved but still open; retrying the merge"
               if gh api -X PUT "repos/$R/pulls/$n/merge" -f merge_method=squash -f sha="$sha" >/dev/null; then
