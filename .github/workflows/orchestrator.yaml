@@ -101,10 +101,11 @@ jobs:
                 gh pr comment "$n" -R "$R" --body "Approved earlier; merged on retry."
 
                 # Close the issues the PR body names with a closing keyword: a merge made with this
-                # token does not close them by itself (#74). Pull requests named that way are left
-                # alone; only issues are closed.
-                for i in $(gh api "repos/$R/pulls/$n" --jq '.body // ""' \
-                    | grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' | grep -oE '[0-9]+$' | sort -u); do
+                # token does not close them by itself (#74). Only for a merge into the default
+                # branch, as GitHub's own keyword works; pull requests named that way are left alone.
+                for i in $(gh api "repos/$R/pulls/$n" \
+                    --jq 'if .base.ref == .base.repo.default_branch then .body // "" else "" end' \
+                    | grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' | grep -oE '[0-9]+$' | sort -u || true); do
                   [ "$(gh api "repos/$R/issues/$i" --jq 'if .pull_request then "pr" else .state end' 2>/dev/null)" = open ] || continue
                   gh api -X PATCH "repos/$R/issues/$i" -f state=closed -f state_reason=completed >/dev/null \
                     && gh issue comment "$i" -R "$R" --body "Closed by #$n, merged." >/dev/null \

@@ -65,10 +65,10 @@ pick the smaller change.
    `agent:<role>` label again (the agent continues on the PR's branch). This counts against
    the budget and the issue's 3 attempts.
 5. **Dispatch**: for `status:ready` issues, in the order of `PLAN.md`'s **Focus** list first
-   (an issue on the list, or one filed for a block on it, before any other), then oldest
-   milestone first, add the `agent:<role>` label named on the issue's `Role:` line and swap
-   `status:ready` for `status:running`, one issue per role at a time, within the remaining
-   budget. Work the Focus list pauses goes only to a role with no Focus issue ready.
+   (an issue on the list, one filed for a block on it, or one step 2 rewrote a listed issue
+   into, before any other), then oldest milestone first, add the `agent:<role>` label named on
+   the issue's `Role:` line and swap `status:ready` for `status:running`, one issue per role at
+   a time, within the remaining budget. Work the Focus list pauses goes only to a role with no Focus issue ready.
 
    A `status:running` issue holds its role's slot. If it holds it while no agent run is in
    progress and step 4 cannot rework it — because it has no open PR (gap 1), or because its
@@ -99,7 +99,10 @@ pick the smaller change.
    label and no issue: if it conflicts with `main`, file a `Role: spec` issue (`status:ready`)
    to bring `spec-provisional` up to date with `main` and resolve the conflict, and link it
    from the batch PR. A PR that is still red after its issue's three attempts is handled by
-   step 2.
+   step 2. A PR that needs a fresh review the `unstick` job will not queue (its `reviewer`
+   status is a stale success, for one): close it and reopen it (`gh pr close <n>`, then
+   `gh pr reopen <n>`); the `reopened` event re-runs `ci`, and `rework.yaml` then queues the
+   review (#87).
 9. **`main` health**: read the latest completed `ci`, `docs` and `gds` runs on `main`
    (`gh run list --workflow <file> --branch main --limit 1`). For each that failed, unless an
    open issue already covers it, file a `status:ready` issue for the role whose lane holds the

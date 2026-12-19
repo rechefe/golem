@@ -48,7 +48,8 @@ splits the problem:
 1. Every requirement ID in the block's spec is covered by at least one property or test. A
    trace-anchor requirement (one that states which traces a harness may present, such as a
    reset sequence) has no property of its own: it is covered by the harness assumption or
-   stimulus that implements it, which the traceability matrix cites in its check column.
+   stimulus that implements it, which cites the requirement ID in a comment in `test/` or
+   `formal/`, as `CLAUDE.md` asks of every check.
 2. Properties are proven unbounded, or to a stated depth justified in the spec.
 3. Mutation-kill rate >= 95%; every surviving mutant is explained.
 4. The reviewer agent has grilled it and passed it.
@@ -97,7 +98,8 @@ CI runs on free GitHub-hosted runners (public repo).
 The milestone dates below have passed with only the UART TX built. Until the submission, the
 orchestrator dispatches in this order before anything else:
 
-1. #8: retarget the chip to 48 MHz (designer), which #80 and the pin-latency work wait on.
+1. The 48 MHz retarget (designer; #8, or whatever issue step 2 rewrites it into), which #80
+   and the pin-latency work wait on.
 2. #10: the sequencer core and instruction set (spec), then its designer and verifier issues.
 3. #9: the host SPI link (spec), then its designer and verifier issues.
 4. #11 program memory, #12 data path, #13 MAC-assist units, in that order.
