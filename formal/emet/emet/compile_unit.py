@@ -55,6 +55,57 @@ def decl_range(width: int) -> str:
     return "" if width == 1 else f"[{width - 1}:0] "
 
 
+def _expr_names(expr) -> set:
+    """Every port/let/sample name an expression refers to directly -- not
+    recursing into what a referenced `let` or `sample` itself names; callers
+    that need the transitive closure walk it themselves, name by name."""
+    names: set = set()
+
+    def walk(n):
+        if isinstance(n, ast.EPort):
+            names.add(n.name)
+        elif isinstance(n, ast.EUnop):
+            walk(n.operand)
+        elif isinstance(n, ast.EBinop):
+            walk(n.left)
+            walk(n.right)
+        elif isinstance(n, ast.ETernary):
+            walk(n.cond)
+            walk(n.then)
+            walk(n.els)
+        elif isinstance(n, ast.EConcat):
+            for item in n.items:
+                walk(item)
+        elif isinstance(n, ast.ERepl):
+            walk(n.expr)
+        elif isinstance(n, (ast.EBitSel, ast.EPartSel)):
+            walk(n.base)
+        # ast.ENum and ast.EDollar name no port, let or sample.
+
+    walk(expr)
+    return names
+
+
+def _let_touches_sample(name, by_name, sample_names, seen) -> bool:
+    """Whether `name` is a sample, or a `let` whose own expression names a
+    sample -- directly, or through another `let` -- so that a position which
+    substitutes a *directly* named sample for its live defining expression
+    (emet.md, "Counts are at least 1") would still read a stale register if
+    it is reached one step further out, through this name."""
+    if name in seen:
+        return False
+    seen.add(name)
+    if name in sample_names:
+        return True
+    decl = by_name.get(name)
+    if not isinstance(decl, ast.LetDecl):
+        return False
+    return any(
+        _let_touches_sample(ref, by_name, sample_names, seen)
+        for ref in _expr_names(decl.expr)
+    )
+
+
 @dataclass
 class Check:
     label: str
@@ -112,6 +163,7 @@ class _Pending:
 
     def __init__(self, decls):
         self.by_name = {d.name: d for d in decls}
+        self.all_by_name = dict(self.by_name)   # stays complete; by_name shrinks as each resolves
         self.compiling: set = set()
         self.requester = None    # the decl whose own expr is being compiled
         self.results: dict = {}  # name -> Result, for samples `_compile_counted` etc. need
@@ -132,6 +184,7 @@ class UnitCompiler:
         self.cur_sink: list = self.unit_obligations  # where a `-`,`/`,`%` owed now lands
         self.hoist_counter = 0
         self.cur_decls = self.unit_decl_lines
+        self.cur_prop_decls: list = []   # the property currently compiling owns these
 
     def error(self, line, msg):
         raise EmetError(self.path, line, msg)
@@ -185,6 +238,28 @@ class UnitCompiler:
                     f"'{pending.requester.name}' that names it; a sample may "
                     "only name a sample declared before it",
                 )
+            if isinstance(decl, ast.SampleDecl):
+                sample_names = {
+                    n for n, d in pending.all_by_name.items() if isinstance(d, ast.SampleDecl)
+                }
+                for ref in _expr_names(decl.expr):
+                    if ref in sample_names or _let_touches_sample(
+                        ref, pending.all_by_name, sample_names, set()
+                    ):
+                        # "sample B = A + 1" is legal grammar (emet.md, "The
+                        # property block"), but a sample's own expression is
+                        # evaluated at the firing edge, the same edge any
+                        # sample it names is latched at -- so `ref`'s register
+                        # here would still hold its *previous* firing's value,
+                        # not the one this firing is about to latch, and the
+                        # compiler does not yet substitute transitively
+                        # through a chain of samples or `let`s (README.md §6).
+                        self.error(
+                            decl.line,
+                            f"sample '{name}' names '{ref}', which is or "
+                            "depends on another sample; not yet supported "
+                            "(README.md §6)",
+                        )
             pending.compiling.add(name)
             prev_requester = pending.requester
             pending.requester = decl
@@ -283,6 +358,7 @@ class UnitCompiler:
 
     def _compile_property(self, prop: ast.Property, label: str, scope: dict):
         triggered = isinstance(prop.pattern, TRIGGERED)
+        self.cur_prop_decls = prop.decls
         seen = set()
         for decl in prop.decls:
             if isinstance(decl, ast.SampleDecl) and not triggered:
@@ -344,6 +420,27 @@ class UnitCompiler:
             return f"{label}_busy"
         return "emet_started"
 
+    def _check_live_names(self, expr, line, what):
+        """`expr` sits where emet.md's per-position table evaluates it at the
+        firing edge, alongside the property's own samples -- a `<count>`, or
+        `stable`'s `<expr>`. A sample named there directly is substituted by
+        its live defining expression ("Counts are at least 1"); a `let` that
+        reaches a sample, directly or through another `let`, is not
+        substituted transitively yet, so it is a diagnostic here rather than
+        a wire silently wired to a stale register (README.md §6)."""
+        sample_names = {d.name for d in self.cur_prop_decls if isinstance(d, ast.SampleDecl)}
+        for ref in _expr_names(expr):
+            decl = next((d for d in self.cur_prop_decls if d.name == ref), None)
+            if isinstance(decl, ast.LetDecl) and _let_touches_sample(
+                ref, {d.name: d for d in self.cur_prop_decls}, sample_names, set()
+            ):
+                self.error(
+                    line,
+                    f"{what} names '{ref}', a `let` that depends on a sample; "
+                    f"write the sample's own expression directly in {what} "
+                    f"instead of through a `let` (not yet supported; README.md §6)",
+                )
+
     def _emit_range_checks(self, owner, items):
         """`<OWNER>__range<k>`, `<k>` counting from 0 in site order (emet.md,
         "Range checks are numbered" / "The order is the order of the
@@ -383,6 +480,8 @@ class UnitCompiler:
     def _compile_counted(self, pattern, label, scope, samples):
         L = label
         sink = self.cur_sink
+
+        self._check_live_names(pattern.count, pattern.line, "a <count>")
 
         # The trigger is compiled first (its text feeds `L_fire`, needed
         # below), but "after <trigger>" stands after the count in the
@@ -494,6 +593,8 @@ class UnitCompiler:
         L = label
         sink = self.cur_sink
 
+        self._check_live_names(pattern.expr, pattern.line, "`stable`'s <expr>")
+
         # `stable <expr> after <trigger> until <release>`: <expr> stands
         # before <trigger> in the source, so (as in `_compile_counted`) the
         # trigger's obligations, computed first for its text, are stashed
@@ -512,9 +613,26 @@ class UnitCompiler:
         sink.extend(trig_tail)
         self._live_at(trig.subs, "emet_started")
         # "the `<expr>` of `stable` | the firing edge, and `L_live`" -- it is
-        # latched at the firing edge and compared at every live edge.
-        self._live_at(value.subs, fire)
-        self._live_at(value.subs, f"{L}_live")
+        # latched at the firing edge and compared at every live edge. A
+        # sample named in `<expr>` means its live defining expression at the
+        # firing edge (the same substitution "Counts are at least 1" makes
+        # for a `<count>`) and its register from then on, so when `<expr>`
+        # names a sample directly the two windows need two different texts;
+        # `_check_live_names` above has already ruled out reaching one only
+        # through a `let`, so a direct name is the only way left in.
+        uses_sample = bool(_expr_names(pattern.expr) & {n for n, _, _ in samples})
+        if uses_sample:
+            live_scope = dict(scope)
+            for name, vname, r in samples:
+                live_scope[name] = Sym("sample", r.width, r.max_value, r.text)
+            live_value = self._ec(live_scope, f"{label}_value_live").compile(pattern.expr)
+            latch_text = live_value.text
+            self._live_at(live_value.subs, fire)
+            self._live_at(value.subs, f"{L}_live")
+        else:
+            latch_text = value.text
+            self._live_at(value.subs, fire)
+            self._live_at(value.subs, f"{L}_live")
 
         rel_ec = self._ec(scope, f"{label}_release")
         release = rel_ec.compile(pattern.release)
@@ -535,7 +653,7 @@ class UnitCompiler:
         body.append(f"    if ({L}_retire) {L}_busy <= 1'b0;")
         body.append(f"    if ({fire}) begin")
         body.append(f"      {L}_busy <= 1'b1;")
-        body.append(f"      {L}_v <= ({value.text});")
+        body.append(f"      {L}_v <= ({latch_text});")
         for name, vname, r in samples:
             body.append(f"      {vname} <= ({r.text});")
         body.append(f"    end")

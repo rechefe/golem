@@ -720,12 +720,68 @@ def test_a_sample_may_name_a_let_declared_after_it(tmp_path):
 
 
 def test_a_sample_naming_a_later_sample_is_rejected(tmp_path):
-    with pytest.raises(EmetError, match="sample 's2'.*declared after.*sample 's1'"):
+    # `s1` names `s2`, declared after it; grammar alone would allow it ("a
+    # sample may refer to ... a sample declared before it"), but every
+    # sample-to-sample reference is rejected regardless of order (issue #88).
+    with pytest.raises(EmetError, match="sample 's1'.*names 's2'.*depends on another sample"):
         compile_prop(
             tmp_path,
             "property ABC-XXX-001 { sample s1 = s2; sample s2 = a; "
             "hold 4 after clear: y; }",
         )
+
+
+def test_a_sample_naming_an_earlier_sample_is_also_rejected(tmp_path):
+    """emet.md, "The property block" permits `sample B = A + 1;` with `A`
+    declared before `B`; the compiler cannot yet latch `B` from `A`'s *live*
+    value (the one being latched into `A` this same firing edge, not `A`'s
+    still-stale register), so this is rejected too (issue #88, README.md
+    §6), not only the forward-reference case the ordering check already
+    caught."""
+    with pytest.raises(EmetError, match="sample 's2'.*names 's1'.*depends on another sample"):
+        compile_prop(
+            tmp_path,
+            "property ABC-XXX-001 { sample s1 = a; sample s2 = s1 + 4'd1; "
+            "hold 4 after clear: y; }",
+        )
+
+
+def test_a_count_named_by_a_let_that_depends_on_a_sample_is_rejected(tmp_path):
+    """Sibling of test_sample_used_live_in_count_not_via_stale_register: the
+    count substitutes a sample's defining expression only when the sample is
+    named directly, not when it is reached through a `let`
+    (`let w = 10 * s;` bakes in `s`'s stale register at `w`'s own
+    declaration), so this is a diagnostic rather than a wire wired to a
+    stale register (issue #88, README.md §6)."""
+    with pytest.raises(EmetError, match=r"a <count>.*names 'w'.*depends on a sample"):
+        compile_prop(
+            tmp_path,
+            "property ABC-XXX-001 { sample s = a; let w = 4'd10 * s; "
+            "hold w after clear: y; }",
+        )
+
+
+def test_stables_subject_named_by_a_let_that_depends_on_a_sample_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match=r"stable.*<expr>.*names 'w'.*depends on a sample"):
+        compile_prop(
+            tmp_path,
+            "property ABC-XXX-001 { sample s = a; let w = s + 4'd1; "
+            "stable w after clear until y; }",
+        )
+
+
+def test_stables_subject_names_a_sample_live_not_via_stale_register(tmp_path):
+    """A sample named directly in `stable`'s `<expr>` is still substituted:
+    the latch (at the firing edge) uses the sample's live defining
+    expression, and the ongoing comparison (at every live edge) uses its
+    register, same split as the count's already-working case."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample s = a; stable s after clear until y; }",
+    )
+    v = r.compiled.verilog
+    assert "ABC_XXX_001_v <= (a);" in v
+    assert "(ABC_XXX_001_s_s) == ABC_XXX_001_v" in v
 
 
 def test_a_property_level_let_ring_is_rejected(tmp_path):

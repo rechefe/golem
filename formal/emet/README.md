@@ -130,23 +130,26 @@ Confirmed the concern the issue raised. Against `spec/uart_tx.md` as #21 convert
   task is unaffected -- BMC-based reachability, not PDR -- and passes in under a second,
   including every `__fired` non-vacuity check.)
 
-This is exactly the fallback PLAN.md names: "proven to a stated depth, justified in the spec."
-The compiler emits the counter literally as `emet.md` specifies it (the spec's pseudocode is
-the language's semantics, not an implementation suggestion the compiler is free to improve on),
-so closing this gap is not a compiler fix -- it would mean either a `smtbmc` bounded run with a
-depth `spec/uart_tx.md` states and justifies (e.g. "40 > one full frame at divisor 3", the
-style `formal/uart_tx.sby`'s own comment already uses), or a language change (letting a property
-suggest an internal encoding) that is explicitly not the verifier's call under emet v0's freeze.
-Reported on issue #19 itself with this evidence, per the issue's own instruction, and
-originally filed as issue #49 (`agent:spec`), which laid out the three candidate homes for a
-stated depth; #49 is now closed, and the live work continues as **#76** (spec: fixing
-`emet.md`'s counter-encoding clause ambiguities) and **#55**/**#58** (compiler: emit the
-`(bit, sub)` pair encoding for periodic counts instead of a flat counter -- #58 is a draft,
-blocked on #55's design settling). Until one of those lands, a unit whose counters are this
-wide should keep its hand-written `formal/*.sby` alongside the generated one rather than
-replace it. The generated `prove` job's `timeout` (§3) is the harness-side half of this: it
-makes the non-convergence a red check that names the job instead of a silent hang, without
-pretending the property is proven.
+This is exactly the fallback PLAN.md names: "proven to a stated depth, justified in the spec" --
+except that `spec/uart_tx.md` itself takes the *other* fallback: its own preamble states no
+**Proof bound** (`spec/README.md`, "Conventions"), so every `UTX-*` check, including the three
+wide counters here, is committed to an *unbounded* proof, and a stated depth is not a route this
+block spec allows. The compiler emits the counter literally as `emet.md` specifies it (the
+spec's pseudocode is the language's semantics, not an implementation suggestion the compiler is
+free to improve on), so closing this gap is not a compiler fix made freely -- it is `emet.md`'s
+own fallback: issue **#76**'s counter-encoding work (spec: periodic counts and the pair
+encoding, `emet.md`, "Counter encoding") has since landed on `main` via PR #56, as normative
+text and not as open work, and `spec/README.md`'s "Proof obligations"/"Proof bound" convention
+it names is what forecloses a `smtbmc` bounded run here as a second way out -- `uart_tx.md`'s
+"no Proof bound" line means that road is not open for this block, only the encoding is. What
+remains is purely the compiler side: issue **#55** (emit the pair encoding this `emet.md`
+section already specifies, for a count that matches its periodic form) is still open, and its
+draft **#58** is still correctly blocked, now on this branch landing (`formal/emet/` is not on
+`main` until PR #30 merges) rather than on the spec, which already has. Until #55 lands, a unit
+whose counters are this wide should keep its hand-written `formal/*.sby` alongside the generated
+one rather than replace it. The generated `prove` job's `timeout` (§3) is the harness-side half
+of this: it makes the non-convergence a red check that names the job instead of a silent hang,
+without pretending the property is proven.
 
 Re-measured after every round that changed the emitted arithmetic -- the operand-widening fix
 (§7), the reset-anchoring fix (§3, B1) and the structural-width fix (§7, which moves
@@ -218,6 +221,18 @@ diagnostics rather than silent reinterpretations:
   asks for it, compiling that declaration right then wherever it sits in the file; `_Pending`'s
   `compiling` set is what turns a ring back into itself into the diagnostic instead of a stack
   overflow.
+- **A sample's own expression, a `<count>`, and `stable`'s `<expr>` may name another sample only
+  directly**, never through a chain of samples or through a `let` (issue #88). All three are
+  evaluated at the firing edge, the same edge any sample they name is itself latched at, so the
+  compiler substitutes a directly-named sample's own live defining expression there
+  (`emet.md`, "Counts are at least 1") instead of reading its register, which still holds the
+  *previous* firing's value until this edge retires. `sample B = A + 1;` is legal grammar
+  (`emet.md`, "The property block" permits naming a sample declared before it) and `let w =
+  10 * s;` used in a count is idiomatic, but neither is substituted transitively yet, so
+  `compile_unit.py` rejects both with a diagnostic (`_let_touches_sample`, `_check_live_names`)
+  rather than silently wiring a `<count>` or a sample's own latch to a stale register. Lifting
+  the restriction is substituting transitively instead of rejecting -- open as future work, not
+  filed as its own issue because nothing in `spec/` needs it yet.
 
 ## 7. Arithmetic widths: the emitted text is exactly as wide as the value
 
