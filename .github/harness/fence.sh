@@ -11,6 +11,10 @@
 #  2. CLAUDE.md's owner blocks, between `<!-- owner:begin -->` and `<!-- owner:end -->`
 #     (the lanes, the trust boundary, the weakened-properties rule, secrets), are unchanged.
 #  3. The PR body has an `## Evidence` section that cites at least one run, PR or issue.
+#  4. The PR closes an open issue labelled `harness` that `evals.yaml` filed (author
+#     github-actions[bot], which no agent run can post as). The branch prefix is the agent's
+#     own choice, so without this any agent run could name its branch `harness/...` and take
+#     the harness lane.
 set -uo pipefail
 N="$1"; R="$GITHUB_REPOSITORY"
 MAX_LINES=150; MAX_FILES=5
@@ -39,6 +43,17 @@ fi
 ev=$(awk 'BEGIN{IGNORECASE=1} /^## /{on=($0 ~ /^## +Evidence/)} on' <<<"$body")
 if ! grep -qE '(#[0-9]+|actions/runs/[0-9]+|\brun [0-9]{6,})' <<<"$ev"; then
   fail+=("the PR body has no '## Evidence' section citing a run, PR or issue")
+fi
+
+issue=$(grep -oiE '\bcloses #[0-9]+' <<<"$body" | head -n1 | grep -oE '[0-9]+' || true)
+if [ -z "$issue" ]; then
+  fail+=("the PR body has no 'Closes #<issue>' line naming its harness issue")
+else
+  meta=$(gh api "repos/$R/issues/$issue" --jq '"\(.state)|\(.user.login)|\([.labels[].name] | index("harness") != null)|\(.pull_request != null)"' 2>/dev/null || echo "error|||")
+  IFS='|' read -r st author labelled ispr <<<"$meta"
+  if [ "$st" != open ] || [ "$author" != "github-actions[bot]" ] || [ "$labelled" != true ] || [ "$ispr" = true ]; then
+    fail+=("#$issue is not an open harness issue filed by evals.yaml (state $st, author $author, harness label $labelled)")
+  fi
 fi
 
 if [ "${#fail[@]}" -gt 0 ]; then printf '%s\n' "${fail[@]}"; exit 1; fi

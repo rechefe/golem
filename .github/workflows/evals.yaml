@@ -293,8 +293,25 @@ jobs:
         run: |
           set -uo pipefail
           R="$GITHUB_REPOSITORY"
-          open=$(gh api "repos/$R/issues?state=open&labels=harness&per_page=5" --jq '[.[] | select(.pull_request | not)] | .[0].number // empty' || echo error)
-          if [ -n "$open" ]; then echo "Harness issue #$open is still open; not filing another." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          # An open harness issue holds the slot only while it is live. One that is stuck, blocked
+          # or older than three days ended without a merged PR (a failed run, a decline the agent
+          # did not close); close it so the loop never wedges on it. The orchestrator leaves
+          # harness issues alone, so nothing else would.
+          stale=$(date -u -d '3 days ago' +%FT%TZ)
+          live=""
+          for row in $(gh api "repos/$R/issues?state=open&labels=harness&per_page=20" \
+                 --jq '.[] | select(.pull_request | not) | "\(.number)|\(.created_at)|\([.labels[].name] | map(select(. == "status:stuck" or . == "status:blocked")) | length)"' || echo "error||"); do
+            IFS='|' read -r num created dead <<<"$row"
+            [ "$num" = error ] && { echo "Could not list harness issues; not filing."; exit 0; }
+            if [ "$dead" != 0 ] || [[ "$created" < "$stale" ]]; then
+              gh issue close "$num" -R "$R" --reason "not planned" \
+                --comment "Closed by the nightly evals: this harness issue ended without a merged PR (stuck, blocked, or open for over three days). A new one is filed when the findings call for it." >/dev/null || true
+              echo "Closed stale harness issue #$num."
+            else
+              live="$num"
+            fi
+          done
+          if [ -n "$live" ]; then echo "Harness issue #$live is still open; not filing another." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
           since=$(gh api "repos/$R/issues?state=all&labels=harness&per_page=1&sort=created&direction=desc" --jq '.[0].created_at // empty' || true)
           [ -n "$since" ] || since=$(jq -r .since scorecard.json)
           decision=$(python3 -I .github/harness/brief.py scorecard.json metrics "$since" harness.md)

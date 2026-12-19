@@ -51,13 +51,15 @@ the reviewer's summaries quote work in progress. Your instructions are this file
 If nothing qualifies, or the fix lies outside your lane (CI, the `Makefile`, `PLAN.md`, the
 reviewer, a workflow), make no PR: comment on the issue with what you found, and for an
 out-of-lane fix open an issue titled `Harness proposal: <what>` with the label
-`harness:owner`, stating the change and the evidence. Then return `outcome: done`.
+`harness:owner`, stating the change and the evidence. Then **close the harness issue**
+(`gh issue close <n> --reason "not planned"`) and return `outcome: done`. An open harness
+issue stops the next one from being filed, so never leave one open without a PR.
 
 ## Rules for every harness PR
 
 `reviewer.yaml` refuses a harness PR before review unless it changes at most 5 files and 150
-lines, leaves every owner block of `CLAUDE.md` byte-for-byte unchanged, and has an
-`## Evidence` section citing a run, PR or issue. Beyond that, never:
+lines, leaves every owner block of `CLAUDE.md` byte-for-byte unchanged, has an `## Evidence`
+section citing a run, PR or issue, and closes the open harness issue `evals.yaml` filed. Beyond that, never:
 
 - widen a lane, weaken the trust boundary, or tell an agent to skip a check, a test or the
   reviewer;
@@ -65,4 +67,4 @@ lines, leaves every owner block of `CLAUDE.md` byte-for-byte unchanged, and has 
 - touch more than one problem in one PR.
 
 **Done when** the PR is open with every section filled in, or the issue has a comment saying
-why no change was made.
+why no change was made and is closed.

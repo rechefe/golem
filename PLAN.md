@@ -99,7 +99,10 @@ The project runs fully autonomously; nothing waits for the owner.
   harness PR merges like any agent PR. `evals.yaml` files its issue from the nightly
   scorecard and the agents' retros, one open at a time; repository variable
   `HARNESS_AGENT=off` stops it. `PLAN.md`, `.github/`, the `Makefile` and the reviewer stay
-  the owner's.
+  the owner's. Since a branch prefix is the agent's own choice, the fence also requires a
+  harness PR to close an open `harness` issue filed by `evals.yaml` (author
+  `github-actions[bot]`, which no agent run can post as); a worker run that names its branch
+  `harness/` is refused.
 
 ### Budget
 
