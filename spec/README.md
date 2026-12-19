@@ -301,17 +301,19 @@ The remaining shapes, each by its Statement:
   set or reset input" (`SEQ-PIN-011`), and where the input invert cell sits (`SEQ-PIN-009`).
   Test 1: properties of the design's text, not of a trace.
 - **A backward existential over the trace** — `SEQ-PIN-011`'s cycle-exact condition, which `top.md`
-  hands it in `TOP-SYN-004`'s Acceptance: for every cycle `k` in which the value read changes,
-  *there is an earlier cycle* `j` at which the pad drove it. emet never looks backwards and has
-  no `$past` (`emet.md`, "The execution model"), and style rule 1 says a temporal claim starts at
-  a trigger and looks forward. Test 4.
+  hands it in `TOP-SYN-004`'s Acceptance: for every cycle `k` in which a pin's synchronised value
+  changes, *there is an earlier cycle* `j` at which the pad drove it. emet never looks backwards
+  and has no `$past` (`emet.md`, "The execution model"), and style rule 1 says a temporal claim
+  starts at a trigger and looks forward. Test 4.
 - **A reset value holding "until" a named cause** — `SEQ-RST-004` and `SEQ-RST-005`, the two
   requirements whose signals are shared rather than per-sequencer and which the parameter
-  argument above does not reach. The shape is writable, as `top.md`'s last bullet says: an `at`
-  property anchoring the value plus a value-triggered `stable` that re-arms while it holds. What
-  stops them is the same thing that stops it there — the releases are causes no port names. The
-  release for `pin_out` and `pin_oe` is a pin write by one of `N` sequencers and the release for
-  `irq_flags` is an `IRQ set i` by one of them. Test 3.
+  argument above does not reach. Each carries its "until" in its own Statement rather than taking
+  it from the **Reset** convention, because the clause is what the shape turns on. The shape is
+  writable, as `top.md`'s last bullet says: an `at` property anchoring the value plus a
+  value-triggered `stable` that re-arms while it holds. What stops them is the same thing that
+  stops it there — the releases are causes no port names. The releases for `pin_out` and
+  `pin_oe` are a pin write by one of `N` sequencers and a host write to a pin's `OD` or `OINV`,
+  and the release for `irq_flags` is an `IRQ set i` by one of them. Test 3.
 - **A check whose normative home is another file** — `SEQ-RST-004`'s pad-side half is
   `TOP-RST-002`, `TOP-RST-003` and `TOP-RST-007`, and `SEQ-PIN-009`'s placement of the input
   invert is `TOP-SYN-005`. Test 5, and the reason both Acceptance lines name where the check
