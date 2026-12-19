@@ -569,8 +569,8 @@ reserved value is `SIDE_WIDTH`'s, which makes **every** presented instruction a 
 instruction while that value is selected: a `WAIT` is not blocked by `SEQ-WAI-002`, a `PUSH` not
 by `SEQ-FIO-002`, a `PULL` not by `SEQ-FIO-003` and an `IRQ … wait` not by `SEQ-IRQ-003`; each is
 applied at its first tick edge and does nothing but update `PC`. In all seven cases `tx_pop` and
-`rx_push` are 0 at its edge. The test is on
-the **field**: an instruction one of whose fields holds a reserved value is a no-operation
+`rx_push` are 0 at its edge. The test is on the **field**: an instruction one of whose fields
+holds a reserved value is a no-operation
 whatever its other fields hold, so a `MOV` to `osr` with a reserved `op` or `src` neither loads
 `OSR` nor autopulls, and an `OUT` with a reserved `dst` neither shifts nor pops nor blocks.
 
