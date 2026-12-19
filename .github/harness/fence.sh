@@ -10,12 +10,13 @@
 # The lane itself (which paths) is checked by the callers, as for every role. These are the
 # extra rules, because an approved harness PR changes the instructions every later run obeys:
 #  1. Size: at most MAX_LINES changed lines and MAX_FILES files.
-#  2. Owner blocks, between `<!-- owner:begin -->` and `<!-- owner:end -->`, are unchanged
+#  2. Owner blocks, between `<!-- owner:begin -->` and `<!-- owner:end -->`, and the heading
+#     above each, are unchanged
 #     in every changed file that has them at the merge base (CLAUDE.md's lanes, working rules,
 #     trust boundary and secrets; agents/orchestrator.md's harness carve-out).
 #  3. The PR body has an `## Evidence` section that cites at least one run, PR or issue. A
 #     tripwire only: judging the evidence is the reviewer's harness checklist, item 1.
-#  4. The PR is tied to a harness issue: its body closes (Closes/Fixes/Resolves) an open
+#  4. The PR is tied to a harness issue: its body says `Closes #<n>` for an open
 #     issue that `evals.yaml` filed as a harness issue, and its branch is
 #     `harness/<that issue>-...`. "Filed as a harness issue" is read from what no agent can
 #     forge: the issue's author is github-actions[bot] and every event that added its
@@ -62,9 +63,9 @@ nlines=$(jq '[.[] | .additions + .deletions] | add // 0' <<<"$files")
 # after the branch point is not this PR's change.
 mb=$(gh api "repos/$R/compare/$base...$head" --jq .merge_base_commit.sha 2>/dev/null) || mb=""
 [ -n "$mb" ] || { fail+=("could not find the merge base"); mb=$base; }
-blocks() {  # the owner blocks of a file at a commit, markers included
+blocks() {  # the owner blocks of a file at a commit, markers included, each with the heading above it
   gh api "repos/$R/contents/$2?ref=$1" -H "Accept: application/vnd.github.raw" 2>/dev/null |
-    awk '/^<!-- owner:begin -->$/{on=1} on{print} /^<!-- owner:end -->$/{on=0}'
+    awk '/^#+ /{h=$0} /^<!-- owner:begin -->$/{on=1; print "[under] " h} on{print} /^<!-- owner:end -->$/{on=0}'
 }
 for f in $(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$files" | sort -u); do
   b=$(blocks "$mb" "$f"); h=$(blocks "$head" "$f")
@@ -79,9 +80,11 @@ if ! grep -qE '(#[0-9]+|actions/runs/[0-9]+|\brun [0-9]{6,})' <<<"$ev"; then
 fi
 
 # Rule 4.
-issue=$(grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+' <<<"$body" | head -n1 | grep -oE '[0-9]+$' || true)
+# `Closes` only: the rework loop (reviewer.yaml, rework.yaml) finds the issue by that word, and
+# a PR it cannot trace back could never be sent back to the agent.
+issue=$(grep -oiE '\bcloses #[0-9]+' <<<"$body" | head -n1 | grep -oE '[0-9]+$' || true)
 if [ -z "$issue" ]; then
-  fail+=("the PR body names no harness issue with Closes, Fixes or Resolves #<issue>")
+  fail+=("the PR body has no 'Closes #<issue>' line naming its harness issue")
 else
   why=$(issue_check "$issue") || fail+=("$why")
   case "$branch" in

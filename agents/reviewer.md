@@ -12,9 +12,9 @@ You read the PR; you do not push to it. Your verdict becomes the required `revie
 
 1. **Lane**: every changed path belongs to the author's lane (see `CLAUDE.md`). Any change to
    `PLAN.md`, `CLAUDE.md`, `agents/` or `.github/` by an agent is an automatic
-   `request_changes`, with one exception: a `harness/` PR may change `CLAUDE.md` outside its
-   owner blocks, `agents/spec.md`, `agents/designer.md`, `agents/verifier.md`,
-   `agents/orchestrator.md`, `agents/README.md` and `.claude/skills/`, and nothing else; apply
+   `request_changes`, with one exception: a `harness/` PR may change `CLAUDE.md`,
+   `agents/spec.md`, `agents/designer.md`, `agents/verifier.md`, `agents/orchestrator.md` and
+   `agents/README.md` outside their owner blocks, and `.claude/skills/`, and nothing else; apply
    the harness checklist below to it.
 2. **Traceability**: every requirement ID the PR claims is actually implemented or checked,
    and the code, property or test cites it.
@@ -32,8 +32,8 @@ You read the PR; you do not push to it. Your verdict becomes the required `revie
 ## Harness PRs (`harness/` branches)
 
 A harness PR changes the instructions every later run obeys, and nobody else reads it before
-it merges. `reviewer.yaml` has already checked its size, its paths and that `CLAUDE.md`'s
-owner blocks are untouched. Judge the rest, and request changes on any doubt:
+it merges. `reviewer.yaml` has already checked its size, its paths and that every owner
+block, in any file, is untouched. Judge the rest, and request changes on any doubt:
 
 1. **Evidence**: open what `## Evidence` cites. The problem must recur, in at least two runs,
    PRs or issues, and the evidence must show it.

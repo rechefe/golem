@@ -5,6 +5,7 @@
     "spec":         {"understand": null, "implement": null},
     "designer":     {"understand": null, "implement": null},
     "verifier":     {"understand": null, "implement": null},
+    "harness":      {"understand": null, "implement": null},
     "reviewer":     {"run": null},
     "orchestrator": {"run": null}
   },

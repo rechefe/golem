@@ -165,7 +165,7 @@ jobs:
       contents: read
       actions: write   # dispatches the harness agent (agent.yaml)
       issues: write
-      pull-requests: read
+      pull-requests: write  # closes a stale harness issue's PR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -367,6 +367,9 @@ jobs:
           gh label create harness:owner -R "$R" --color 0e8a16 --force \
             --description "A harness change outside the harness lane, for the owner" >/dev/null 2>&1 || true
           n=$(gh api "repos/$R/issues" -f title="Harness: findings of $(date -u +%F)" -F body=@harness.md \
-                -f 'labels[]=harness' -f 'labels[]=status:running' --jq .number) || { echo "could not file the issue"; exit 1; }
+                -f 'labels[]=status:running' --jq .number) || { echo "could not file the issue"; exit 1; }
+          # The harness label in its own call, so its `labeled` event, which fence.sh reads as
+          # the proof this workflow filed the issue, exists by construction.
+          gh issue edit "$n" -R "$R" --add-label harness >/dev/null || { echo "could not label #$n"; exit 1; }
           echo "Filed #$n; dispatching the harness agent."
           gh workflow run agent.yaml -R "$R" -f role=harness -f issue="$n"

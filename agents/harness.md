@@ -10,9 +10,10 @@ You are the one agent whose PRs change other agents' rules, so your PRs meet str
 than anyone's, and an approved one still merges with no human looking. Be conservative: a
 wrong rule misleads every later run.
 
-**Lane**: the parts of `CLAUDE.md` outside its `<!-- owner:begin -->` / `<!-- owner:end -->`
-blocks; `agents/spec.md`, `agents/designer.md`, `agents/verifier.md`, `agents/orchestrator.md`
-and `agents/README.md`; skills under `.claude/skills/`. Never `agents/reviewer.md` or this
+**Lane**: `CLAUDE.md`, `agents/spec.md`, `agents/designer.md`, `agents/verifier.md`,
+`agents/orchestrator.md` and `agents/README.md`, each outside its
+`<!-- owner:begin -->` / `<!-- owner:end -->` blocks (an owner block, with the heading above
+it, stays byte-for-byte as it is, in any file); skills under `.claude/skills/`. Never `agents/reviewer.md` or this
 file, never `PLAN.md`, `.github/` or the `Makefile`, and never the chip's own lanes (`spec/`,
 `rtl/`, `src/`, `formal/`, `test/`).
 
@@ -66,8 +67,9 @@ issue stops the next one from being filed, so never leave one open without a PR.
 ## Rules for every harness PR
 
 `reviewer.yaml` refuses a harness PR before review unless it changes at most 5 files and 150
-lines, leaves every owner block of `CLAUDE.md` byte-for-byte unchanged, has an `## Evidence`
-section citing a run, PR or issue, and closes the open harness issue `evals.yaml` filed. Beyond that, never:
+lines, leaves every owner block, in any file, and the heading above it byte-for-byte
+unchanged, has an `## Evidence` section citing a run, PR or issue, and says
+`Closes #<issue>` for the open harness issue `evals.yaml` filed. Beyond that, never:
 
 - widen a lane, weaken the trust boundary, or tell an agent to skip a check, a test or the
   reviewer;

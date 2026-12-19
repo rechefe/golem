@@ -179,6 +179,8 @@ stateDiagram-v2
 | `status:owner` | Retired (2026-12-13): approved PRs now merge themselves. |
 | `agent:spec` / `agent:designer` / `agent:verifier` | Dispatch. Adding it **starts a run**. |
 | `spec:behaviour` | A spec PR that changes behaviour; merges on reviewer approval. |
+| `harness` | The nightly evals loop's issue for the harness agent; filed, dispatched and closed by `evals.yaml` only. |
+| `harness:owner` | A harness change outside the harness lane, for the owner. |
 
 On the label path, adding `agent:<role>` is the only thing that starts work — a manual
 `workflow_dispatch` is the other way in, and bypasses the guard entirely; see the trust
@@ -368,8 +370,10 @@ counts `agent.yaml` runs in the last 24 hours — those not rejected by the work
 against the repository variable `AGENT_RUNS_PER_DAY` (default 6, set under Settings → Secrets
 and variables → Actions → Variables) and stops dispatching once it is reached.
 
-Model choice is automatic: `spec` always runs on Opus; `designer` and `verifier` run on Sonnet
-and escalate to Opus on their third attempt.
+Model choice is automatic: `spec` and `harness` always run on Opus; `designer` and `verifier`
+run on Sonnet and escalate to Opus on their third attempt. A harness run is dispatched by
+`evals.yaml`, not by the orchestrator's step 5, so like rework it bypasses the
+`AGENT_RUNS_PER_DAY` gate while still counting toward it.
 
 CI is paced too. `ci` runs on every pull request that is not a draft — the blocked protocol
 leans on that, and all three role files tell an agent so — and on `main`, but `gds` — hardening plus
