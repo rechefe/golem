@@ -518,13 +518,14 @@ the chip boundary — a test sees a synchronised value only after an output regi
 `d` where the pad-to-pad truth is `d + N + 1`.
 
 **Note**: `N` is carried as a term rather than assumed zero because no path from a synchroniser
-output to an output register exists for free. The trace outputs of `SEQ-*` are the eventual one
-and `TOP-PIN-006` puts them outside this file; a sequencer program that samples a pin and drives
-a pin spends at least one cycle doing it, so a test written against a `d + 1` count would
-measure `d + 2` and report this requirement violated when `L_in` was exactly right. Today there
-is no such path at all: `uo_out[0]` and `uo_out[1]` carry the gate's `tx` and `ready` and every
-other output bit is tied to a constant. That is why the `N`-free form is the one a designer runs
-now.
+output to an output register exists for free, and because which path a check used decides the
+count. `SEQ-PIN-013` provides two and states an `N` for each: `MOV pins, pins` is one
+instruction that reads and writes within its own tick, `N` = 0, and the three-instruction route
+(`IN pins, 1`, `MOV osr, isr`, `OUT pins, 1`) is `N` = 2 ticks. A test that runs the second
+against a `d + 1` count measures `d + 3` and reports this requirement violated when `L_in` was
+exactly right, which is why a check must name its path rather than assume one. Today there is no
+such path at all: `uo_out[0]` and `uo_out[1]` carry the gate's `tx` and `ready` and every other
+output bit is tied to a constant. That is why the `N`-free form is the one a designer runs now.
 
 ### TOP-LAT-003 — `t_co` = 1 cycle, budgeted for the far end
 
