@@ -117,7 +117,7 @@ Signals marked *per sequencer* exist once per sequencer; `s` is the sequencer in
 | `mac_crc` | in | 32 | `MAC-*` | The CRC/LFSR register, zero-extended (`SEQ-MOV-002`). |
 | `maccfg_data` | out | 5 | `MAC-*` | *Per sequencer.* The value a `SET`/`OUT` to `maccfg` writes (`SEQ-OUT-003`). |
 | `maccfg_we` | out | 1 | `MAC-*` | *Per sequencer.* 1 at the edge at which `maccfg_data` is written. |
-| `cfg_*` | in | — | `HST-*` | The configuration registers of the next section. |
+| `cfg_*` | in | — | `HST-*` | The host's write path into the configuration registers of the next section. What arrives on this port is the write; the **registers themselves are this block's flip-flops**, which is why `SEQ-RST-003` asserts their reset as this block's own check. `HST-*` owns each field's address and the order its bytes arrive in and nothing else about it (**What this file does not specify**). Contrast `run` above, whose register is `HST-*`'s and whose reset check lives there (`SEQ-RST-001`). |
 
 **Note**: `prot_in` is the raw pad value and not a synchronised one, because the synchroniser
 chains are inside this block: `TOP-SYN-003` makes the depth of all thirteen protocol input bits
@@ -625,9 +625,14 @@ delay lands in.
 
 **Statement**: where a field of the presented instruction, or the `SIDE_WIDTH` configuration
 field, holds a value this file marks **reserved**, the instruction is applied as `SEQ-EXE-001`
-requires, occupies `d + 1` tick edges, writes its side-set, updates `PC` by `SEQ-EXE-002`, and
-changes no other state. It does not stall, trap, or leave any register, pin, FIFO, IRQ flag or
-`maccfg` write in an unspecified state. The stall it does not take is **its own**: a delay tick of
+requires, occupies `d + 1` tick edges, writes its side-set, sets `PC` to `(PC + 1) mod 32`, and
+changes no other state. That `PC` update is `SEQ-EXE-002`'s increment and **never a branch
+target**: the exception `SEQ-EXE-002` carries for `SEQ-JMP-001` is one of the effects this
+requirement suppresses, so a `JMP` reached this way falls through to the next word for every one
+of the eight `cond` values (`SEQ-JMP-002`), whether its condition holds or not, and wraps from
+word 31 to word 0 like any other instruction. It does not stall, trap, or leave any register,
+pin, FIFO, IRQ flag or `maccfg` write in an unspecified state. The stall it does not take is
+**its own**: a delay tick of
 its predecessor is outstanding at the edges `SEQ-EXE-003` gives that predecessor, `stall[1]` is 1
 there, and a reserved-field instruction is applied at the first tick edge after them exactly as
 `SEQ-EXE-001` requires. Where the reserved value is `SIDE_WIDTH`'s, `d` is 0 and
@@ -635,9 +640,27 @@ no side-set is written, there being no reading of a five-bit field that gives si
 
 Those four effects — applied, `d + 1` tick edges, the side-set, the `PC` update — are the whole
 of what such an instruction does, and **where any other requirement in this file would give it a
-further effect or a stall, this requirement overrides that one**. Seven requirements are reachable
-that way, by two routes: a reserved *instruction* field, and a reserved `SIDE_WIDTH`, which makes
-**every** presented instruction a reserved-field instruction while that value is selected. Four
+further effect or a stall, this requirement overrides that one**. A *further* effect is anything
+beyond those four, and the requirements that would give one divide into two classes, by two
+routes: a reserved *instruction* field, and a reserved `SIDE_WIDTH`, which makes **every**
+presented instruction a reserved-field instruction while that value is selected.
+
+**The instruction's own decoded semantics do not happen**, which is what *no-operation* means.
+Every requirement that states what a decoded opcode does to state is overridden, and on the
+`SIDE_WIDTH` route every one of them is reached: there every instruction field is legal, so each
+opcode's semantics requirement applies on its own terms and has to be overridden on its own
+terms. Those are `SEQ-JMP-001`'s branch target and `SEQ-JMP-003`'s `X` decrement, `SEQ-IN-001`'s
+shift into `ISR` and `SEQ-OUT-001`'s out of `OSR` with the zeros `SEQ-OUT-002` names, the
+destination writes of `SEQ-OUT-003`, `SEQ-SET-001` and `SEQ-MOV-003` (`SEQ-OUT-003`'s `maccfg`
+write included, so `maccfg_we` is 0 at the edge), `SEQ-IRQ-002`'s flag write, the push of
+`SEQ-FIO-002` and the load of `SEQ-FIO-003`, and the shift-counter updates `SEQ-REG-003` and
+`SEQ-REG-004` give an `OUT` or an `IN`. The branch target is the only one of them that lands on
+`PC` rather than on "other state", which is why the paragraph above settles it in the `PC` clause
+and does not leave it to this one.
+
+**An effect or a stall fired by the configuration, the FIFO levels or an IRQ flag at the
+instruction's edge**, rather than by its decoded semantics, is the second class. **Seven**
+requirements give one, and the two routes reach them differently. Four
 are reached by either route: no autopull happens at its edge (`SEQ-REG-005`), no autopush happens
 at its edge (`SEQ-REG-006`), it is not blocked by `SEQ-OUT-004`, whatever `AUTOPULL`, `AUTOPUSH`,
 `osc`, `isc`, `tx_empty` and `rx_full` hold, and a `WAIT` is not blocked by `SEQ-WAI-002`. By the
@@ -650,9 +673,14 @@ and a `WAIT` with any `src` is unblocked. The last three are reached by the
 not blocked by `SEQ-FIO-002`, a `PULL` not by `SEQ-FIO-003` and an `IRQ … wait` not by
 `SEQ-IRQ-003`; each is
 applied at its first tick edge and does nothing but update `PC`. In all seven cases `tx_pop`
-and `rx_push` are 0 at its edge. The test is on the **field**: an instruction one of whose fields
-holds a reserved value is a no-operation
-whatever its other fields hold, so a `MOV` to `osr` with a reserved `op` or `src` neither loads
+and `rx_push` are 0 at its edge. `SEQ-FIO-002`, `SEQ-FIO-003` and `SEQ-IRQ-003` state a clause of
+each class and are counted in this one only: the push of the first, the load of the second and the
+flag write of the third are decoded semantics and the paragraph above overrides them, and it is
+their block that the count of seven counts.
+
+The test is on the **field**: an instruction one of whose fields holds a reserved value is a
+no-operation whatever its other fields hold, so a `MOV` to `osr` with a reserved `op` or `src`
+neither loads
 `OSR` nor autopulls, and an `OUT` with a reserved `dst` neither shifts nor pops nor blocks.
 
 The reserved values are exactly these:
@@ -686,15 +714,37 @@ by the `SIDE_WIDTH` route as well, over instructions whose every field is legal:
 `osc` ≥ `PULL_THRESH` and `tx_empty` = 1 is applied at its first tick edge with `stall` = 0 and
 `tx_pop` = 0, leaving `OSR` and `osc` alone, and an `IN` with `src` = `3'd0` (`pins`) at
 `AUTOPUSH` = 1, `isc` ≥ `PUSH_THRESH` and `rx_full` = 1 is applied with `stall` = 0 and
-`rx_push` = 0, leaving `ISR` and `isc` alone.
+`rx_push` = 0, leaving `ISR` and `isc` alone. The suppressed branch target is reached too: at
+`SIDE_WIDTH` = `3'd6`, a `JMP cond, addr` at `addr` = 0 placed at `PC` = 1 advances to `pc` = 2
+for each of the eight `cond` values with the named state driven to both sides of the predicate
+(`SEQ-JMP-002`) — sixteen cases — and a `JMP x--` so placed leaves `X` unchanged as well; the
+same `JMP always, 0` at `PC` = 31 advances to `pc` = 0, and `SEQ-JMP-003`'s own Acceptance
+program run at `SIDE_WIDTH` = `3'd6` never closes its loop.
 
 **Note**: a reserved `SIDE_WIDTH` is the one reserved value that reaches every opcode, so while
-it is selected no instruction blocks and a program runs straight through its `WAIT`s. That is the
-no-operation rule applied consistently rather than a separate decision, and it is the answer this
+it is selected no instruction blocks and none does anything but advance `PC`: a program runs
+straight through its `WAIT`s and straight past its `JMP`s, one word per tick edge, wrapping from
+word 31 to word 0. That is the no-operation rule applied consistently rather than a separate
+decision, and it is the answer this
 file can give without the illegal-configuration trap the Note on `SEQ-ENC-006` rules out. A host
 that writes `3'd6` has mis-programmed the sequencer; `SEQ-ENC-008` marks the value reserved so
 that what happens next is still a function of the program and the configuration, which is what
 `SEQ-EXE-006` requires of every configuration, legal or not.
+
+**Note**: the branch is suppressed rather than kept, and the alternative is recorded because both
+readings were available in this requirement's earlier wording. Kept, a reserved `SIDE_WIDTH` would
+leave a program's control flow intact with only its data effects gone, which is the worse of the
+two: a counted loop closed by `JMP x--` would branch for ever on an `X` the same configuration
+stops decrementing, so the one state a program has to leave a loop is the one state this
+requirement takes away. And `SEQ-ENC-006`'s Note would lose the ground it stands on, since making
+`instr[11]` reserved would then change no control flow and the weaker answer that Note chooses
+would have no
+cost to weigh against. Suppressed, "changes no other state" is literally true, the whole of what a
+reserved field does to a sequencer is one sentence a verifier can hold ("`PC` + 1, side-set,
+nothing else"), and a host that recovers by writing a legal `SIDE_WIDTH` finds `PC` at a word it
+can compute from the number of tick edges the mis-programming lasted. The cost is that
+`SEQ-JMP-003`'s Acceptance program does not terminate at `SIDE_WIDTH` = `3'd6`, which the
+Acceptance above names so that no reader meets it as a surprise.
 
 **Note**: defined rather than undefined because `SEQ-EXE-006` is the block's point. "Undefined"
 would mean a program whose waveform is not computable from its source as soon as a single
@@ -706,8 +756,14 @@ the stalls. The deadline timer's trap (`MAC-TMR-001`) is a `PC` load and not a s
 `MAC-*`'s.
 
 **Note**: the override paragraph is what makes "changes no other state" true rather than merely
-intended, and it is stated here rather than as a carve-out in each of the seven because one
-place is one place to read. Without it those seven disagree with this requirement for words that
+intended, and it is stated here rather than as a carve-out in each requirement it reaches because
+one place is one place to read. Three of the seven carry one anyway — `SEQ-REG-005`,
+`SEQ-REG-006` and `SEQ-OUT-004` — and each of those three is a test on an *instruction* field, so
+none of them reaches the `SIDE_WIDTH` route: at `SIDE_WIDTH` = `3'd6` with `dst` = `3'd0`,
+`SEQ-OUT-004`'s own carve-out does not exempt the `OUT` that the Acceptance above requires applied
+with `stall` = 0. It is this paragraph that exempts it, on both routes and for all seven, and a
+carve-out narrower than the rule it quotes never decides a case the rule does not.
+Without the rule those seven disagree with this requirement for words that
 are perfectly reachable: an `OUT` with `dst` = `3'd6` satisfies both this requirement (applied,
 `PC` + 1, no stall) and `SEQ-OUT-004` (not applied, `PC` holds, `stall[3]` = 1) whenever
 autopull is due and the TX FIFO is dry, and the two give opposite values for `pc`, `stall` and
@@ -1659,8 +1715,16 @@ that pin's `SDEPTH` on an arbitrary schedule, with that pin's `IINV` held consta
 length of the run and the run repeated at `IINV` = 0 and `IINV` = 1, every transition in the
 value a sequencer reads from that pin, at a cycle the Statement requires the condition of,
 satisfies it: against the pad value where `IINV` = 0 and against its complement where
-`IINV` = 1. Those cycles are every cycle after `e + 2` for a `clear` edge `e`, so every cycle
-from cycle 6 on where the harness holds `clear` for `SEQ-RST-006`'s three edges and no longer.
+`IINV` = 1. Those cycles are every cycle after `e + 2` for a `clear` edge `e`, so, where the
+harness holds `clear` for `SEQ-RST-006`'s three edges and no longer, the **Statement** requires
+the condition of every cycle from cycle 6 on. The **observable** window opens later, and the two
+are not the same number: nothing of the read value reaches an output until the host has written
+`run` = 1 and a non-zero `IN_WIDTH` and `OUT_WIDTH`, every one of which is 0 at every edge after a
+`clear` edge (`SEQ-RST-001`, `SEQ-RST-003`), so the earliest cycle at which this test can see a
+transition is the one after the loop's first applied `MOV pins, pins` has reached `pin_out`.
+Cycles 6 up to that one are in the Statement's scope and pass vacuously here, nothing observed
+contradicting the condition over them; a verifier sizing this run counts the transitions it needs
+from the first observable cycle and not from cycle 6.
 The read value is observed through
 a `MOV pins, pins` loop with the pin under test at `IN_BASE`, so that it lands in bit 0 of the
 read value (`SEQ-PIN-003`), and with the `OUT` group placed over a pin the harness can observe —
