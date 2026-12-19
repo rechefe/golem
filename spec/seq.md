@@ -424,7 +424,7 @@ programs needs more than 15 ticks. None does — the largest delay written in
 `spec/workloads/` is `[11]` in `usb_ls.md`, at `SIDE_WIDTH` = 0 — so a 4-bit field would carry
 every program and free `instr[12]` for a 6-bit `JMP` address and 64-word programs. The encoding
 is **not** changed on that evidence here, because issue #10 reserves it to the owner; the
-evidence is filed as its own issue and this file specifies the 32-word version meanwhile.
+evidence is filed as issue #103 and this file specifies the 32-word version meanwhile.
 
 **Note**: side-set takes the *top* bits so that a given `SIDE_WIDTH` leaves the delay in the low
 bits whatever `w` is, which is what lets `JMP pin` reuse the field as `{pol, —, i[2:0]}`
@@ -1640,7 +1640,8 @@ make `SEQ-ENC-006`'s `{pol, —, i[2:0]}` exactly four bits with no don't-care.
 
 Issue #10 reserves the change to the owner and asks for the evidence to be filed rather than
 acted on, so this file specifies the 32-word, 5-bit version and the table above is the evidence.
-It is not a requirement and nothing is built against it.
+It is filed as issue #103, which also names the requirements that would move and the `PMM-*`
+area that is the real cost. It is not a requirement and nothing is built against it.
 
 ## What this file does not specify
 
