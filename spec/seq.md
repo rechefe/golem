@@ -1662,6 +1662,16 @@ boundary. A write to `IINV` itself may change the read value with the pad consta
 `SEQ-PIN-009`'s business, not a depth change's: it is a configuration write doing exactly what
 its encoding says.
 
+**Note**: this Statement quantifies over every cycle `k`, including the cycles right after a
+reset that `TOP-RST-006` puts out of contract for `TOP-*` — "the core's view of a protocol input
+pin during the first `d` cycles after an edge at which `clear = 1` was sampled … no requirement
+in this file constrains it". Over that window the condition has no witness inside the trace: with
+`clear` wired to the stages, which `TOP-RST-006` permits, the first transition out of the loaded
+value needs a pad edge that need never have happened. The carve-out is **filed as issue #109**
+and is not taken here, so this requirement reads as written until that issue lands;
+`SEQ-RST-006`'s anchor makes the window part of every presented trace and so makes the question
+one a verifier meets rather than one a harness can avoid.
+
 **Note**: what a depth write may do is cost the core a pad value (2 → 1 skips one cycle of
 history) or repeat one (1 → 2 stalls for one cycle). What it may not do is show the core a value,
 or an order, the pad never carried: a corrupted bit on a sampled data line, or a phantom edge on
@@ -1882,10 +1892,10 @@ a comment where it does, as PLAN.md's definition of done asks of a trace anchor.
 takes it as an assumption is `SEQ-EXE-006`, whose two runs are traces this requirement admits and
 whose model-against-RTL comparison runs from edge 2. A harness that presents a trace this
 requirement does not admit reports a correct design as failing rather than letting a wrong one
-pass: with `clear` sampled at edge 1 alone, an instruction applied at edge 2 reads a synchroniser
-chain's second stage whose value came from before edge 1, and no requirement of this file gives
-that stage a reset value (`TOP-RST-006`, `SEQ-RST-003`'s second Note), so two runs agreeing on
-every input of `SEQ-EXE-006` still differ on `pin_out`. The check is therefore on the harness and
+pass: with `clear` sampled at edge 1 alone, and on a design whose chain stages `clear` does not
+reach — which `TOP-RST-006` permits and `SEQ-RST-003`'s second Note confirms this file does not
+forbid — an instruction applied at edge 2 reads a second stage whose value came from before
+edge 1, so two runs agreeing on every input of `SEQ-EXE-006` still differ on `pin_out`. The check is therefore on the harness and
 is read there: a harness whose initial `clear` run is shorter than three edges, or which reads a
 `SEQ-*` check at an edge before that run has ended, fails this requirement whatever the design
 does.
@@ -1914,6 +1924,16 @@ applied instruction would be at edge 3, reading cycle 2, where the second stage 
 `prot_in` from cycle 0 — before the trace. Depth 2 is the deepest chain this file configures
 (`SEQ-PIN-010`) and the reset default (`SEQ-RST-003`, `TOP-SYN-003`), so three is also the floor
 for every `SDEPTH`.
+
+**Note**: three edges is the floor under **both** wirings `TOP-RST-006` leaves open, and this
+requirement depends on neither, as that one requires of every requirement in this directory. Where
+`clear` does not reach the stages, the arithmetic above applies and the chain outputs are a
+function of `prot_in` within the trace from cycle 3. Where `clear` does reach them, both stages
+read 0 during cycles 1 to 3 and are a function of the trace from cycle 1 — the anchor is longer
+than that wiring needs and costs it nothing. Either way, the first applied instruction, at edge 4,
+reads a synchronised value the trace determined, which is all `SEQ-EXE-006` asks and all a harness
+has to establish; which of the two values it reads is a property of the design and is not
+constrained here.
 
 **Note**: the floor of three edges is not a claim about how long this block takes to reset, and
 the numbers are not to be reconciled. One asserted edge reaches the reset state, which is what
