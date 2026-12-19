@@ -60,8 +60,10 @@ it.
 emet block, or a hand-written monitor's asserts. An **Acceptance** line is discharged some other
 way — by simulation, by the flow, or by inspecting the harness itself: a pin map, a synthesis
 constraint, a prohibition on what the harness may assume (`UTX-FRM-002`, discharged by the formal
-harness carrying no assumes on the named ports). None of those carries a proof obligation and
-none takes a Proof bound.
+harness carrying no assumes on the named ports), an anchor every harness must establish
+(`UTX-RST-002`, discharged by reading what each harness drives before its first check — a
+two-edge `clear` assume in the formal one, a held reset in the simulation one).
+None of those carries a proof obligation and none takes a Proof bound.
 
 Every check that does carry one is discharged by an **unbounded** proof unless the block spec
 says otherwise, and it says otherwise in one place only — a **Proof bound** line. The line sits
@@ -78,13 +80,14 @@ tool cannot be asked to parse an example:
 `<N>` is a decimal integer, the word `edges` follows it literally, and an em dash separates the
 number from the justification, which runs to the end of the paragraph. So:
 
-> **Proof bound**: 43 edges — the earliest accept edge is edge 2, so one full frame at
-> `divisor = 3` (`10T = 40` edges) runs to edge 42, and the idle edge `UTX-HSK-003` checks at
-> `k + 10T + 1` is edge 43.
+> **Proof bound**: 44 edges — `UTX-RST-002` puts `clear` at edges 1 and 2 of the trace and an
+> accept edge samples `clear = 0`, so the earliest accept edge is edge 3; one full frame at
+> `divisor = 3` (`10T = 40` edges) runs to edge 43, and the idle edge `UTX-HSK-003` checks at
+> `k + 10T + 1` is edge 44.
 
 **A bound is read out of block specs and out of nothing else.** This file and `emet.md` are
 conventions, not block specs, so the example above is an illustration and binds nothing: it
-names a real requirement because the arithmetic has to be checkable, and where it and
+names real requirements because the arithmetic has to be checkable, and where it and
 `uart_tx.md` disagree, **`uart_tx.md` wins** — that file states no bound, and `UTX-HSK-003` is
 proven unbounded. The same house rule `emet.md` keeps for its own illustrations.
 
@@ -181,8 +184,9 @@ turns away, inside one requirement instead of across two.
 **emet is the default.** A block spec with no row here carries an emet block wherever the tests
 above allow one, so a missing row is not an open question; a row is how a **file-wide**
 exception gets recorded, and nothing else. A single requirement that keeps prose is recorded at
-that requirement — `uart_tx.md` has no row, and its one prose check, `UTX-FRM-002`, says why in
-its own text. `emet.md` has no row because it is not a block spec (see **Files**).
+that requirement — `uart_tx.md` has no row, and each of its two prose checks, `UTX-RST-002` and
+`UTX-FRM-002`, says why in its own text. `emet.md` has no row because it is not a block spec
+(see **Files**).
 
 ### Why `top.md` is prose
 
@@ -242,9 +246,12 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
   `clear` and the releases are causes `SEQ-*` and `FIF-*` own, and none of those is a port of
   `tt_um_rechefe_golem`.
 
-So the whole file stays in one check language rather than mixing two. The open emet holes do
-not decide this either way: the initial-state anchor (#22) and the proof bound (#49) are both
-real, but every Statement above fails a test that neither of them touches, so closing both
-would leave the file exactly where it is. A different answer needs a change to emet — an
-`assume`, or a way to name a signal below the top level's own ports — and not a conversion pass
-over the file.
+So the whole file stays in one check language rather than mixing two. The two emet holes this
+paragraph used to name as open did not decide it either way, and both are now answered, outside
+emet: the initial-state anchor is stated as a requirement with a prose **Acceptance** line
+(`uart_tx.md`'s `UTX-RST-002`), and a proof depth is the **Proof bound** line of "Conventions"
+above. Both stay listed under `emet.md`, "Limitations of v0", because neither answer gave emet a
+syntax for them. Every Statement above fails a test that neither of them touches, so answering
+both left the file exactly where it is. A different answer needs a change to emet — an `assume`,
+or a way to name a signal below the top level's own ports — and not a conversion pass over the
+file.
