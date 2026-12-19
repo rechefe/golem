@@ -1336,9 +1336,15 @@ examples of a requirement that keeps a prose Acceptance line — `UTX-FRM-002`, 
 what a harness may assume, and `UTX-RST-002`, the initial-state anchor. Read it alongside this
 file.
 
-`within` and `onehot`/`mutex` have no use in a block as small as the UART. They first appear in
-the host SPI link and the sequencer, and read like this (the IDs are invented — neither block is
-specified yet):
+`within` and `onehot`/`mutex` have no use in a block as small as the UART. The first block spec
+that will carry one is the host SPI link, and they read like this. **Both IDs below are
+invented** and neither names a requirement: `SPI-*` because that block is not specified yet, and
+`SEQ-STE-001` because `spec/seq.md` — the sequencer, which *is* specified — carries no emet block
+and no `unit` block at all (`README.md`, "Why `seq.md` is prose"), so it has no `STE` area and
+`st_fetch`, `st_wait` and `st_exec` are not signals any property there could name. The second
+example is kept because it is the clearest reading of `onehot` there is, and it stays an
+illustration under this file's house rule that where it and a block spec disagree the block spec
+wins:
 
 ```emet
 // "The chip answers a read within 8 cycles of the command byte" — a deadline.
