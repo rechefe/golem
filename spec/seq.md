@@ -117,7 +117,7 @@ Signals marked *per sequencer* exist once per sequencer; `s` is the sequencer in
 | `mac_crc` | in | 32 | `MAC-*` | The CRC/LFSR register, zero-extended (`SEQ-MOV-002`). |
 | `maccfg_data` | out | 5 | `MAC-*` | *Per sequencer.* The value a `SET`/`OUT` to `maccfg` writes (`SEQ-OUT-003`). |
 | `maccfg_we` | out | 1 | `MAC-*` | *Per sequencer.* 1 at the edge at which `maccfg_data` is written. |
-| `cfg_*` | in | — | `HST-*` | The host's write path into the configuration registers of the next section. What arrives on this port is the write; the **registers themselves are this block's flip-flops**, which is why `SEQ-RST-003` asserts their reset as this block's own check. `HST-*` owns each field's address and the order its bytes arrive in and nothing else about it (**What this file does not specify**). Contrast `run` above, whose register is `HST-*`'s and whose reset check lives there (`SEQ-RST-001`). |
+| `cfg_*` | in | — | `HST-*` | The host's write path into the configuration registers of the next section. What arrives on this port is the write; the **registers themselves are this block's flip-flops**, which is why `SEQ-RST-003` asserts their reset as this block's own check. `HST-*` owns each field's **address** and nothing else about it (**What this file does not specify**); this file owns the name, width, encoding and reset value (**Configuration registers**). Contrast `run` above, whose register is `HST-*`'s and whose reset check lives there (`SEQ-RST-001`). |
 
 **Note**: `prot_in` is the raw pad value and not a synchronised one, because the synchroniser
 chains are inside this block: `TOP-SYN-003` makes the depth of all thirteen protocol input bits
