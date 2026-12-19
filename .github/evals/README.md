@@ -47,7 +47,12 @@ and writes, per role, a health score from 0 to
 | orchestrator | runs that finished cleanly (50); tokens per run against budget (30); probes passed (20) |
 
 A component with no data in the window is left out and the rest are rescaled; a worker
-with fewer than two components that have data gets no health score that night. A budget
+with fewer than two components that have data gets no health score that night.
+Reliability counts what the action reported (`success`), not whether the execution file
+parsed; a run whose file did not parse is its own finding. Delivery sets the window's merges
+against the stuck and blocked issues open tonight, so a long-stuck issue weighs on its role
+until it is decided. Probes run through `evals.yaml`, so they do not count toward
+`AGENT_RUNS_PER_DAY`. A budget
 component scores full marks at or under budget and zero at twice the budget. 80 and up is
 healthy, 60 to 80 is watch, under 60 is sick. A drop of 10 points night over night is a
 finding of its own.
