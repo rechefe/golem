@@ -249,33 +249,6 @@ jobs:
           jq -r '.summary' <<<"$RESULT" >> "$GITHUB_STEP_SUMMARY"
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
 
-      # Numbers only, plus the verdict summary the reviewer already posts on the PR; read
-      # nightly by `evals.yaml`. The workspace root is main, so this is main's script.
-      - name: Record run metrics
-        if: always() && steps.pr.outputs.skip != 'true' && steps.review.outcome != 'skipped'
-        env:
-          EXEC: ${{ steps.review.outputs.execution_file }}
-          EVAL_WORKFLOW: reviewer
-          EVAL_ROLE: reviewer
-          EVAL_PR: ${{ steps.pr.outputs.number }}
-          EVAL_ISSUE: ${{ steps.pr.outputs.issue }}
-          EVAL_MODEL: opus
-          EVAL_CONCLUSION: ${{ steps.review.outputs.conclusion }}
-          EVAL_RESULT: ${{ steps.review.outputs.structured_output }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/metrics"
-          python3 -I .github/evals/extract.py "${EXEC:-}" "$RUNNER_TEMP/metrics/reviewer.json" || true
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: always() && steps.pr.outputs.skip != 'true' && steps.review.outcome != 'skipped'
-        with:
-          name: metrics
-          # The one file, not the directory: nothing else a run leaves there is uploaded.
-          path: ${{ runner.temp }}/metrics/reviewer.json
-          retention-days: 90
-          if-no-files-found: ignore
-          overwrite: true
-
       # The verdict has to reach the PR as a commit status, not only as this job's conclusion.
       # A run dispatched by `rework.yaml` is a `workflow_dispatch` run and is attached to no
       # PR, so its check never appears there and the required `reviewer` check would sit
@@ -305,6 +278,36 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
             -f state="$state" -f context=reviewer -f description="$desc" -f target_url="$RUN_URL"
           echo "reviewer/$SHA -> $state ($desc) on PR #$NUM"
+
+      # Numbers only, plus the verdict summary the reviewer already posts on the PR; read
+      # nightly by `evals.yaml`. The workspace root is main, so this is main's script.
+      - name: Record run metrics
+        if: always() && steps.pr.outputs.skip != 'true' && steps.review.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          EXEC: ${{ steps.review.outputs.execution_file }}
+          EVAL_WORKFLOW: reviewer
+          EVAL_ROLE: reviewer
+          EVAL_PR: ${{ steps.pr.outputs.number }}
+          EVAL_ISSUE: ${{ steps.pr.outputs.issue }}
+          EVAL_MODEL: opus
+          EVAL_CONCLUSION: ${{ steps.review.outputs.conclusion }}
+          EVAL_RESULT: ${{ steps.review.outputs.structured_output }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/metrics"
+          python3 -I .github/evals/extract.py "${EXEC:-}" "$RUNNER_TEMP/metrics/reviewer.json" || true
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && steps.pr.outputs.skip != 'true' && steps.review.outcome != 'skipped'
+        # Telemetry never fails the job (in reviewer.yaml a failed job would skip the merge).
+        continue-on-error: true
+        with:
+          name: metrics
+          # The one file, not the directory: nothing else a run leaves there is uploaded.
+          path: ${{ runner.temp }}/metrics/reviewer.json
+          retention-days: 90
+          if-no-files-found: ignore
+          overwrite: true
 
       # The verdict half of the rework loop. It lives here and not in `rework.yaml` because a
       # reviewer run reaches `workflow_run` with no usable handle on its PR -- a dispatched run

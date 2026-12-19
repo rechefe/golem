@@ -8,7 +8,8 @@ Usage:
 Inputs:
   DIR         every metrics record (extract.py output) found under it, any depth
   facts.json  GitHub state gathered by evals.yaml: {"since", "now", "merged_prs": [{number,
-              head, body, merged_at}], "stuck": [issue numbers], "blocked": [issue numbers]}
+              head, merged_at, issue, attempts, rounds}], "stuck": [{number, role}],
+              "blocked": [{number, role}], "gather_errors"}
   --prev      last night's scorecard, for the deltas
 
 No network and no Claude: everything is computed from the files given, so the score is
@@ -31,7 +32,7 @@ WEIGHTS = {
     "worker": {"delivery": 25, "first_pass": 15, "attempts": 10, "reliability": 15,
                "understand": 10, "implement": 10, "probes": 15},
     "reviewer": {"reliability": 60, "tokens": 40},
-    "orchestrator": {"reliability": 60, "tokens": 40},
+    "orchestrator": {"reliability": 50, "tokens": 30, "probes": 20},
 }
 
 
@@ -268,6 +269,7 @@ def main():
                 out.add(x)
         return out
     stuck, blocked = issues("stuck"), issues("blocked")
+    blocked -= stuck   # an issue carrying both labels counts once
     for role in WORKERS:
         rr = [r for r in runs if r.get("role") == role]
         # The spec batch (`spec-provisional` -> main) is spec's work too.
@@ -376,7 +378,9 @@ def main():
         tokens = budget_score(median(tok), b)
         if not b and tok:
             out["proposed_budgets"][f"{role}.run"] = round_budget(p75(tok))
-        comps = {"reliability": reliability, "tokens": tokens}
+        rp = [p for p in out["probes"].values() if p["role"] == role]
+        comps = {"reliability": reliability, "tokens": tokens,
+                 "probes": (sum(1 for p in rp if p["passed"]) / len(rp)) if rp else None}
         out["roles"][role] = {"health": health(comps, WEIGHTS[role], min_components=1), "components": comps,
                               "runs": len(rr), "median_run": median(tok),
                               "weighted_total": sum(t or 0 for t in tok)}
@@ -479,7 +483,7 @@ def render(out, budgets):
         L.append("| Probe | Role | Result | Weighted tokens to answer | Turns |")
         L.append("|---|---|---|---|---|")
         for pid, p in sorted(out["probes"].items()):
-            res = "pass" if p["passed"] else "fail: " + "; ".join(p["notes"])
+            res = ("pass" if p["passed"] else "fail") + (": " + "; ".join(p["notes"]) if p["notes"] else "")
             L.append(f"| `{pid}` | {p['role']} | {res} | {fmt_tok(p['tokens_weighted'])} | {p['turns'] or '–'} |")
         L.append("")
     if out["proposed_budgets"]:

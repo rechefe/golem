@@ -46,7 +46,7 @@ and writes, per role, a health score from 0 to
 |---|---|
 | spec, designer, verifier | delivery: merged PRs against stuck and blocked issues (25); first-pass review: PRs approved in one round (15); mean attempts per merged issue (10); run reliability: runs that ended `success` without hitting the turn limit (15); understanding tokens against budget (10); tokens per merged PR against budget (10); probes passed (15) |
 | reviewer | runs that returned a verdict (60); tokens per run against budget (40) |
-| orchestrator | runs that finished cleanly (60); tokens per run against budget (40) |
+| orchestrator | runs that finished cleanly (50); tokens per run against budget (30); probes passed (20) |
 
 A component with no data in the window is left out and the rest are rescaled. A budget
 component scores full marks at or under budget and zero at twice the budget. 80 and up is
@@ -67,7 +67,7 @@ leaves that component out of the score. Set them after the first week.
 ## Probes (`probes.json`)
 
 Fixed questions with known answers, each run through one role's harness (its role file, its
-model, its read fences, read-only tools). A probe checks that the harness gets an agent to the
+model, its read fences as copied from `agent.yaml`, read-only tools). A probe checks that the harness gets an agent to the
 right answer, and its weighted tokens are the cost of understanding the project to that
 depth. Answer keys of kind `ids` are read from the spec when graded, so they follow the spec.
 

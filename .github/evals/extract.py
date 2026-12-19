@@ -35,7 +35,9 @@ EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 # prices per model, sets the scale: weighted = cost / Sonnet's input price. Only when a run
 # reports no cost does MODEL_FACTOR stand in, keyed on the model alias the workflow chose.
 WEIGHTS = {"input": 1.0, "cache_creation": 1.25, "cache_read": 0.1, "output": 5.0}
-SONNET_INPUT_USD = 3e-6
+SONNET_INPUT_USD = 3e-6   # USD per input token, Sonnet 4.x list price (checked 2026-12)
+# Fallback input-price ratios against Sonnet, same date: Opus 4.5+ $5/M, Haiku 4.5 $1/M.
+# Check the scorecard's weight_basis: "model" on every run means the CLI reports no cost.
 MODEL_FACTOR = {"sonnet": 1.0, "opus": 5 / 3, "haiku": 1 / 3}
 
 
