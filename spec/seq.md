@@ -183,7 +183,8 @@ LSB-first, both thresholds 32 and both automatic transfers off.
   (`SEQ-EXE-001`). "An instruction applied at edge `e`" always means a tick edge.
 - *Blocked*: the presented instruction cannot be applied at this tick edge, for one of the two
   blocking causes `SEQ-EXE-004` names — `stall[2]`, a `WAIT` whose condition is false or an
-  `IRQ … wait` whose flag is still set, or `stall[3]`, a FIFO access that cannot proceed. The
+  `IRQ … wait` at its own first tick edge or with its flag still set (`SEQ-IRQ-003`), or
+  `stall[3]`, a FIFO access that cannot proceed. The
   other two causes that table lists are not blocking: they are the absence of a tick edge and the
   previous instruction's delay.
 - *Synchronised value* of an input pin during a cycle: the output of the chain stage that pin's
@@ -295,7 +296,7 @@ is applied, exactly one bit of `stall` is 1, and it is the first of these that h
 |-----|-------|-----------|
 | `stall[0]` | tick | `tick_en = 0`. |
 | `stall[1]` | delay | A delay tick of `SEQ-EXE-003` is outstanding. |
-| `stall[2]` | wait | The presented instruction is a `WAIT` whose condition is false (`SEQ-WAI-002`), or an `IRQ` with `wait` = 1 whose flag has not been cleared (`SEQ-IRQ-003`). |
+| `stall[2]` | wait | The presented instruction is a `WAIT` whose condition is false (`SEQ-WAI-002`), or an `IRQ` with `wait` = 1 at its own first tick edge or whose flag has not been cleared since (`SEQ-IRQ-003`). |
 | `stall[3]` | fifo | The presented instruction is a blocking FIFO access that cannot proceed (`SEQ-FIO-002`, `SEQ-FIO-003`, `SEQ-OUT-004`, `SEQ-REG-006`). |
 
 At every edge at which an instruction is applied, and at every edge at which `clear = 1` or
@@ -1239,38 +1240,37 @@ unchanged at both edges.
 
 **Statement**: an `IRQ` with `clear` = 0 and `wait` = 1 writes `irq_flags[i]` = 1 at its **first
 tick edge** — the edge `SEQ-ENC-005` names for the side-set, whether or not the instruction is
-blocked there — and is blocked at that edge and at every later tick edge at which
-`irq_flags[i]` reads 1: it is not applied, `PC` holds and `stall[2]` is 1 (`SEQ-EXE-004`). **At
-its own first tick edge it is blocked unconditionally**, by its own write: the flag the blocking
-test reads at that edge is the value that write leaves, which is 1, and not the pre-edge value
-`SEQ-IRQ-004`'s convention gives a read at an edge. It is therefore never applied at its own
-first tick edge, and the earliest edge at which it can be applied is the next tick edge. It is
-applied at the first tick edge at which `irq_flags[i]` reads 0 — which takes a clear by another
-sequencer (`SEQ-IRQ-002`) or by the host (`SEQ-IRQ-004`) — where `PC` advances and its delay
-begins; the flag write is not repeated at any later edge of the stall. An `IRQ` with `clear` = 1
-ignores `wait` and is applied as `SEQ-IRQ-002` requires.
+blocked there — and it is **blocked at that edge whatever the flag held**, and blocked again at
+every later tick edge at which `irq_flags[i]` reads 1. Blocked means: it is not applied, `PC`
+holds and `stall[2]` is 1 (`SEQ-EXE-004`). It is applied at the first tick edge **after** its
+first at which `irq_flags[i]` reads 0 — which takes a clear by another sequencer
+(`SEQ-IRQ-002`) or by the host (`SEQ-IRQ-004`) — where `PC` advances and its delay begins; the
+flag write is not repeated at any later edge of the stall. An `IRQ` with `clear` = 1 ignores
+`wait` and is applied as `SEQ-IRQ-002` requires.
 
 **Acceptance**: `irq set i wait` drives `irq_flags[i]` to 1 at its first tick edge, holds `pc`
 with `stall[2]` = 1 until another sequencer or the host clears it, writes the flag at no later
 edge of the stall, and advances at the first tick edge at which the flag reads 0, its delay
 running from there. In particular, an `irq set i wait` reached with `irq_flags[i]` = 0 and with
 nothing ever clearing it holds `pc` for ever with `stall[2]` = 1 — it is not applied at its own
-first tick edge — which is what distinguishes it from `irq set i` in a trace.
+first tick edge — which is what distinguishes it from `irq set i` in a trace; and one whose flag
+is cleared at the edge after its first is applied at the tick edge after that and not sooner.
 
 **Note**: this is a `WAIT` on an IRQ flag fused into the instruction that sets it, which is why
 `SEQ-EXE-004` reports it as a wait and the owner's list of three stalls (issue #10) is not
 extended by it. `WAIT 0, irq i` immediately after `IRQ set i` is the same behaviour in two
 instructions and two tick edges.
 
-**Note**: the "blocked by its own write" sentence is the one place in this file where a flag
-read at an edge is **not** the pre-edge value, and it is written out because the two readings
-give different machines. Under the plain convention (`SEQ-IRQ-004`: a flag becomes its new value
-*at* the edge, so a read at an edge sees the value before it) the flag still reads 0 at this
-instruction's own first tick edge, the instruction is applied there, and `irq set i wait`
-becomes indistinguishable from `irq set i` — which contradicts this requirement's own Acceptance,
-the *Blocked* definition under **Definitions**, and the handoff the instruction exists for. The
-write and the test are two halves of one instruction at one edge, and the write is the earlier
-half.
+**Note**: "blocked at that edge whatever the flag held" is stated as a rule about the
+instruction rather than left to the flag test, because the flag test gives the wrong answer at
+that one edge. `SEQ-IRQ-004` fixes the convention that a flag becomes its new value *at* an
+edge, so a read at an edge is the pre-edge value — and the pre-edge value at this instruction's
+own first tick edge is whatever the flag held *before* the instruction set it, 0 in the ordinary
+case. Read that way the instruction is applied at its own first tick edge and `irq set i wait`
+becomes indistinguishable from `irq set i`, contradicting this requirement's Acceptance, the
+*Blocked* definition under **Definitions** and the handoff the instruction exists for. Hence the
+rule: the first tick edge is the write's, the test governs the edges after it, and the earliest
+edge at which the instruction can be applied is the second tick edge it occupies.
 
 **Note**: the flag write is at the first tick edge and not at the applied edge, so the flag a
 second sequencer is waiting on is set at the first instant the first sequencer reaches the
