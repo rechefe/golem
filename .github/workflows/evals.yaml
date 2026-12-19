@@ -189,9 +189,11 @@ jobs:
           # Every run of the Claude workflows in the window, plus this run (the probes).
           # Artifacts are fetched by id through the REST API, which also lists those of a
           # run still in progress.
+          # Capped at 500 runs per workflow: if the date filter ever stopped filtering, the loop
+          # below would otherwise make one call per run ever made.
           runs=$(for wf in agent.yaml reviewer.yaml orchestrator.yaml evals.yaml; do
                    gh api "repos/$R/actions/workflows/$wf/runs?created=%3E%3D$day&per_page=100" --paginate \
-                     --jq '.workflow_runs[].id' 2>/dev/null || true
+                     --jq '.workflow_runs[].id' 2>/dev/null | head -n 500 || true
                  done; echo "$GITHUB_RUN_ID")
           for id in $(echo "$runs" | sort -u); do
             gh api "repos/$R/actions/runs/$id/artifacts?per_page=100" \
@@ -225,6 +227,8 @@ jobs:
             gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" > page.json \
               || { sleep 5; gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" > page.json; } \
               || { errs=$((errs + 1)); break; }
+            # A body that is not a JSON list (an error page that came back 200) is an error too.
+            jq -e 'type == "array"' page.json >/dev/null 2>&1 || { errs=$((errs + 1)); break; }
             jq --arg s "$since" --slurpfile p page.json '. + [$p[0][] | select(.merged_at != null and .merged_at >= $s) | {number, head: .head.ref, body: (.body // ""), merged_at}]' merged0.json > m0.tmp && mv m0.tmp merged0.json
             [ "$(jq length page.json)" -eq 100 ] || break
             [ "$(jq -r '.[-1].updated_at' page.json)" \> "$since" ] || break

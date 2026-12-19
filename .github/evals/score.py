@@ -307,7 +307,7 @@ def main():
         att = []
         for p in prs:
             i = pr_issue.get(p["number"])
-            ns = [r.get("attempt") for r in rr if r.get("issue") == i and r.get("attempt")]
+            ns = [r.get("attempt") for r in rr if i is not None and r.get("issue") == i and r.get("attempt")]
             if p.get("attempts"):
                 ns.append(p["attempts"])
             if ns:
@@ -326,6 +326,8 @@ def main():
         per_pr = []
         for p in prs:
             i = pr_issue.get(p["number"])
+            if i is None:
+                continue
             spent = sum(r.get("weighted_tokens") or 0 for r in rr if r.get("issue") == i)
             if spent:
                 per_pr.append(spent)
@@ -401,7 +403,10 @@ def main():
         for r in rr:
             if r not in good:
                 what = f"PR #{r.get('pr')}" if r.get("pr") else "a run"
-                findings.append((2, role, f"run {r.get('run_id')} on {what} ended without a usable result"))
+                if not r.get("parsed"):
+                    findings.append((1, role, f"run {r.get('run_id')} on {what} left no Claude result (setup failed, or the run was cut off)"))
+                else:
+                    findings.append((2, role, f"run {r.get('run_id')} on {what} ended without a usable result"))
         if b and median(tok) and median(tok) > b:
             findings.append((1, role, f"median run {int(median(tok)):,} weighted tokens (budget {b:,})"))
         if role == "reviewer":
@@ -409,7 +414,7 @@ def main():
             out["roles"][role]["approve_rate"] = appr / len(good) if good else None
 
     # Skills: how often each was invoked, and by which role.
-    for r in runs + reviews + orch:
+    for r in runs + reviews + orch + probe_runs:
         for s, n in (r.get("skills") or {}).items():
             e = out["skills"].setdefault(s, {"calls": 0, "runs": 0, "roles": []})
             e["calls"] += n

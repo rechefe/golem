@@ -2,15 +2,17 @@
 
 Measures how well the agents and their harness (`CLAUDE.md`, `agents/`, skills) are working,
 so a change to the harness can be judged by what it did rather than by how it reads.
-Everything here is under `.github/`, outside every agent lane: no agent can change how it
-is scored.
+The scoring code is under `.github/`, outside every agent lane, so no agent can change how
+records are scored. The records themselves are another matter: a worker agent runs with
+`Bash` on the same runner that later writes its metrics, so it could overwrite or delete its
+own record. `score.py` drops any record that names a run other than the one that uploaded
+it, which stops one run from forging another's, not a run from editing its own; attempts,
+review rounds, merges and stuck or blocked issues are read from GitHub, which no agent can
+rewrite, so the components built on them are the trustworthy ones.
 
-What is measured is another matter: the harness itself (the role files, the editable parts of
+What is measured is a third matter: the harness itself (the role files, the editable parts of
 `CLAUDE.md`, the skills) is partly in the harness lane by design, since improving it is the
-point. A worker agent runs with `Bash` on the same runner that writes its metrics, so it
-could still tamper with its own record; `score.py` drops any record that names a run other
-than the one that uploaded it, and attempts and review rounds are read from GitHub, which no
-agent can rewrite.
+point.
 
 ## What is recorded
 
@@ -48,7 +50,8 @@ and writes, per role, a health score from 0 to
 | reviewer | runs that returned a verdict (60); tokens per run against budget (40) |
 | orchestrator | runs that finished cleanly (50); tokens per run against budget (30); probes passed (20) |
 
-A component with no data in the window is left out and the rest are rescaled. A budget
+A component with no data in the window is left out and the rest are rescaled; a worker
+with fewer than two components that have data gets no health score that night. A budget
 component scores full marks at or under budget and zero at twice the budget. 80 and up is
 healthy, 60 to 80 is watch, under 60 is sick. A drop of 10 points night over night is a
 finding of its own.
@@ -69,7 +72,8 @@ leaves that component out of the score. Set them after the first week.
 Fixed questions with known answers, each run through one role's harness (its role file, its
 model, its read fences as copied from `agent.yaml`, read-only tools). A probe checks that the harness gets an agent to the
 right answer, and its weighted tokens are the cost of understanding the project to that
-depth. Answer keys of kind `ids` are read from the spec when graded, so they follow the spec.
+depth. That cost is reported against `budgets.json`'s `probe.answer` as a finding,
+not scored. A probe whose run did not complete counts as no data, not as a wrong answer. Answer keys of kind `ids` are read from the spec when graded, so they follow the spec.
 
 They cost plan usage: six short read-only runs (one on Opus) each time they run. They run on
 Sundays, the night after any change to `CLAUDE.md`, `agents/`, `.claude/` or `PLAN.md`, and on
