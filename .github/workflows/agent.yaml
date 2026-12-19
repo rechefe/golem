@@ -159,7 +159,8 @@ jobs:
           echo "deny=$deny" >> "$GITHUB_OUTPUT"
 
       # Copied out before the agent runs: the agent switches the checkout to its own branch,
-      # and the telemetry script must be main's copy, not whatever that branch holds.
+      # and the telemetry script must be main's copy, not that branch's. It does not stop an
+      # agent with Bash from rewriting the copy itself (.github/evals/README.md says so).
       - name: Stash the telemetry script
         if: steps.attempt.outputs.go == 'true'
         # Never fails the run: telemetry is not worth an agent attempt.

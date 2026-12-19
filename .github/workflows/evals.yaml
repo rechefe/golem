@@ -195,15 +195,20 @@ jobs:
                    gh api "repos/$R/actions/workflows/$wf/runs?created=%3E%3D$day&per_page=100" --paginate \
                      --jq '.workflow_runs[].id' 2>/dev/null | head -n 500 || true
                  done; echo "$GITHUB_RUN_ID")
+          # Failed fetches are counted (in a file: the inner loop is a subshell) and reported
+          # on the scorecard with the other gather errors.
+          : > fetch-errors
           for id in $(echo "$runs" | sort -u); do
             gh api "repos/$R/actions/runs/$id/artifacts?per_page=100" \
-              --jq '.artifacts[] | select(.name | startswith("metrics")) | select(.expired | not) | "\(.id) \(.name)"' 2>/dev/null |
+              --jq '.artifacts[] | select(.name | startswith("metrics")) | select(.expired | not) | "\(.id) \(.name)"' 2>/dev/null \
+              > arts.txt || echo "list $id" >> fetch-errors
             while read -r aid name; do
-              gh api "repos/$R/actions/artifacts/$aid/zip" > "a.zip" 2>/dev/null && \
-                unzip -o -q a.zip -d "metrics/$id-$name" || echo "could not fetch artifact $aid"
+              { gh api "repos/$R/actions/artifacts/$aid/zip" > a.zip 2>/dev/null && unzip -o -q a.zip -d "metrics/$id-$name"; } \
+                || echo "artifact $aid" >> fetch-errors
               rm -f a.zip
-            done
+            done < arts.txt
           done
+          echo "artifact fetch errors: $(wc -l < fetch-errors)"
           echo "metrics records: $(find metrics -name '*.json' | wc -l)"
 
           # Last night's scorecard, for the deltas: the newest `scorecard` artifact of another run.
@@ -267,7 +272,7 @@ jobs:
           issues status:stuck > stuck.json; issues status:blocked > blocked.json
           jq -n --arg since "$since" --arg now "$(date -u +%FT%TZ)" \
             --slurpfile merged merged.json --slurpfile stuck stuck.json --slurpfile blocked blocked.json \
-            --argjson errs "$errs" \
+            --argjson errs "$((errs + $(wc -l < fetch-errors)))" \
             '{since: $since, now: $now, merged_prs: $merged[0], stuck: $stuck[0], blocked: $blocked[0], gather_errors: $errs}' > facts.json
           [ "$errs" = 0 ] || echo "::warning::$errs GitHub calls failed while gathering; the scorecard says so"
 
@@ -296,8 +301,10 @@ jobs:
           R="$GITHUB_REPOSITORY"
           gh label create evals -R "$R" --color 0e8a16 --force \
             --description "Nightly agent health scorecard" >/dev/null 2>&1 || true
-          { cat scorecard.md; echo; echo "Run: $RUN_URL"; } > body.md
-          n=$(gh api "repos/$R/issues?state=open&labels=evals&creator=github-actions%5Bbot%5D&per_page=10" --jq '.[0].number // empty' || true)
+          { echo "_A nightly report, not a work item: no agent acts on this issue. Rewritten by \`evals.yaml\` each night._"; echo
+            cat scorecard.md; echo; echo "Run: $RUN_URL"; } > body.md
+          n=$(gh api "repos/$R/issues?state=open&labels=evals&per_page=20" \
+                --jq '[.[] | select(.pull_request | not) | select(.user.login == "github-actions[bot]")][0].number // empty' || true)
           if [ -n "$n" ]; then
             gh api -X PATCH "repos/$R/issues/$n" -F body=@body.md >/dev/null && echo "updated #$n"
           else

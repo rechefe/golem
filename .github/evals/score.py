@@ -92,8 +92,8 @@ def health(components, weights, min_components=2):
     got = {k: v for k, v in components.items() if v is not None and k in weights}
     total_w = sum(weights[k] for k in got)
     # For a worker, one component alone is not a health score: report none rather than a
-    # misleading 100. The reviewer and orchestrator have only two components, one of them a
-    # budget the owner sets later, so for them reliability alone is the score until then.
+    # misleading 100. The reviewer and orchestrator have few components, one of them a budget
+    # the owner sets later, so for them reliability alone is a score until then.
     if not total_w or len(got) < min_components:
         return None
     return round(100 * sum(weights[k] * v for k, v in got.items()) / total_w)
@@ -148,7 +148,7 @@ def grade_probe(probe, answer):
         sec = re.split(r"\n#{1,6} ", sec, maxsplit=1)[0]
         entries = re.findall(r"^\s*\d+\.\s+(.*)$", sec, re.M)[: g.get("count", 3)]
         if not entries:
-            return False, ["answer key is empty: no numbered list under " + g["heading"]]
+            return None, ["answer key is empty: no numbered list under " + g["heading"]]
         stop = {"then", "that", "with", "which", "issue", "issues", "their", "whatever",
                 "designer", "verifier", "spec", "the", "and", "for", "into", "rewrites"}
 
@@ -177,7 +177,7 @@ def grade_probe(probe, answer):
         key = set(re.findall(g["pattern"], text))
         got = set(re.findall(g["pattern"], " ".join(items)))
         if not key:
-            return False, ["answer key is empty: pattern matched nothing"]
+            return None, ["answer key is empty: pattern matched nothing"]
         bad = []
         if key - got:
             bad.append("missing " + ", ".join(sorted(key - got)))
@@ -237,7 +237,9 @@ def main():
     # missing data, not a wrong answer. Grade each probe's latest completed run, and report
     # one that has none as telemetry, outside the score.
     def completed(r):
-        return bool(r.get("parsed")) and r.get("conclusion") == "success" and r.get("structured_output")
+        # The answer comes from the action's structured output, not the execution file, so a
+        # run whose file did not parse but that answered is complete.
+        return r.get("conclusion") == "success" and bool(r.get("structured_output"))
     latest, latest_any = {}, {}
     for r in sorted(probe_runs, key=lambda r: r.get("recorded_at") or ""):
         if r.get("probe") in probes:
@@ -253,6 +255,13 @@ def main():
             continue
         r = latest[pid]
         passed, notes = grade_probe(probes[pid], r.get("answer"))
+        if passed is None:
+            # The key could not be read: a broken probe, not a wrong answer. Out of the score.
+            out["probes"][pid] = {"role": role, "passed": None, "notes": notes,
+                                  "tokens_weighted": r.get("weighted_tokens"), "turns": r.get("turns"),
+                                  "at": r.get("recorded_at")}
+            findings.append((1, role, f"probe `{pid}` could not be graded: {'; '.join(notes)}"))
+            continue
         out["probes"][pid] = {"role": role, "passed": passed, "notes": notes,
                               "tokens_weighted": r.get("weighted_tokens"),
                               "turns": r.get("turns"), "at": r.get("recorded_at")}
@@ -315,7 +324,7 @@ def main():
         mean_att = statistics.mean(att) if att else None
         attempts = clip01(1 - (mean_att - 1) / 2) if mean_att else None
 
-        good = [r for r in rr if r.get("parsed") and r.get("conclusion") == "success"
+        good = [r for r in rr if r.get("conclusion") == "success"
                 and not r.get("max_turns_hit")]
         reliability = len(good) / len(rr) if rr else None
 
@@ -335,9 +344,9 @@ def main():
         understand = budget_score(median(und), b.get("understand"))
         implement = budget_score(median(per_pr), b.get("implement"))
         if not b.get("understand") and und:
-            out["proposed_budgets"][f"{role}.understand"] = round_budget(p75(und))
+            out["proposed_budgets"][f"roles.{role}.understand"] = round_budget(p75(und))
         if not b.get("implement") and per_pr:
-            out["proposed_budgets"][f"{role}.implement"] = round_budget(p75(per_pr))
+            out["proposed_budgets"][f"roles.{role}.implement"] = round_budget(p75(per_pr))
 
         rp = [p for p in out["probes"].values() if p["role"] == role and p["passed"] is not None]
         probes_c = (sum(1 for p in rp if p["passed"]) / len(rp)) if rp else None
@@ -387,13 +396,13 @@ def main():
         if role == "reviewer":
             good = [r for r in rr if r.get("verdict") in ("approve", "request_changes")]
         else:
-            good = [r for r in rr if r.get("parsed") and r.get("conclusion") == "success" and not r.get("max_turns_hit")]
+            good = [r for r in rr if r.get("conclusion") == "success" and not r.get("max_turns_hit")]
         reliability = len(good) / len(rr) if rr else None
         tok = [r.get("weighted_tokens") for r in rr if r.get("parsed")]
         b = rb.get(role, {}).get("run")
         tokens = budget_score(median(tok), b)
         if not b and tok:
-            out["proposed_budgets"][f"{role}.run"] = round_budget(p75(tok))
+            out["proposed_budgets"][f"roles.{role}.run"] = round_budget(p75(tok))
         rp = [p for p in out["probes"].values() if p["role"] == role and p["passed"] is not None]
         comps = {"reliability": reliability, "tokens": tokens,
                  "probes": (sum(1 for p in rp if p["passed"]) / len(rp)) if rp else None}

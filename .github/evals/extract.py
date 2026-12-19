@@ -170,8 +170,9 @@ def analyse(events, model=None):
         total = round(cost / SONNET_INPUT_USD)
         out["weight_basis"] = "cost"
     else:
-        total = round(within * MODEL_FACTOR.get((model or "").lower(), 1.0))
-        out["weight_basis"] = "model" if model else "unscaled"
+        factor = MODEL_FACTOR.get((model or "").lower())
+        total = round(within * (factor or 1.0))
+        out["weight_basis"] = "model" if factor else "unscaled"
     share = (out["understand_weighted"] / out["weighted_tokens"]) if out["weighted_tokens"] else 0
     out["weighted_tokens"] = total
     out["understand_weighted"] = round(total * share)
