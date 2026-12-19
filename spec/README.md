@@ -312,8 +312,8 @@ The remaining shapes, each by its Statement:
   writable, as `top.md`'s last bullet says: an `at` property anchoring the value plus a
   value-triggered `stable` that re-arms while it holds. What stops them is the same thing that
   stops it there — the releases are causes no port names. The releases for `pin_out` and
-  `pin_oe` are a pin write by one of `N` sequencers and a host write to a pin's `OD` or `OINV`,
-  and the release for `irq_flags` is an `IRQ set i` by one of them. Test 3.
+  `pin_oe` are a pin write by one of `N` sequencers and a host write to a pin's `OINV`, and the
+  release for `irq_flags` is an `IRQ set i` by one of them. Test 3.
 - **A check whose normative home is another file** — `SEQ-RST-004`'s pad-side half is
   `TOP-RST-002`, `TOP-RST-003` and `TOP-RST-007`, and `SEQ-PIN-009`'s placement of the input
   invert is `TOP-SYN-005`. Test 5, and the reason both Acceptance lines name where the check

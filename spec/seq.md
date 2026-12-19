@@ -1680,7 +1680,9 @@ stages.
 **Statement**: at every edge after an edge at which `clear = 1` was sampled, every pin of the
 output pin space carries 0 and every `uio` pin's direction is 0 — an input — and each stays so
 **until** a sequencer writes that pin or that direction (`SEQ-PIN-012`) or the host writes that
-pin's `OD` or `OINV` (`SEQ-PIN-007`, `SEQ-PIN-008`). This is
+pin's `OINV` (`SEQ-PIN-008`), those being the only two writes that can raise either from 0: `OD`
+forces a value to 0 and never off it, and neither configuration bit reaches a direction
+(`SEQ-PIN-007`). This is
 `TOP-RST-002`, `TOP-RST-003` and `TOP-RST-007` read at this block's side of
 `TOP-LAT-001`'s output register, and it holds whatever a sequencer was driving when `clear`
 arrived.
