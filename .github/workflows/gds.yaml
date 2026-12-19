@@ -48,6 +48,14 @@ jobs:
         with:
           submodules: recursive
 
+      # The netlist is flattened and folds the divisor into the logic, so the gate-level run
+      # cannot read it from the design (#83). Export the generator's value for test/test.py.
+      - name: Expected divisor
+        run: |
+          d=$(sed -n 's/^let gate_divisor = \([0-9][0-9]*\).*/\1/p' rtl/src/top.ml)
+          [ -n "$d" ] || { echo "::error::gate_divisor not found in rtl/src/top.ml"; exit 1; }
+          echo "GOLEM_GATE_DIVISOR=$d" >> "$GITHUB_ENV"
+
       - name: GL test
         uses: TinyTapeout/tt-gds-action/gl_test@ihp-cmos5l
 
