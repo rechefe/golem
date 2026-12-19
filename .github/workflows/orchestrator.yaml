@@ -162,6 +162,12 @@ jobs:
           if [ "$(date -u +%u)" = 7 ] || [ "$FORCE" = true ]; then echo "digest=yes" >> "$GITHUB_OUTPUT"
           else echo "digest=no" >> "$GITHUB_OUTPUT"; fi
 
+      # Copied before Claude runs, as in agent.yaml, so the telemetry is main's script whatever
+      # the run does to the workspace.
+      - name: Stash the telemetry script
+        continue-on-error: true
+        run: mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/"
+
       - name: Orchestrate
         id: claude
         uses: anthropics/claude-code-action@cfc3eb22bfed5c26ef66e3223c982af27e4524de # v1.0.231
@@ -192,7 +198,7 @@ jobs:
           EVAL_CONCLUSION: ${{ steps.claude.outputs.conclusion }}
         run: |
           mkdir -p "$RUNNER_TEMP/metrics"
-          python3 -I .github/evals/extract.py "${EXEC:-}" "$RUNNER_TEMP/metrics/orchestrator.json" || true
+          python3 -I "$RUNNER_TEMP/golem-evals/extract.py" "${EXEC:-}" "$RUNNER_TEMP/metrics/orchestrator.json" || true
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()

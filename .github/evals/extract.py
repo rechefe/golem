@@ -127,7 +127,7 @@ def analyse(events, model=None):
 
     total, understand = zero(), zero()
     seen_edit = False
-    for i, mid in enumerate(order):
+    for mid in order:
         if mid == first_edit_id:
             seen_edit = True
         total = add(total, calls[mid])
