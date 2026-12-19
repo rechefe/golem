@@ -24,3 +24,4 @@ emet_utx emet_utx_inst (
     .emet_fail(emet_utx_fail)
 );
 wire emet_any_fail = emet_utx_fail;
+wire emet_any_started = emet_utx_chip_started;

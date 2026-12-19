@@ -124,6 +124,20 @@ def test_tb_include_gates_chip_level_ports_on_resets_two_edge_anchor(tmp_path):
     assert ".data(emet_utx_chip_in_data)" in vh
 
 
+def test_tb_include_emits_emet_any_started_so_a_dead_anchor_is_asserted(tmp_path):
+    """PR #115 review, B1: `_chip_started` is an assume with no cover -- if a unit's
+    anchor never rises, every port its monitor sees stays forced to 0 the whole run
+    and that unit's `_fail` passes vacuously, with nothing checking for it.
+    `emet_any_started` gives `assert_emet_ok` (test/test.py) something to assert
+    alongside `emet_any_fail`, so a dead anchor fails the run instead of passing it."""
+    r = compile_one(tmp_path, UTX_MD)
+    vh = output.tb_include([r])
+    assert "wire emet_any_started = emet_utx_chip_started;" in vh
+    # Comes after emet_any_fail, same as the ordering of the two asserts in
+    # assert_emet_ok.
+    assert vh.index("wire emet_any_fail") < vh.index("wire emet_any_started")
+
+
 def test_tb_include_output_is_syntactically_valid_against_a_hierarchy(tmp_path):
     """Builds the same `user_project.golem_uart_tx` hierarchy `test/tb.v` relies on
     (output.py design decision 1) and checks the generated include compiles against

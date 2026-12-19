@@ -41,10 +41,23 @@ WAIT_LIMIT_FRAMES = 3
 def assert_emet_ok(dut):
     """issue #19, point 3: emet_fail is sticky, so checking once here (rather
     than at the edge it rises) still catches a failure anywhere earlier in
-    this test. Not present under GATES=yes (see tb.v: RTL only)."""
+    this test. Not present under GATES=yes (see tb.v: RTL only).
+
+    issue #110 / PR #115 review (B1): also check emet_any_started. A unit's
+    chip-level reset anchor (UTX-RST-002) gates every port its monitor sees to a
+    quiescent 0 until the anchor rises; if the anchor never rises -- the reset
+    stimulus narrows below the two-edge floor, say -- every check it gates runs on
+    the forced-zero vector all run and emet_any_fail reads 0 vacuously. Asserting
+    the anchor turns that into a reported failure instead of a silent pass."""
     fail = getattr(dut, "emet_any_fail", None)
     if fail is not None:
         assert int(fail.value) == 0, "an emet property failed during this test"
+    started = getattr(dut, "emet_any_started", None)
+    if started is not None:
+        assert int(started.value) == 1, (
+            "an emet chip-level reset anchor (UTX-RST-002) never rose during this "
+            "test -- every check it gates ran on forced-zero inputs and passed vacuously"
+        )
 
 
 def tx(dut):
@@ -71,7 +84,9 @@ def gate_divisor(dut):
 async def reset(dut):
     """Holds rst_n low across five edges: more than UTX-RST-002 (spec/uart_tx.md, added by
     #27 -- open, unmerged) requires of a harness, which is only edges 1 and 2, but never
-    fewer."""
+    fewer. The chip-level emet gate (`_chip_reset_anchor`, issue #110) needs slightly more
+    than that floor -- three consecutive `clear = 1` edges, not two, since its `started`
+    wire itself only reads 1 the cycle after the second -- which five cycles still clears."""
     cocotb.start_soon(Clock(dut.clk, CLOCK_NS, unit="ns").start())
     dut.ena.value = 1
     dut.ui_in.value = 0
