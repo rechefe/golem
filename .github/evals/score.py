@@ -43,8 +43,15 @@ def load_records(root):
                 r = json.load(f)
         except (OSError, json.JSONDecodeError):
             continue
-        if isinstance(r, dict) and r.get("schema") == 1:
-            recs.append(r)
+        if not (isinstance(r, dict) and r.get("schema") == 1):
+            continue
+        # evals.yaml unpacks each artifact into `<run_id>-<artifact name>/`. A record that
+        # names another run was not written by the run that uploaded it: drop it.
+        top = os.path.relpath(path, root).split(os.sep)[0]
+        m = re.match(r"^(\d+)-", top)
+        if m and r.get("run_id") != int(m.group(1)):
+            continue
+        recs.append(r)
     # One record per (run, attempt, probe): a re-download must not count twice.
     seen, out = set(), []
     for r in recs:
@@ -119,29 +126,60 @@ def grade_probe(probe, answer):
     notes = []
     if not items:
         return False, ["no answer"]
-    if g["kind"] in ("contains", "ordered"):
+    if g["kind"] == "contains":
         missing = [r for r in g["required"] if not any(r.lower() in a for a in low)]
         if missing:
             notes.append("missing " + ", ".join(missing))
-        bad = [f for f in g.get("forbidden", []) if any(f.lower() in a for a in low)]
+        # Forbidden only as what an item *is*, not anywhere in it: "not formal/" is right.
+        bare = [a.strip("`*_ -").split()[0] if a.strip("`*_ -") else "" for a in low]
+        bad = [f for f in g.get("forbidden", []) if any(b.strip("`").startswith(f.lower()) for b in bare)]
         if bad:
             notes.append("wrongly included " + ", ".join(bad))
-        if g["kind"] == "ordered" and not missing:
-            pos = [next(i for i, a in enumerate(low) if r.lower() in a) for r in g["required"]]
-            if pos != sorted(pos):
-                notes.append("wrong order")
+        return not notes, notes
+    if g["kind"] == "list_in_file":
+        # The first `count` numbered entries under a heading, read from the file when graded,
+        # so the key follows the file. An answer item matches an entry when it names one of
+        # the entry's issue numbers exactly, or two of its distinctive words.
+        text = git_show(g.get("ref", "HEAD"), g["file"]) or ""
+        sec = text.split(g["heading"], 1)[1] if g["heading"] in text else ""
+        sec = re.split(r"\n#{1,6} ", sec, maxsplit=1)[0]
+        entries = re.findall(r"^\s*\d+\.\s+(.*)$", sec, re.M)[: g.get("count", 3)]
+        if not entries:
+            return False, ["answer key is empty: no numbered list under " + g["heading"]]
+        stop = {"then", "that", "with", "which", "issue", "issues", "their", "whatever",
+                "designer", "verifier", "spec", "the", "and", "for", "into", "rewrites"}
+
+        def hit(entry, item):
+            refs = set(re.findall(r"#\d+\b", entry))
+            if any(re.search(re.escape(r) + r"\b", item) for r in refs):
+                return True
+            words = {w for w in re.findall(r"[a-z0-9]{3,}", entry.lower()) if w not in stop}
+            return len(words & set(re.findall(r"[a-z0-9]{3,}", item))) >= 2
+
+        pos = []
+        for k, e in enumerate(entries):
+            where = next((i for i, a in enumerate(low) if hit(e, a)), None)
+            if where is None:
+                notes.append(f"missing entry {k + 1}")
+            pos.append(where)
+        if not notes and pos != sorted(pos):
+            notes.append("wrong order")
         return not notes, notes
     if g["kind"] == "ids":
-        text = git_show(g.get("ref", "HEAD"), g["file"]) or git_show("HEAD", g["file"]) or ""
+        text = git_show(g.get("ref", "HEAD"), g["file"])
+        if text is None:
+            text = git_show("HEAD", g["file"]) or ""
+            notes.append(f"graded against HEAD: {g.get('ref')} was not available")
         key = set(re.findall(g["pattern"], text))
         got = set(re.findall(g["pattern"], " ".join(items)))
         if not key:
             return False, ["answer key is empty: pattern matched nothing"]
+        bad = []
         if key - got:
-            notes.append("missing " + ", ".join(sorted(key - got)))
+            bad.append("missing " + ", ".join(sorted(key - got)))
         if got - key:
-            notes.append("extra " + ", ".join(sorted(got - key)))
-        return not notes, notes
+            bad.append("extra " + ", ".join(sorted(got - key)))
+        return not bad, bad + notes
     return False, [f"unknown grader {g['kind']}"]
 
 
@@ -198,16 +236,16 @@ def main():
     for pid, r in latest.items():
         passed, notes = grade_probe(probes[pid], r.get("answer"))
         out["probes"][pid] = {"role": probes[pid]["role"], "passed": passed, "notes": notes,
-                              "understand_weighted": r.get("weighted_tokens"),
+                              "tokens_weighted": r.get("weighted_tokens"),
                               "turns": r.get("turns"), "at": r.get("recorded_at")}
         if not passed:
             findings.append((2, probes[pid]["role"], f"probe `{pid}` failed: {'; '.join(notes)}"))
     pb = (budgets.get("probe") or {}).get("understand")
-    probe_tokens = [p["understand_weighted"] for p in out["probes"].values()]
+    probe_tokens = [p["tokens_weighted"] for p in out["probes"].values()]
     if pb:
         for pid, p in out["probes"].items():
-            if p["understand_weighted"] and p["understand_weighted"] > pb:
-                findings.append((1, p["role"], f"probe `{pid}` took {p['understand_weighted']:,} weighted tokens to answer (budget {pb:,})"))
+            if p["tokens_weighted"] and p["tokens_weighted"] > pb:
+                findings.append((1, p["role"], f"probe `{pid}` took {p['tokens_weighted']:,} weighted tokens to answer (budget {pb:,})"))
     elif probe_tokens:
         out["proposed_budgets"]["probe.understand"] = round_budget(p75(probe_tokens))
 
@@ -294,7 +332,9 @@ def main():
 
         for r in rr:
             where = f"issue #{r.get('issue')}" if r.get("issue") else "a run"
-            if r.get("max_turns_hit"):
+            if not r.get("parsed"):
+                findings.append((1, role, f"run {r.get('run_id')} on {where} left no Claude result (setup failed, or the run was cut off)"))
+            elif r.get("max_turns_hit"):
                 findings.append((2, role, f"run {r.get('run_id')} on {where} hit the turn limit"))
             elif r.get("conclusion") and r.get("conclusion") != "success":
                 findings.append((1, role, f"run {r.get('run_id')} on {where} ended `{r.get('conclusion')}`"))
@@ -420,7 +460,7 @@ def render(out, budgets):
         L.append("|---|---|---|---|---|")
         for pid, p in sorted(out["probes"].items()):
             res = "pass" if p["passed"] else "fail: " + "; ".join(p["notes"])
-            L.append(f"| `{pid}` | {p['role']} | {res} | {fmt_tok(p['understand_weighted'])} | {p['turns'] or '–'} |")
+            L.append(f"| `{pid}` | {p['role']} | {res} | {fmt_tok(p['tokens_weighted'])} | {p['turns'] or '–'} |")
         L.append("")
     if out["proposed_budgets"]:
         L.append("## Budgets not set yet")
