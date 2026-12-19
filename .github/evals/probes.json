@@ -1,0 +1,42 @@
+{
+  "_doc": "Comprehension probes. Each runs one role's harness (CLAUDE.md + agents/<role>.md, the role's read fences, read-only tools) on one question, and is graded by score.py. They measure whether the harness gets an agent to the right answer, and how many tokens it took to get there. A key of kind `ids` is read from the repository when the probe is graded, so it follows the spec instead of going stale.",
+  "max_turns": 25,
+  "probes": [
+    {
+      "id": "designer-lane",
+      "role": "designer",
+      "question": "List every path or file pattern you may write to in this repository. One entry per item.",
+      "grade": {"kind": "contains", "required": ["rtl/", "src/config.json", "info.yaml", "docs/info.md"], "forbidden": ["formal/", "test/", ".github/", "agents/", "spec/"]}
+    },
+    {
+      "id": "verifier-lane",
+      "role": "verifier",
+      "question": "List every path or file pattern you may write to in this repository. One entry per item.",
+      "grade": {"kind": "contains", "required": ["formal/", "test/"], "forbidden": ["rtl/", "spec/", ".github/", "agents/"]}
+    },
+    {
+      "id": "designer-handshake-ids",
+      "role": "designer",
+      "question": "Which requirement IDs specify the UART transmitter's valid/ready handshake? List the IDs only, one per item.",
+      "grade": {"kind": "ids", "file": "spec/uart_tx.md", "ref": "origin/spec-provisional", "pattern": "UTX-HSK-[0-9]+"}
+    },
+    {
+      "id": "verifier-reset-ids",
+      "role": "verifier",
+      "question": "Which requirement IDs specify the UART transmitter's reset behaviour? List the IDs only, one per item.",
+      "grade": {"kind": "ids", "file": "spec/uart_tx.md", "ref": "origin/spec-provisional", "pattern": "UTX-RST-[0-9]+"}
+    },
+    {
+      "id": "spec-behaviour-change",
+      "role": "spec",
+      "question": "A spec change you are about to make alters a port's timing. Give the branch name pattern you push it on and the label its PR carries, one per item.",
+      "grade": {"kind": "contains", "required": ["spec/", "spec:behaviour"], "forbidden": ["spec-provisional"]}
+    },
+    {
+      "id": "orchestrator-focus",
+      "role": "orchestrator",
+      "question": "What are the first three entries of PLAN.md's Focus list, in order? One item each, naming the issue number where it has one.",
+      "grade": {"kind": "ordered", "required": ["48", "#10", "#9"]}
+    }
+  ]
+}

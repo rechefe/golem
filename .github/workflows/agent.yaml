@@ -153,6 +153,12 @@ jobs:
           esac
           echo "deny=$deny" >> "$GITHUB_OUTPUT"
 
+      # Copied out before the agent runs: the agent switches the checkout to its own branch,
+      # and the telemetry script must be main's copy, not whatever that branch holds.
+      - name: Stash the telemetry script
+        if: steps.attempt.outputs.go == 'true'
+        run: mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/"
+
       - name: Run agent
         if: steps.attempt.outputs.go == 'true'
         id: claude
@@ -265,3 +271,30 @@ jobs:
           if [ "$OK" != true ] && [ "$BLOCKED" != true ]; then
             gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --remove-label status:running --add-label status:ready || true
           fi
+
+      # Numbers only (tokens, turns, tool counts, outcome): no prompt, tool input or tool
+      # output, so the artifact is safe on a public repository. `evals.yaml` reads it nightly.
+      # Runs with no token in its environment.
+      - name: Record run metrics
+        if: always() && steps.attempt.outputs.go == 'true'
+        env:
+          EXEC: ${{ steps.claude.outputs.execution_file }}
+          EVAL_WORKFLOW: agent
+          EVAL_ROLE: ${{ steps.ctx.outputs.role }}
+          EVAL_ISSUE: ${{ steps.ctx.outputs.issue }}
+          EVAL_ATTEMPT: ${{ steps.attempt.outputs.n }}
+          EVAL_MODEL: ${{ steps.attempt.outputs.model }}
+          EVAL_CONCLUSION: ${{ steps.claude.outputs.conclusion }}
+          EVAL_RESULT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/metrics"
+          python3 -I "$RUNNER_TEMP/golem-evals/extract.py" "${EXEC:-}" "$RUNNER_TEMP/metrics/agent.json" || true
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && steps.attempt.outputs.go == 'true'
+        with:
+          name: metrics
+          path: ${{ runner.temp }}/metrics/
+          retention-days: 90
+          if-no-files-found: ignore
+          overwrite: true
