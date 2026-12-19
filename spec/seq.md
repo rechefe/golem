@@ -719,7 +719,8 @@ by the `SIDE_WIDTH` route as well, over instructions whose every field is legal:
 for each of the eight `cond` values with the named state driven to both sides of the predicate
 (`SEQ-JMP-002`) — sixteen cases — and a `JMP x--` so placed leaves `X` unchanged as well; the
 same `JMP always, 0` at `PC` = 31 advances to `pc` = 0, and `SEQ-JMP-003`'s own Acceptance
-program run at `SIDE_WIDTH` = `3'd6` never closes its loop.
+program run at `SIDE_WIDTH` = `3'd6` falls straight through its `JMP x--` on the first iteration
+rather than closing its loop eight times.
 
 **Note**: a reserved `SIDE_WIDTH` is the one reserved value that reaches every opcode, so while
 it is selected no instruction blocks and none does anything but advance `PC`: a program runs
@@ -738,13 +739,14 @@ two: a counted loop closed by `JMP x--` would branch for ever on an `X` the same
 stops decrementing, so the one state a program has to leave a loop is the one state this
 requirement takes away. And `SEQ-ENC-006`'s Note would lose the ground it stands on, since making
 `instr[11]` reserved would then change no control flow and the weaker answer that Note chooses
-would have no
-cost to weigh against. Suppressed, "changes no other state" is literally true, the whole of what a
-reserved field does to a sequencer is one sentence a verifier can hold ("`PC` + 1, side-set,
-nothing else"), and a host that recovers by writing a legal `SIDE_WIDTH` finds `PC` at a word it
-can compute from the number of tick edges the mis-programming lasted. The cost is that
-`SEQ-JMP-003`'s Acceptance program does not terminate at `SIDE_WIDTH` = `3'd6`, which the
-Acceptance above names so that no reader meets it as a surprise.
+would have no cost to weigh against. Suppressed, "changes no other state" is literally true and
+`SEQ-ENC-006`'s Note is already right as it stands; the whole of what a reserved field does to a
+sequencer is one sentence a verifier can hold ("`PC` + 1, side-set, nothing else"), and a host
+that recovers by writing a legal `SIDE_WIDTH` finds `PC` at a word it can compute from the number
+of tick edges the mis-programming lasted. What it costs is that a program loses its loops as well
+as its data at `SIDE_WIDTH` = `3'd6` — `SEQ-JMP-003`'s Acceptance program walks its two words once
+and then walks the other 30 — which the Acceptance above names so that no reader meets it as a
+surprise.
 
 **Note**: defined rather than undefined because `SEQ-EXE-006` is the block's point. "Undefined"
 would mean a program whose waveform is not computable from its source as soon as a single
