@@ -26,7 +26,7 @@ module O = struct
   [@@deriving hardcaml]
 end
 
-(* 115200 baud at 50 MHz: 434 cycles per bit (TOP-PIN-001). *)
+(* 115200 baud at 50 MHz: 434 cycles per bit (TOP-PIN-001 (Withdrawn 2026-12-13)). *)
 let gate_divisor = 433
 
 (* Synchroniser depth fixed at 2: the depth TOP-SYN-002 requires of the host link and [rst_n],
@@ -86,7 +86,7 @@ let create scope (i : _ I.t) : _ O.t =
   (* [uo_out]'s register must clear to the gate's own idle value (ready = 1, tx = 1 -
      UTX-RST-001), not to 0: otherwise the extra register this requirement adds would hold
      the pad low for one cycle after reset even though the core it latches from is already
-     idle, regressing TOP-CLK-001 / UTX-RST-001's "idles high immediately" behaviour. *)
+     idle, regressing TOP-RST-001 / UTX-RST-001's "idles high immediately" behaviour. *)
   let uo_out_spec = Reg_spec.override spec ~clear_to:(of_int ~width:8 0b11) in
   let uo_out_d = (zero 6 @: uart.ready @: uart.tx) -- "uo_out_d" in
   (* [ena] (always 1 while powered) and uio_in[7:1] are unused in the gate wiring. *)
