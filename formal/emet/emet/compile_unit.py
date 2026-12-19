@@ -86,6 +86,36 @@ def _expr_names(expr) -> set:
     return names
 
 
+def _expr_has_dollar(expr) -> bool:
+    """Whether an expression mentions `$t` or `$n`. `_expr_names` skips
+    `ast.EDollar` -- it names no port, `let` or `sample` -- so this walks for
+    it separately."""
+    found = [False]
+
+    def walk(n):
+        if isinstance(n, ast.EDollar):
+            found[0] = True
+        elif isinstance(n, ast.EUnop):
+            walk(n.operand)
+        elif isinstance(n, ast.EBinop):
+            walk(n.left)
+            walk(n.right)
+        elif isinstance(n, ast.ETernary):
+            walk(n.cond)
+            walk(n.then)
+            walk(n.els)
+        elif isinstance(n, ast.EConcat):
+            for item in n.items:
+                walk(item)
+        elif isinstance(n, ast.ERepl):
+            walk(n.expr)
+        elif isinstance(n, (ast.EBitSel, ast.EPartSel)):
+            walk(n.base)
+
+    walk(expr)
+    return found[0]
+
+
 def _let_touches_sample(name, by_name, sample_names, seen) -> bool:
     """Whether `name` is a sample, or a `let` whose own expression names a
     sample -- directly, or through another `let` -- so that a position which
@@ -369,6 +399,28 @@ class UnitCompiler:
             if decl.name in scope or decl.name == self.clock or decl.name in seen:
                 self.error(decl.line, f"duplicate name '{decl.name}' in property '{prop.name}'")
             seen.add(decl.name)
+            # "they may appear only in a pattern's condition, in a `cover`, and
+            # in the body of a property-level `let`, and nowhere else" -- so this
+            # placement is *legal*, and `emet.md` prints `let w = $t <= 2 * T;`
+            # as an example of it. The compiler does not implement it: `Wn` is
+            # not known until the count is compiled, so the `<label>_let_w` wire
+            # would be declared ahead of the `reg [Wn-1:0] L_t` it reads, which
+            # `default_nettype none` leaves no net to infer. Rejected here with a
+            # message that says what is actually unsupported, rather than letting
+            # expr.py's "not available in this pattern" claim the opposite of
+            # what the spec says (README.md §6, issue #88 round 6).
+            if (
+                isinstance(decl, ast.LetDecl)
+                and _expr_has_dollar(decl.expr)
+                and isinstance(prop.pattern, (ast.PAt, ast.PWithin, ast.PHold))
+            ):
+                self.error(
+                    decl.line,
+                    f"the property-level `let` '{decl.name}' names $t or $n, which emet.md "
+                    f"permits here but this compiler does not yet emit; write the expression "
+                    f"directly in the pattern's condition or in a `cover` instead "
+                    f"(not yet supported; README.md §6)",
+                )
 
         self.cur_sink = []
         pending = _Pending(prop.decls)
@@ -621,31 +673,40 @@ class UnitCompiler:
         # `_check_live_names` above has already ruled out reaching one only
         # through a `let`, so a direct name is the only way left in.
         uses_sample = bool(_expr_names(pattern.expr) & {n for n, _, _ in samples})
-        if uses_sample and value.subs:
-            # Two windows needing two texts collides with emet.md's "One operator
-            # is one check, whatever its window and however many windows that is
-            # ... and not one check per use": the subject's `-`, `/` or `%` has a
-            # *different* operand value at the firing edge (the sample's live
-            # defining expression) than at every live edge (its register), so one
-            # check cannot carry both, and emitting two would number them as two
-            # operators. Rejected here rather than silently emitting the pair;
-            # the question is on issue #119 (agent:spec), and the narrowing is in
-            # README.md §6. `stable` on a sample with no range-carrying operator
-            # is unaffected, which is every such property in spec/ today.
-            self.error(
-                pattern.line,
-                "the `<expr>` of `stable` both names a sample and contains an "
-                "operator that owes a `__range` check (`-`, `/` or `%`); that "
-                "needs two checks for one operator, which emet.md forbids "
-                "(not yet supported; README.md §6, issue #119)",
-            )
         if uses_sample:
             live_scope = dict(scope)
             for name, vname, r in samples:
                 live_scope[name] = Sym("sample", r.width, r.max_value, r.text)
-            live_value = self._ec(live_scope, f"{label}_value_live").compile(pattern.expr)
+            # `collect=False`: the live re-compile exists for the latch's *text*,
+            # and its Obligations are the same operators `value` already owes, so
+            # collecting them would be "one check per use" twice over.
+            live_value = self._ec(
+                live_scope, f"{label}_value_live", collect=False
+            ).compile(pattern.expr)
             latch_text = live_value.text
-            self._live_at(live_value.subs, fire)
+            # An operator whose emitted text is the same at both windows is the
+            # ordinary multi-window case the `||` handles -- one check over
+            # `fire || L_live`, per "One operator is one check, whatever its
+            # window and however many windows that is". That covers every
+            # operator the subject reaches through a `let` that names no sample.
+            # An operator whose text *differs* is the case one check cannot
+            # carry: its operand is the sample, live at the firing edge and the
+            # register from then on. Which of three readings emet.md intends
+            # there is issue #119 (agent:spec), so it is rejected rather than
+            # guessed, as README.md §6 records.
+            divergent = len(value.subs) != len(live_value.subs) or any(
+                a.cond != b.cond for a, b in zip(value.subs, live_value.subs)
+            )
+            if divergent:
+                self.error(
+                    pattern.line,
+                    "the `<expr>` of `stable` names a sample inside an operator that "
+                    "owes a `__range` check (`-`, `/` or `%`), so that check needs a "
+                    "different text at each of this position's two windows -- two "
+                    "checks for one operator, which emet.md forbids "
+                    "(not yet supported; README.md §6, issue #119)",
+                )
+            self._live_at(value.subs, fire)
             self._live_at(value.subs, f"{L}_live")
         else:
             latch_text = value.text

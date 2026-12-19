@@ -85,8 +85,10 @@ async def reset(dut):
     """Holds rst_n low across five edges: more than UTX-RST-002 (spec/uart_tx.md) requires
     of a harness, which is only edges 1 and 2, but never fewer. The chip-level emet gate
     (`_chip_reset_anchor`, issue #110) needs slightly more than that floor -- three
-    consecutive `clear = 1` edges, not two, since its `started` wire itself only reads 1 the
-    cycle after the second -- which five cycles still clears."""
+    consecutive `clear = 1` edges of the *run*, not two. Its `started` wire reads 1 from the
+    second such edge on (not the third), so the trace it presents begins there, and
+    UTX-RST-002's "edge 1 and edge 2" of that presented trace are the run's second and third.
+    Five cycles still clears it."""
     cocotb.start_soon(Clock(dut.clk, CLOCK_NS, unit="ns").start())
     dut.ena.value = 1
     dut.ui_in.value = 0

@@ -209,16 +209,24 @@ def _chip_reset_anchor(unit: ast.Unit, compiled: CompiledUnit, spec_rel, path: s
     sticky) on a value from before the anchor (same shape as reviewer finding B1,
     the formal case's `emet_formal_past_valid2`).
 
-    PR #115 review, N2: `started` first reads 1 the cycle *after* the first edge at
-    which `reset` is sampled defined-1, so the prefix `_chip_gated_input` forces to 0
-    spans the reset expression's first *two* consecutive 1-edges, not one -- a
-    three-edge `clear` run at chip level, where the unbound monitor-level anchor and
-    UTX-RST-002's own floor both ask for only two. That extra edge is load-bearing,
-    not slack: presenting from the first `clear = 1` edge itself would read `tx`/
-    `ready` as X (they have not yet been clocked by a reset edge), so moving the
-    anchor earlier would turn this correct gate back into the harness's original
-    false failure. `test/test.py`'s `reset()` already holds `rst_n` low for five
-    cycles, comfortably past this floor.
+    Two separate counts, which an earlier revision of this docstring ran together
+    (PR #30 round 6, reviewer N4):
+
+    - The prefix `_chip_gated_input` forces to 0 is **one** edge. `started` is
+      `seen || (prev && reset === 1)` with `prev` written non-blockingly, so with
+      `clear` high from edge 1 it reads 0 at edge 1 and 1 from edge 2 on. That one
+      edge is load-bearing, not slack: presenting from the first `clear = 1` edge
+      itself would read `tx`/`ready` as X, since no reset edge has clocked them yet,
+      which is the harness's original false failure.
+    - The floor on the `clear` run is **three** edges, and it follows from the first
+      rather than restating it. The presented trace (UTX-RST-002's sense: the edge
+      from which this checker first reads anything) begins at the *second*
+      consecutive `clear = 1` edge of the run, so UTX-RST-002's "edge 1 and edge 2 of
+      that trace" are the run's second and third. The monitor-level anchor and
+      UTX-RST-002's own floor ask for two edges of the trace they are presented; at
+      chip level that is three edges of the run.
+
+    `test/test.py`'s `reset()` holds `rst_n` low for five cycles, comfortably past it.
     """
     scope = {unit.clock: Sym("port", 1, 1, f"{path}.{unit.clock}")}
     scope.update({

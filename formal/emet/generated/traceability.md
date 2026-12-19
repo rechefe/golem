@@ -50,4 +50,3 @@ not have.
 | TOP-LAT-002 | — (`top.md`) | (none — prose Acceptance) | n/a |
 | TOP-LAT-003 | — (`top.md`) | (none — prose Acceptance) | n/a |
 | TOP-LAT-004 | — (`top.md`) | (none — prose Acceptance) | n/a |
-| TOP-PIN-001 | — (`top.md`) | (none — prose Acceptance) | n/a |

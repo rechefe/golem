@@ -52,10 +52,19 @@ def requirement_ids(spec_file: Path) -> list[str]:
     headings `extract_blocks` tags its blocks with, whether or not any emet
     block sits under them. The traceability matrix needs the ones with *no*
     properties too: a requirement absent from that table reads exactly like a
-    measured-and-fine one (PLAN.md, 'Traceability matrix')."""
+    measured-and-fine one (PLAN.md, 'Traceability matrix').
+
+    A `## Withdrawn requirements` section is skipped, headings and all. Those
+    IDs stay reserved for good -- spec/README.md keeps the marker part of an
+    ID's permanence -- but they are not live requirements, and a row for one
+    would read exactly like a live unchecked one, which is the mirror of the
+    absence this function exists to fix."""
     ids = []
+    withdrawn = False
     for line in spec_file.read_text().splitlines():
-        if line.startswith("### "):
+        if line.startswith("## "):
+            withdrawn = line[3:].strip().lower().startswith("withdrawn")
+        elif line.startswith("### ") and not withdrawn:
             m = REQ_ID_RE.search(line)
             if m and m.group(1) not in ids:
                 ids.append(m.group(1))

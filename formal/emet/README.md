@@ -151,6 +151,18 @@ one rather than replace it. The generated `prove` job's `timeout` (§3) is the h
 of this: it makes the non-convergence a red check that names the job instead of a silent hang,
 without pretending the property is proven.
 
+**#55 is not only a counter width.** The same section that specifies the pair encoding also
+specifies the periodic count's check, and that half bites under the flat counter too:
+`emet.md`, "The period is an obligation", replaces `count >= 1` with `(<X>) >= 1` for a count
+of the form `k * X + c`, and "It goes by the count's form, not by which counter the property
+got" closes the escape — a periodic count still carries `(<X>) >= 1` even when it counts in
+`L_t`/`L_n`. The compiler emits the flat `!L_fire || (L_count >= 1)` for all three of
+`UTX-HSK-002`, `UTX-HSK-003` and `UTX-FRM-001`, so `UTX_HSK_003__range0` reads `10*T + 1 >= 1`
+— satisfied at `T = 0`, which is exactly the case `emet.md` calls out as "a genuine
+strengthening" for `c = 1`. That is in #55's body already and out of #88's scope, but it is a
+check weaker than the spec asks for, not a representation choice, and this section used to read
+as though only the width were left.
+
 Re-measured after every round that changed the emitted arithmetic -- the operand-widening fix
 (§7), the reset-anchoring fix (§3, B1) and the structural-width fix (§7, which moves
 `UTX-HSK-003`'s count wire to 22 bits and its `L_t`/`L_n` to 20): the four requirements that
@@ -235,18 +247,33 @@ diagnostic rather than a silent reinterpretation:
   rather than silently wiring a `<count>` or a sample's own latch to a stale register. Lifting
   the restriction is substituting transitively instead of rejecting -- open as future work, not
   filed as its own issue because nothing in `spec/` needs it yet.
-- **`stable`'s `<expr>` may name a sample, or owe a `__range` check, but not both**
+- **`stable`'s `<expr>` may not name a sample *inside* an operator that owes a `__range` check**
   (issue **#119**). The row of the per-position table that gives this one position *two*
   windows — "the firing edge, and `L_live`" — is what collides with "One operator is one check,
-  whatever its window and however many windows that is". When the subject names a sample the
-  two windows need two different *texts* (the sample's live defining expression at the firing
-  edge, its register from then on, per "Counts are at least 1"), so an `-`, `/` or `%` inside it
-  has a different operand value at each window and no single check covers both; emitting two
-  would number one operator as two sites, shifting every later `<k>` in the property. Which of
-  the three readings `emet.md` intends is the `agent:spec` question on #119, so
-  `compile_unit.py` rejects the combination until it answers. The two halves on their own are
-  untouched — `stable s after ... until ...` keeps the two-window split, `stable a - b after
-  ... until ...` keeps its single check — and that is every `stable` in `spec/` today.
+  whatever its window and however many windows that is". Usually two windows are no trouble:
+  the operator's emitted text is the same at both and `_emit_range_checks` gives it one check
+  over the `||` (§8). When the subject names a sample, though, the firing edge wants that
+  sample's live defining expression and every live edge wants its register ("Counts are at
+  least 1"), so an operator whose *operand* is the sample has a different text at each window
+  and no single check covers both; emitting two would number one operator as two sites,
+  shifting every later `<k>` in the property. Which of three readings `emet.md` intends is the
+  `agent:spec` question on #119, so `compile_unit.py` compiles the subject both ways and
+  rejects only when some operator's condition text actually differs between them. Everything
+  narrower than that still compiles, to one check: `stable s after ... until ...`, `stable a -
+  b after ... until ...`, and a subject reaching a `-`, `/` or `%` through a `let` that names
+  no sample. That is every `stable` in `spec/` today.
+- **A property-level `let` may not name `$t` or `$n`** (issue #88 round 6). This placement is
+  *legal* emet and `emet.md` prints an example of it — "they may appear only in a pattern's
+  condition, in a `cover`, and in the body of a property-level `let`, and nowhere else", and
+  "`let w = $t <= 2 * T;` is an occurrence like any other". The compiler does not emit it:
+  `Wn` is not known until the count is compiled, so the `<label>_let_w` wire would be declared
+  ahead of the `reg [Wn-1:0] L_t` it reads, and `default_nettype none` leaves no net to infer.
+  The reject is in the property's declaration loop, so the diagnostic names the `let` and the
+  two placements that do work, rather than letting `expr.py`'s "`$t` is not available in this
+  pattern" claim the opposite of what the spec says — that message is still the right one
+  outside a counted pattern, where there is indeed no `$t` to have. The five placements
+  `emet.md` makes errors (a trigger, a count, a `sample`, a release, a unit-level `let`) are
+  rejected as errors, and each now has a test.
 
 ## 7. Arithmetic widths: the emitted text is exactly as wide as the value
 

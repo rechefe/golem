@@ -200,6 +200,21 @@ def test_two_unit_blocks_in_one_file_is_an_error(tmp_path):
         compile_one(tmp_path, bad)
 
 
+def test_traceability_skips_a_withdrawn_requirement(tmp_path):
+    """NB3's fix walks every `###` heading, which would give a withdrawn
+    requirement a row character-for-character identical to a live unchecked
+    one -- the mirror of the absence NB3 fixed (issue #88 round 6, reviewer
+    N2). `spec/top.md`'s `## Withdrawn requirements` section is the live case."""
+    md = UTX_MD + (
+        "\n## Withdrawn requirements\n\n"
+        "### UTX-ZZZ-009 — Something — **Withdrawn 2026-12-13**\n\n"
+        "Not a live requirement.\n"
+    )
+    table = output.traceability_md(compile_spec(make_repo(tmp_path, md)))
+    assert "UTX-ZZZ-009" not in table
+    assert "UTX-FRM-002" in table   # a live property-less one still gets its row
+
+
 def test_a_unit_block_with_no_properties_compiles_to_no_monitor(tmp_path):
     """spec/emet.md, "The unit block", case 3: "One `unit` block and no
     properties under it: legal, and compiles to no monitor too -- there is
@@ -307,6 +322,79 @@ def test_dollar_t_outside_a_counted_pattern_is_rejected(tmp_path):
 def test_sample_without_trigger_is_rejected(tmp_path):
     with pytest.raises(EmetError, match="sample"):
         compile_prop(tmp_path, "property ABC-XXX-001 { sample s = a; invariant y; }")
+
+
+# ---- where `$t` and `$n` may appear (spec/emet.md, "Limitations of v0") ----
+#
+# "they may appear only in a pattern's condition, in a `cover`, and in the body
+# of a property-level `let`, and nowhere else. A `$t` in a trigger, a count, a
+# `sample`, a release or a unit-level `let` is a compiler error." The suite had
+# one test for the list; these cover the rest (issue #88 round 6, reviewer B1).
+
+def test_dollar_t_in_a_pattern_condition_is_legal(tmp_path):
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { hold 4'd3 after clear: $t <= $n; }")
+    assert "ABC_XXX_001_t" in r.compiled.verilog
+
+
+def test_dollar_t_in_a_cover_is_legal(tmp_path):
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { hold 4'd3 after clear: y; cover mid: $t == 4'd2; }",
+    )
+    assert "ABC_XXX_001_cover_mid" in r.compiled.verilog
+
+
+def test_dollar_t_in_a_trigger_is_rejected(tmp_path):
+    """Closed by "Counter encoding" (emet.md Status: "$t or $n in a pattern's
+    trigger or in a unit-level `let` is rejected")."""
+    with pytest.raises(EmetError, match=r"\$t"):
+        compile_prop(tmp_path, "property ABC-XXX-001 { hold 4'd3 after $t == 4'd0: y; }")
+
+
+def test_dollar_t_in_a_count_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match=r"\$t"):
+        compile_prop(tmp_path, "property ABC-XXX-001 { hold $t after clear: y; }")
+
+
+def test_dollar_t_in_a_sample_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match=r"\$t"):
+        compile_prop(
+            tmp_path, "property ABC-XXX-001 { sample s = $t; hold 4'd3 after clear: y; }")
+
+
+def test_dollar_t_in_a_stable_release_is_rejected(tmp_path):
+    """`stable` is the only pattern with a release and has no `$t`/`$n` at all."""
+    with pytest.raises(EmetError, match=r"\$t"):
+        compile_prop(tmp_path, "property ABC-XXX-001 { stable a after clear until $t == 4'd1; }")
+
+
+def test_dollar_t_in_a_unit_level_let_is_rejected(tmp_path):
+    md = unit_md(
+        "unit ABC dut {\n  clock clock;\n  reset clear;\n  in clear 1;\n  in a 4;\n"
+        "  out y 1;\n  let w = $t;\n}",
+        "property ABC-XXX-001 { hold 4'd3 after clear: y; }",
+    )
+    with pytest.raises(EmetError, match=r"\$t"):
+        compile_one(tmp_path, md)
+
+
+def test_dollar_t_in_a_property_level_let_is_rejected_as_unsupported(tmp_path):
+    """The one *permitted* placement the compiler does not implement. `emet.md`
+    prints `let w = $t <= 2 * T;` as an example of it, so the diagnostic must
+    not claim `$t` is unavailable here -- it says the `let` is what is
+    unsupported, and names README.md §6 (issue #88 round 6, reviewer B1)."""
+    with pytest.raises(EmetError, match=r"'w' names \$t or \$n.*permits here.*§6"):
+        compile_prop(
+            tmp_path,
+            "property ABC-XXX-001 { let w = $t <= 4'd2; hold 4'd3 after clear: w; }",
+        )
+
+
+def test_dollar_t_in_a_property_level_let_without_a_count_still_says_unavailable(tmp_path):
+    """Outside a counted pattern there is no `$t` to have, so the old message
+    is the right one -- the new diagnostic must not swallow that case."""
+    with pytest.raises(EmetError, match=r"\$t is not available"):
+        compile_prop(tmp_path, "property ABC-XXX-001 { let w = $t; invariant w; }")
 
 
 def test_subtraction_emits_a_range_check(tmp_path):
@@ -940,16 +1028,22 @@ def test_stables_subject_naming_a_sample_and_owing_a_range_check_is_rejected(tmp
         )
 
 
-def test_a_stable_subject_reaching_a_range_check_through_a_let_is_rejected(tmp_path):
-    """Same reject: the live re-compile duplicates every Obligation the
-    subject carries, including one reached through a `let` whose own value
-    does not differ between the windows."""
-    with pytest.raises(EmetError, match=r"stable.*names a sample.*__range.*#119"):
-        compile_prop(
-            tmp_path,
-            "property ABC-XXX-001 { sample s = a; let w = b - 4'd1; "
-            "stable s | w after clear until y; }",
-        )
+def test_a_stable_subject_reaching_a_range_check_through_a_let_is_one_check(tmp_path):
+    """The reject is only for an operator whose *text* differs between the two
+    windows. One reached through a `let` that names no sample has the same text
+    at both, so it is the ordinary multi-window case: one check over the `||`,
+    which is what "One operator is one check, whatever its window and however
+    many windows that is" asks for (issue #88 round 6, reviewer N1)."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample s = a; let w = b - 4'd1; "
+        "stable s | w after clear until y; }",
+    )
+    v = r.compiled.verilog
+    assert v.count("ABC_XXX_001__range0:") == 1
+    assert "ABC_XXX_001__range1" not in v
+    assert window_of(v, "ABC_XXX_001__range0") == \
+        "(emet_started && (clear)) || (ABC_XXX_001_live)"
 
 
 def test_a_stable_subject_naming_a_sample_without_a_range_check_still_compiles(tmp_path):
