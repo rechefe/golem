@@ -68,7 +68,8 @@ pick the smaller change.
    (an issue on the list, one filed for a block on it, or one step 2 rewrote a listed issue
    into, before any other), then oldest milestone first, add the `agent:<role>` label named on
    the issue's `Role:` line and swap `status:ready` for `status:running`, one issue per role at
-   a time, within the remaining budget. Work the Focus list pauses goes only to a role with no Focus issue ready.
+   a time, within the remaining budget. Work the Focus list pauses goes only to a role with
+   no Focus issue ready.
 
    A `status:running` issue holds its role's slot. If it holds it while no agent run is in
    progress and step 4 cannot rework it — because it has no open PR (gap 1), or because its
