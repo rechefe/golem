@@ -5,8 +5,8 @@
 # #23: when uart_tx_props.v is retired in favour of the generated emet_utx monitor, this job
 # and the monitor files it reads must keep (or replace) two things that live only in that file
 # today: the two-edge initial-reset assumption that anchors the DUT's start state (UTX-RST-002,
-# spec/uart_tx.md, added by #27 -- open, unmerged) and the global form of UTX-HSK-004. Say so
-# explicitly in whatever script and monitor replace these.
+# spec/uart_tx.md) and the global form of UTX-HSK-004. Say so explicitly in whatever script and
+# monitor replace these.
 [tasks]
 prove
 cover

@@ -82,11 +82,11 @@ def gate_divisor(dut):
 
 
 async def reset(dut):
-    """Holds rst_n low across five edges: more than UTX-RST-002 (spec/uart_tx.md, added by
-    #27 -- open, unmerged) requires of a harness, which is only edges 1 and 2, but never
-    fewer. The chip-level emet gate (`_chip_reset_anchor`, issue #110) needs slightly more
-    than that floor -- three consecutive `clear = 1` edges, not two, since its `started`
-    wire itself only reads 1 the cycle after the second -- which five cycles still clears."""
+    """Holds rst_n low across five edges: more than UTX-RST-002 (spec/uart_tx.md) requires
+    of a harness, which is only edges 1 and 2, but never fewer. The chip-level emet gate
+    (`_chip_reset_anchor`, issue #110) needs slightly more than that floor -- three
+    consecutive `clear = 1` edges, not two, since its `started` wire itself only reads 1 the
+    cycle after the second -- which five cycles still clears."""
     cocotb.start_soon(Clock(dut.clk, CLOCK_NS, unit="ns").start())
     dut.ena.value = 1
     dut.ui_in.value = 0
