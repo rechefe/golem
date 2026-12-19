@@ -53,17 +53,35 @@ let sync_depth = 2
    latency to measure, and the remaining 22 bits get theirs when the pin array (TOP-PIN-004)
    drives them from real logic. Area cost of the registers on the tied ports: zero. *)
 
-(* L_out and L_in at the 48 MHz closure (TOP-CLK-002, #80, task 3 of #52): unchanged - still
-   1 and 2 cycles. Nothing in this wiring changed when the clock moved from 50 MHz to 48 MHz
-   (gate_divisor above is the only constant that did), so the structural clauses above still
-   hold unaltered, and the gds workflow's post-PnR STA against the retargeted design (run
-   50479472818, commit c634a04, the `gds` and `precheck` jobs) confirms no stage was added
-   anywhere to close timing: 0 setup and 0 hold violations in every PVT corner
-   (nom_fast_1p32V_m40C, nom_slow_1p08V_125C, nom_typ_1p20V_25C), worst setup slack 15.1 ns
-   against the 20.833 ns period. The pin path (pad -> sync_depth flops -> golem_uart_tx ->
-   uo_out_spec flop -> pad) has no combinational logic for a resizer to need a register on,
-   and the 48 MHz period is longer than 50 MHz's, so this is the easier of the two closures -
-   consistent with #80's own expectation, now measured rather than assumed. *)
+(* L_out and L_in at the 48 MHz retarget (TOP-LAT-001, TOP-LAT-002, TOP-CLK-002; #80):
+   unchanged - still L_out = 1 and L_in = 2 cycles. Both constants are re-measured against this
+   design at 48 MHz by the two expect tests in rtl/test/test_top.ml, green under `make unit`:
+   the port-register test for TOP-LAT-001's netlist clause, and the N-free shift-of-3 test
+   that gives TOP-LAT-002's L_in = 2. What those tests cannot see is whether closing timing at
+   the new period forced a pipeline stage in somewhere, which would raise the constants. It
+   did not, and the evidence is:
+
+   - The retarget's entire netlist delta is one constant. src/golem.v at c634a04 (48 MHz)
+     differs from 504989b (50 MHz) in exactly one line - the gate_divisor literal above - and
+     a flattened `yosys synth` of the two netlists has the same 53 flip-flops either way (and
+     one combinational cell fewer at 48 MHz). No register was added anywhere, in the pin path
+     or outside it.
+   - That netlist already closes against the *tighter* of the two constraints. The gds
+     workflow's post-PnR STA at CLOCK_PERIOD = 20 ns (run 50479472818, commit 504989b) reports
+     0 setup, 0 hold, 0 max-cap and 0 max-slew violations in all three PVT corners
+     (nom_fast_1p32V_m40C, nom_slow_1p08V_125C, nom_typ_1p20V_25C), worst setup slack
+     15.1061 ns - a worst path near 4.9 ns, under a quarter of the period. Growing the period
+     to 20.833 ns relaxes setup on identical logic, and hold does not depend on the period at
+     all, so no closure fix is due at 48 MHz. A post-PnR STA constrained at 20.833 ns will
+     confirm this rather than decide it; none exists yet, because gds runs nightly and did not
+     fire on c634a04's push.
+
+   The pads themselves guarantee something narrower, worth keeping separate from the above:
+   there is no combinational logic between a pad and the first flip-flop (the sync_depth
+   chains, TOP-SYN-001/TOP-SYN-002) nor between the last flip-flop and a pad (uo_out_spec,
+   TOP-LAT-001). So a closure fix, if one were ever needed, would have to land inside a core
+   block - golem_uart_tx's 16-bit compare-and-increment is the deep path there - and not at
+   the pins. That says where a fix would go, not that none is needed; only STA says that. *)
 
 let create scope (i : _ I.t) : _ O.t =
   let ( -- ) = Scope.naming scope in
