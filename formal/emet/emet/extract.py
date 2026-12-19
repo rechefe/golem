@@ -47,6 +47,21 @@ def block_files(spec_readme: Path) -> list[Path]:
     return files
 
 
+def requirement_ids(spec_file: Path) -> list[str]:
+    """Every requirement the file states, in source order -- the same `###`
+    headings `extract_blocks` tags its blocks with, whether or not any emet
+    block sits under them. The traceability matrix needs the ones with *no*
+    properties too: a requirement absent from that table reads exactly like a
+    measured-and-fine one (PLAN.md, 'Traceability matrix')."""
+    ids = []
+    for line in spec_file.read_text().splitlines():
+        if line.startswith("### "):
+            m = REQ_ID_RE.search(line)
+            if m and m.group(1) not in ids:
+                ids.append(m.group(1))
+    return ids
+
+
 def extract_blocks(spec_file: Path, rel: Path | None = None) -> list[EmetBlock]:
     rel = rel or spec_file
     blocks = []

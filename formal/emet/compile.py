@@ -24,15 +24,21 @@ def main():
     repo_root = Path(__file__).resolve().parents[2]
     generated = repo_root / "formal" / "emet" / "generated"
     generated.mkdir(parents=True, exist_ok=True)
-    for old in generated.iterdir():
-        if old.is_file():
-            old.unlink()
 
+    # Compile first, write second. Unlinking the old tree up front would leave a
+    # spec typo with the committed generated/ files deleted and the worktree
+    # dirty, so README.md section 2's check-emet-generated would report the wrong
+    # failure -- a diff against a tree that is not there -- instead of the
+    # diagnostic the author needs to read (issue #88 round 5, reviewer NB4).
     try:
         results = compile_spec(repo_root)
     except EmetError as e:
         print(e, file=sys.stderr)
         return 1
+
+    for old in generated.iterdir():
+        if old.is_file():
+            old.unlink()
 
     for r in results:
         if r.compiled is None:

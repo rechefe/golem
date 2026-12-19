@@ -621,6 +621,24 @@ class UnitCompiler:
         # `_check_live_names` above has already ruled out reaching one only
         # through a `let`, so a direct name is the only way left in.
         uses_sample = bool(_expr_names(pattern.expr) & {n for n, _, _ in samples})
+        if uses_sample and value.subs:
+            # Two windows needing two texts collides with emet.md's "One operator
+            # is one check, whatever its window and however many windows that is
+            # ... and not one check per use": the subject's `-`, `/` or `%` has a
+            # *different* operand value at the firing edge (the sample's live
+            # defining expression) than at every live edge (its register), so one
+            # check cannot carry both, and emitting two would number them as two
+            # operators. Rejected here rather than silently emitting the pair;
+            # the question is on issue #119 (agent:spec), and the narrowing is in
+            # README.md §6. `stable` on a sample with no range-carrying operator
+            # is unaffected, which is every such property in spec/ today.
+            self.error(
+                pattern.line,
+                "the `<expr>` of `stable` both names a sample and contains an "
+                "operator that owes a `__range` check (`-`, `/` or `%`); that "
+                "needs two checks for one operator, which emet.md forbids "
+                "(not yet supported; README.md §6, issue #119)",
+            )
         if uses_sample:
             live_scope = dict(scope)
             for name, vname, r in samples:

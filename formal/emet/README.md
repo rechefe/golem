@@ -195,17 +195,19 @@ collide; a duplicate `cover` tag; a bit- or part-select on something other than 
 (Verilog-2005 has no select on an expression); and an unterminated `` ```emet `` fence, which
 is an `EmetError` like everything else rather than a bare `SystemExit`.
 
-Two places where the compiler is narrower than the language, both deliberate and both
-diagnostics rather than silent reinterpretations:
+**A select's indices must be integer literals, and that is the language, not a narrowing.**
+`parser.py`'s `expected a constant integer index` is exactly conformant: `emet.md`,
+"Operators", now reads *"Both indices of a select are integer literals"* — "never a port, a
+`let`, a `sample`, `$t` or `$n`, and never a constant expression either" — and *"A non-literal
+index, and a literal index outside that range, are both compiler errors."* Said again under
+"Range checks" (*"A select is not a fourth"*, which is why no select owes one) and in
+"Limitations of v0" (*"No runtime indexing"*). Issue **#72**, which this section used to defer
+the meaning of an out-of-range runtime select to, is closed and settled that same way: there is
+no runtime index to be out of range. Nothing here is pending.
 
-- **A bit-select's index must be a constant.** `emet.md`, "Operators", requires only the
-  *part*-select to be constant, so `a[i]` with a runtime `i` is legal emet — and `emet.md`
-  itself names it as the hole in its own x-freeness argument ("No window's expressions select a
-  bit with a runtime index that can reach the width of its operand"), with what an out-of-range
-  select *means* left to **issue #72**. `parser.py` rejects it (`expected a constant integer
-  index`), which is the safe direction while #72 is open: nothing in `spec/` selects with a
-  runtime index today, and accepting one would put an x in a simulation window that formal
-  does not have. When #72 settles, this is where it lands.
+Where the compiler *is* narrower than the language, each one deliberate and each one a
+diagnostic rather than a silent reinterpretation:
+
 - **Labels of arithmetic range checks** read `<OWNER>__range<k>` (issue #70): `<OWNER>` is a
   property's label, or the literal `emet` for one the `unit` block owes; `<k>` counts from 0
   over every range check that block owes — a `<count>`'s own `count >= 1` included — in the
@@ -233,6 +235,18 @@ diagnostics rather than silent reinterpretations:
   rather than silently wiring a `<count>` or a sample's own latch to a stale register. Lifting
   the restriction is substituting transitively instead of rejecting -- open as future work, not
   filed as its own issue because nothing in `spec/` needs it yet.
+- **`stable`'s `<expr>` may name a sample, or owe a `__range` check, but not both**
+  (issue **#119**). The row of the per-position table that gives this one position *two*
+  windows — "the firing edge, and `L_live`" — is what collides with "One operator is one check,
+  whatever its window and however many windows that is". When the subject names a sample the
+  two windows need two different *texts* (the sample's live defining expression at the firing
+  edge, its register from then on, per "Counts are at least 1"), so an `-`, `/` or `%` inside it
+  has a different operand value at each window and no single check covers both; emitting two
+  would number one operator as two sites, shifting every later `<k>` in the property. Which of
+  the three readings `emet.md` intends is the `agent:spec` question on #119, so
+  `compile_unit.py` rejects the combination until it answers. The two halves on their own are
+  untouched — `stable s after ... until ...` keeps the two-window split, `stable a - b after
+  ... until ...` keeps its single check — and that is every `stable` in `spec/` today.
 
 ## 7. Arithmetic widths: the emitted text is exactly as wide as the value
 
@@ -314,6 +328,16 @@ where the expression is compiled: `expr.py` creates one `Obligation` per operato
 it up through every expression that contains it (including out of a `let`'s definition and into
 each use site), `compile_unit.py` records a window per position that evaluates it, and
 `_emit_range_checks` emits one check per operator over the `||` of those windows — "one
-operator is one check whatever its window". An expression nothing evaluates (a unit-level `let`
-no property mentions) keeps `emet_started`, the window the `reset` row names; no check is ever
-emitted at `1'b1`, where edge 1 would be checking a unit that has not been clocked yet.
+operator is one check whatever its window". That works because the operator's emitted *text* is
+the same at every window it is OR-ed over; `stable`'s sample-naming subject is the one position
+where it is not, and §6 records that it is rejected rather than emitted twice, pending #119. An
+expression nothing evaluates (a unit-level `let` no property mentions) keeps `emet_started`, the
+window the `reset` row names.
+
+No *obligation-derived* window is ever `1'b1`, where edge 1 would be checking a unit that has
+not been clocked yet. Checks whose window the compiler fixes rather than deriving are a separate
+matter and some of them are at `1'b1`: a `<count>`'s own `count >= 1` (the `FixedCheck` window),
+every `__overlap` and every `__fired`. None of them reads an unclocked edge anyway — each
+carries its own guard in the condition (`!L_fire ||`, or `L_live &&`), and `L_busy` and
+`emet_started` both read 0 at edge 1 — so the window is `1'b1` only because the guard has
+already been written into the condition.

@@ -78,6 +78,16 @@ property UTX-RST-001.ready { at 1 after clear: ready; }
 true at the next edge, so the check lands on the first edge after the *last* edge of a run of
 `clear` — which is what the statement means by "the first edge after".
 
+### UTX-RST-002 — Traces begin in reset
+
+**Statement**: In every trace presented to a checker of this block, `clear = 1` is sampled at
+edge 1 and at edge 2 of that trace.
+
+**Note**: abridged, and carried here with no `` ```emet `` block of its own because it has none
+in `spec/uart_tx.md` either — it is a requirement *of the harness*, not of the block, so the
+traceability matrix must give it a `(none — prose Acceptance)` row rather than leave it out.
+That is the one thing this heading is in the fixture for.
+
 ### UTX-IDL-001 — Idle line is high
 
 **Statement**: Whenever `ready = 1`, `tx = 1`.

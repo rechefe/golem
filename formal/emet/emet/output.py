@@ -309,19 +309,36 @@ def traceability_md(results) -> str:
         "# emet traceability matrix",
         "",
         "Requirement ID -> the emet properties that check it -> mutation-kill status",
-        "(PLAN.md, 'Traceability matrix'). The kill column reads `not measured` for every row:",
-        "`mcy` picks up generated jobs the same way it picks up `formal/*.sby`, but nothing",
-        "yet attributes a surviving mutant to the property that should have killed it. Wiring",
-        "that up is issue #51, not this file's job -- the column is here so a row can never",
-        "silently claim a status it does not have.",
+        "(PLAN.md, 'Traceability matrix'), one row per requirement its block spec states, in",
+        "the order the spec states them -- including the ones no emet property checks, which",
+        "read `(none -- prose Acceptance)` and `n/a`. A requirement left *out* of this table",
+        "would read exactly like a measured-and-fine one, so none is.",
+        "",
+        "Every checked row's kill column reads `not measured`: `mcy` picks up generated jobs",
+        "the same way it picks up `formal/*.sby`, but nothing yet attributes a surviving mutant",
+        "to the property that should have killed it. Wiring that up is issue #51, not this",
+        "file's job -- the column is here so a row can never silently claim a status it does",
+        "not have.",
         "",
         "| Requirement | Unit | Properties | Mutation-kill |",
         "|---|---|---|---|",
     ]
     for r in results:
-        if r.compiled is None:
-            continue
-        for req_id in r.compiled.req_ids:
-            props = ", ".join(f"`{p}`" for p in r.compiled.properties[req_id])
-            lines.append(f"| {req_id} | {r.unit.name} | {props} | not measured (#51) |")
+        # Every requirement the file states gets a row, in source order, whether
+        # or not an emet property checks it: one absent from the table reads
+        # exactly like a measured-and-fine one, which is the thing the preamble
+        # above promises never happens.
+        checked = r.compiled.properties if r.compiled else {}
+        # A block spec with no `unit` block has no unit to name (spec/top.md,
+        # whose checks are all prose by spec/README.md's "Which files carry
+        # emet"); name the file instead, so every row is self-locating.
+        unit_name = r.unit.name if r.unit else f"— (`{r.spec_file.name}`)"
+        for req_id in r.req_ids:
+            if req_id in checked:
+                props = ", ".join(f"`{p}`" for p in checked[req_id])
+                lines.append(f"| {req_id} | {unit_name} | {props} | not measured (#51) |")
+            else:
+                lines.append(
+                    f"| {req_id} | {unit_name} | (none — prose Acceptance) | n/a |"
+                )
     return "\n".join(lines) + "\n"

@@ -85,7 +85,11 @@ class Lexer:
                 self.error(f"unknown identifier '{name}' ($t and $n are the only $-names)")
             return Token("dollar", name, start_line)
 
-        if c.isdigit():
+        # A leading `'` is an *unsized* based literal (`'d10`, `'h1f`), which
+        # emet.md's "Operators" admits alongside the sized form: "Verilog
+        # integer literals (sized or unsized, any base)". Without this it fell
+        # through to `unexpected character` below.
+        if c.isdigit() or c == "'":
             return self._number(start_line)
 
         if c.isalpha() or c == "_":
@@ -110,9 +114,10 @@ class Lexer:
         while j < self.n and (self.text[j].isdigit() or self.text[j] == "_"):
             j += 1
         first = self.text[self.pos:j]
-        # sized literal: <size>'<base><digits>
+        # based literal: <size>'<base><digits>, or `'<base><digits>` unsized,
+        # which takes its width from its value the same way a plain decimal does.
         if j < self.n and self.text[j] == "'":
-            size = int(first.replace("_", ""))
+            size = int(first.replace("_", "")) if first else None
             k = j + 1
             if k >= self.n or self.text[k] not in SIZED_BASES:
                 self.error("expected a base letter (d/b/h/o) after '")
@@ -123,7 +128,7 @@ class Lexer:
                 k += 1
             digits = self.text[d0:k].replace("_", "")
             if digits == "":
-                self.error("sized literal has no digits")
+                self.error("based literal has no digits")
             base = {"d": 10, "b": 2, "h": 16, "o": 8}[base_ch]
             try:
                 value = int(digits, base)

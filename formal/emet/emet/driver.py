@@ -3,13 +3,13 @@ generated/ tree: one emet_<unit>.v monitor, one formal harness + .sby job,
 sim wiring, and the traceability matrix, per unit found in spec/'s block
 files (spec/README.md's Files table)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import ast
 from .compile_unit import UnitCompiler, CompiledUnit
 from .errors import EmetError
-from .extract import block_files, extract_blocks
+from .extract import block_files, extract_blocks, requirement_ids
 from .parser import parse
 
 
@@ -18,6 +18,10 @@ class FileResult:
     spec_file: Path
     unit: ast.Unit | None
     compiled: CompiledUnit | None
+    # Every requirement the file states, properties or not, so the traceability
+    # matrix can give a property-less one its own `(none)` row rather than
+    # leaving it absent.
+    req_ids: list = field(default_factory=list)
 
 
 def compile_spec(repo_root: Path) -> list[FileResult]:
@@ -27,6 +31,7 @@ def compile_spec(repo_root: Path) -> list[FileResult]:
         if not spec_file.exists():
             raise EmetError(spec_readme, 1, f"spec/README.md lists {spec_file.name}, which does not exist")
         rel = spec_file.relative_to(repo_root)
+        req_ids = requirement_ids(spec_file)
         blocks = extract_blocks(spec_file, rel)
         units = []
         properties = []
@@ -45,12 +50,23 @@ def compile_spec(repo_root: Path) -> list[FileResult]:
         if not units:
             if properties:
                 raise EmetError(rel, properties[0].line, f"{rel} has property blocks but no 'unit' block")
-            results.append(FileResult(rel, None, None))
+            results.append(FileResult(rel, None, None, req_ids))
             continue
         unit = units[0]
         _check_unit_matches_table(rel, spec_file, unit)
+        if not properties:
+            # spec/emet.md, "The unit block", case 3: "One `unit` block and no properties
+            # under it: legal, and compiles to no monitor too -- there is nothing to check."
+            # Said again under "The compiled monitor": "a `unit` block with none compiles to
+            # no monitor at all." The unit's own spec-bug checks above still run; only the
+            # monitor, harness, .sby job and sim wiring are skipped. Emitting an empty
+            # monitor instead would wire tb_emet.vh to a module src/golem.v need not contain
+            # yet -- the exact state case 3 describes, "between declaring its interface and
+            # converting its first requirement".
+            results.append(FileResult(rel, unit, None, req_ids))
+            continue
         compiled = UnitCompiler(rel, unit, properties).compile()
-        results.append(FileResult(rel, unit, compiled))
+        results.append(FileResult(rel, unit, compiled, req_ids))
     return results
 
 

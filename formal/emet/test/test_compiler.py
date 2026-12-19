@@ -200,6 +200,48 @@ def test_two_unit_blocks_in_one_file_is_an_error(tmp_path):
         compile_one(tmp_path, bad)
 
 
+def test_a_unit_block_with_no_properties_compiles_to_no_monitor(tmp_path):
+    """spec/emet.md, "The unit block", case 3: "One `unit` block and no
+    properties under it: legal, and compiles to no monitor too -- there is
+    nothing to check." Also under "The compiled monitor": "a `unit` block with
+    none compiles to no monitor at all." The state a block spec is in between
+    declaring its interface and converting its first requirement, so emitting
+    an empty monitor would wire `tb_emet.vh` to a module `src/golem.v` need
+    not contain yet (issue #88 round 5, reviewer B1)."""
+    interface_only = UTX_MD[: UTX_MD.index("### UTX-")]
+    assert "unit UTX" in interface_only and "property UTX-" not in interface_only
+    r = compile_one(tmp_path, interface_only)
+    assert r.unit is not None          # the unit block is still parsed and checked
+    assert r.compiled is None          # but nothing is generated from it
+
+
+def test_traceability_rows_a_requirement_with_no_properties(tmp_path):
+    """PLAN.md's "Traceability matrix" wants requirement -> properties ->
+    mutation-kill for every requirement, and `traceability.md`'s own preamble
+    promises no row claims a status it does not have -- so a requirement with
+    no emet property needs a `(none)` row, not absence, which would read the
+    same as a measured-and-fine one (issue #88 round 5, reviewer NB3)."""
+    results = compile_spec(make_repo(tmp_path, UTX_MD))
+    table = output.traceability_md(results)
+    assert "| UTX-RST-002 | UTX | (none — prose Acceptance) | n/a |" in table
+    assert "| UTX-FRM-002 | UTX | (none — prose Acceptance) | n/a |" in table
+    assert "| UTX-IDL-001 | UTX | `UTX_IDL_001` | not measured (#51) |" in table
+    # Source order, not the compiler's own sorted req_ids: RST-002 sits between
+    # the two requirements it is written between.
+    assert table.index("UTX-RST-001") < table.index("UTX-RST-002") < table.index("UTX-IDL-001")
+
+
+def test_a_unit_block_with_no_properties_generates_no_files(tmp_path):
+    """The whole point of case 3: no `.v`, no `_formal.v`, no `.sby`, no
+    `sim_sources.mk` entry and -- the one with teeth -- no `tb_emet.vh`
+    instantiation reaching into a module that may not exist yet."""
+    interface_only = UTX_MD[: UTX_MD.index("### UTX-")]
+    results = compile_spec(make_repo(tmp_path, interface_only))
+    assert output.sim_sources_mk(results) == "EMET_GENERATED_SOURCES = \n"
+    assert "golem_uart_tx" not in output.tb_include(results)
+    assert "emet_utx" not in output.tb_include(results)
+
+
 # ---- expression semantics ----
 
 MINI_UNIT = """\
@@ -446,6 +488,29 @@ def test_duplicate_cover_tag_is_rejected(tmp_path):
 def test_oversized_sized_literal_is_rejected(tmp_path):
     with pytest.raises(EmetError, match="does not fit in 4 bits"):
         compile_prop(tmp_path, "property ABC-XXX-001 { invariant a == 4'd20; }")
+
+
+def test_an_unsized_based_literal_is_legal(tmp_path):
+    """emet.md, "Operators": "Verilog integer literals (sized or unsized, any
+    base)". The lexer only entered its number path on a digit, so `'d10` hit
+    `unexpected character` (issue #88 round 5, reviewer NB5). Unsized means the
+    width comes from the value, exactly as a plain decimal's does."""
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { invariant a == 'hf; }")
+    # Emitted as a sized decimal from its value, the same normalisation a plain
+    # unsized decimal already gets: 'hf is 15, which needs 4 bits.
+    assert "((a) == (4'd15))" in r.compiled.verilog
+
+
+def test_an_unsized_based_literal_carries_no_width_of_its_own(tmp_path):
+    """So it is not accepted where the grammar wants a *sized* literal, and an
+    unsized one cannot be "oversized" -- there is no declared width to exceed."""
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { invariant a == 'd20; }")
+    assert "((a) == (5'd20))" in r.compiled.verilog
+
+
+def test_an_unsized_based_literal_with_no_digits_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match="expected a base letter"):
+        compile_prop(tmp_path, "property ABC-XXX-001 { invariant a == '; }")
 
 
 def test_zero_replication_count_is_rejected(tmp_path):
@@ -859,6 +924,46 @@ def test_stables_subject_names_a_sample_live_not_via_stale_register(tmp_path):
     v = r.compiled.verilog
     assert "ABC_XXX_001_v <= (a);" in v
     assert "(ABC_XXX_001_s_s) == ABC_XXX_001_v" in v
+
+
+def test_stables_subject_naming_a_sample_and_owing_a_range_check_is_rejected(tmp_path):
+    """The one case the two-window split above cannot serve. `s - 4'd1`'s
+    `__range` has a *different* left operand at each of its two windows -- `a`
+    at the firing edge, `ABC_XXX_001_s_s` from then on -- so no single check
+    covers both, and two would number one operator as two sites against
+    emet.md's "One operator is one check". Rejected pending issue #119
+    (README.md §6)."""
+    with pytest.raises(EmetError, match=r"stable.*names a sample.*__range.*#119"):
+        compile_prop(
+            tmp_path,
+            "property ABC-XXX-001 { sample s = a; stable s - 4'd1 after clear until y; }",
+        )
+
+
+def test_a_stable_subject_reaching_a_range_check_through_a_let_is_rejected(tmp_path):
+    """Same reject: the live re-compile duplicates every Obligation the
+    subject carries, including one reached through a `let` whose own value
+    does not differ between the windows."""
+    with pytest.raises(EmetError, match=r"stable.*names a sample.*__range.*#119"):
+        compile_prop(
+            tmp_path,
+            "property ABC-XXX-001 { sample s = a; let w = b - 4'd1; "
+            "stable s | w after clear until y; }",
+        )
+
+
+def test_a_stable_subject_naming_a_sample_without_a_range_check_still_compiles(tmp_path):
+    """The narrowing is only the combination -- a sample-naming subject with
+    no `-`, `/` or `%` keeps the two-window split, which is every `stable` in
+    `spec/` today."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample s = a; stable s + 4'd1 after clear until y; }",
+    )
+    v = r.compiled.verilog
+    assert "ABC_XXX_001_v <= ((({1'b0, a}) + (4'd1)));" in v   # `a` live, not `_s_s`
+    assert "((({1'b0, ABC_XXX_001_s_s}) + (4'd1))) == ABC_XXX_001_v" in v
+    assert "__range" not in v
 
 
 def test_a_property_level_let_ring_is_rejected(tmp_path):
