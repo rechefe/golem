@@ -338,7 +338,9 @@ jobs:
             # retry it: dispatch it again. agent.yaml's 3-attempt cap bounds this, and a stuck
             # issue is closed above the next night.
             ready=$(gh api "repos/$R/issues/$live" --jq '[.labels[].name] | index("status:ready") != null' 2>/dev/null || echo false)
-            if [ "$ready" = true ]; then
+            # Re-dispatch only an issue this workflow filed (fence.sh's issue check: author and
+            # every harness label event by github-actions[bot]); a label alone proves nothing.
+            if [ "$ready" = true ] && bash .github/harness/fence.sh --issue "$live"; then
               gh issue edit "$live" -R "$R" --remove-label status:ready --add-label status:running >/dev/null || true
               gh workflow run agent.yaml -R "$R" -f role=harness -f issue="$live"
               echo "Harness issue #$live: its last run failed; dispatched it again." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -347,7 +349,7 @@ jobs:
             fi
             exit 0
           fi
-          last=$(gh api "repos/$R/issues?state=all&labels=harness&per_page=1&sort=created&direction=desc" --jq '.[0] // empty' || true)
+          last=$(gh api "repos/$R/issues?state=all&labels=harness&per_page=10&sort=created&direction=desc" --jq '[.[] | select(.pull_request | not)][0] // empty' || true)
           since=$(jq -r '.created_at // empty' <<<"${last:-{\}}")
           [ -n "$since" ] || since=$(jq -r .since scorecard.json)
           jq -r '.body // ""' <<<"${last:-{\}}" > last-harness.md

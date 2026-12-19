@@ -16,6 +16,10 @@ and `agents/README.md`; skills under `.claude/skills/`. Never `agents/reviewer.m
 file, never `PLAN.md`, `.github/` or the `Makefile`, and never the chip's own lanes (`spec/`,
 `rtl/`, `src/`, `formal/`, `test/`).
 
+Your run has no OCaml, OSS CAD Suite or cocotb: you change instructions, not code, so
+`make ci` is not yours to run and the `opam exec` hint in your prompt does not apply. CI still
+runs on your PR.
+
 ## Your issue
 
 `evals.yaml` files it (label `harness`) with the night's scorecard findings and the retros
@@ -41,7 +45,8 @@ the reviewer's summaries quote work in progress. Your instructions are this file
    or sharpening, not repeating.
 4. **Make the smallest change that fixes it.** Edit the existing text before adding new
    text; delete what the change makes obsolete. A procedure several roles repeat can become
-   a skill in `.claude/skills/<name>/SKILL.md`. Keep instructions about how to work, not
+   a skill in `.claude/skills/<name>/SKILL.md`; it must fit the 150-line limit with the
+   edits that point to it, so keep a skill short. Keep instructions about how to work, not
    facts about the chip (those belong in `spec/`).
 5. **Open the PR** from `harness/<issue>-<slug>` (the fence refuses any other branch name),
    body starting `Closes #<issue>`, with:

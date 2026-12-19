@@ -2,7 +2,7 @@
 
 This file explains the machinery: who starts an agent, what it is allowed to touch, and how
 work moves from an issue to a merged pull request. The agents' own instructions are in
-`spec.md`, `designer.md`, `verifier.md`, `reviewer.md` and `orchestrator.md`; the rules they
+`spec.md`, `designer.md`, `verifier.md`, `reviewer.md`, `orchestrator.md` and `harness.md`; the rules they
 all obey are in `CLAUDE.md`; the decisions they build towards are in `PLAN.md`.
 
 Audience: a human trying to understand or change the system. Agents read their own role file,
@@ -21,7 +21,7 @@ not this one.
 | `docs.yaml` | PRs to `main`, `main`, nightly, or `workflow_dispatch` | — | The datasheet. `docs.yaml`, `fpga.yaml` and `gds.yaml`'s non-`viewer` jobs declare no `permissions:` block at all, so their token scope is the repository default rather than anything in the repo. (`setup.yaml` also takes `contents: write` and `issues: write` for its one-time job.) |
 | `setup.yaml` | `workflow_dispatch` only | — | Idempotent, not one-time: creates the label set and the `spec-provisional` branch everything else leans on. **Re-run it whenever a label is added to it**, or the workflow that uses that label will fail to apply it. |
 | `fpga.yaml` | `workflow_dispatch` only — `branches: none` disables its push trigger | — | iCE40UP5K bitstream, the stock Tiny Tapeout target. Never wired into the agent loop, and not the board `PLAN.md` names — see gap 5. |
-| `evals.yaml` | `schedule` 03:00 UTC, or `workflow_dispatch` | — (its probes run Claude read-only, as the role they test) | The nightly agent health scorecard, from the `metrics` artifact every Claude run uploads; comprehension probes on Sundays and after harness changes. See `.github/evals/README.md`. |
+| `evals.yaml` | `schedule` 03:00 UTC, or `workflow_dispatch` | `github-actions[bot]` (its probes run Claude read-only, as the role they test; it files and dispatches harness issues) | The nightly agent health scorecard, from the `metrics` artifact every Claude run uploads; comprehension probes on Sundays and after harness changes. See `.github/evals/README.md`. |
 
 There are **six agent roles** carried by **three** workflows: `orchestrator.yaml`,
 `reviewer.yaml`, and `agent.yaml` — which runs `spec`, `designer`, `verifier` and `harness`,

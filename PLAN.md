@@ -107,7 +107,8 @@ The project runs fully autonomously; nothing waits for the owner.
   does not close, the gap the other prefixes have: a worker run that read an open harness
   issue's number could still use it while it is open, and the reviewer's harness checklist
   stands behind that. Skills under `.claude/skills/`
-  can be run only by worker runs and the probes; the reviewer and the orchestrator never get
+  can be run only by worker runs and the probes; a harness run counts toward
+  `AGENT_RUNS_PER_DAY` like any agent run, at most one a night plus its reworks; the reviewer and the orchestrator never get
   the `Skill` tool, and the reviewer reads every skill PR as instructions to itself.
 
 ### Budget

@@ -182,6 +182,11 @@ jobs:
                 gh pr comment "$N" -R "$GITHUB_REPOSITORY" --body "This harness PR breaks the stricter rules for harness PRs (agents/harness.md), so it cannot be reviewed or merged:
 
           $list"
+                # Like a request_changes, a refusal sends the harness agent back to fix it, on a
+                # genuine harness issue only; agent.yaml's 3-attempt cap bounds the loop.
+                if [ "$agent" = true ] && [ -n "$issue" ] && bash /tmp/fence.sh --issue "$issue" >/dev/null; then
+                  gh workflow run agent.yaml -R "$GITHUB_REPOSITORY" -f role=harness -f issue="$issue" || true
+                fi
                 exit 1
               fi
             fi

@@ -14,6 +14,7 @@ issue, a failing probe) files one issue, not one a night.
 import glob
 import json
 import os
+import re
 import sys
 
 MIN_RETROS = 3
@@ -36,8 +37,15 @@ def main():
                 r = json.load(f)
         except (OSError, json.JSONDecodeError):
             continue
-        if isinstance(r, dict) and r.get("schema") == 1 and (r.get("recorded_at") or "") > since:
-            recs.append(r)
+        if not (isinstance(r, dict) and r.get("schema") == 1 and (r.get("recorded_at") or "") >= since):
+            continue
+        # As in score.py: a record that names a run other than the one whose artifact it came
+        # in (`<run_id>-<name>/`) was not written by that run.
+        top = os.path.relpath(p, mdir).split(os.sep)[0]
+        m = re.match(r"^(\d+)-", top)
+        if m and r.get("run_id") != int(m.group(1)):
+            continue
+        recs.append(r)
     seen, uniq = set(), []
     for r in sorted(recs, key=lambda r: r.get("recorded_at") or ""):
         k = (r.get("run_id"), r.get("run_attempt"), r.get("workflow"), r.get("probe"))

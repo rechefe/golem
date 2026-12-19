@@ -15,6 +15,13 @@ pick the smaller change.
 
 **Lane**: GitHub issues, labels, comments and the spec batch PR. No file changes.
 
+<!-- owner:begin -->
+**Harness issues are not yours.** An issue labelled `harness` belongs to the nightly evals
+loop: `evals.yaml` files it, dispatches the harness agent on it, retries and closes it. Skip
+it in every step below, including the stuck check (2), rework (4) and dispatch (5), whatever
+its `status:` label says, and never label, rewrite or close it.
+<!-- owner:end -->
+
 ## Labels
 
 | Label             | Meaning                                                   |
@@ -38,8 +45,7 @@ pick the smaller change.
    If the count has reached the repo variable `AGENT_RUNS_PER_DAY`, skip steps 4 and 5
    (no new runs today). Steps 2, 3, 6, 7, 8, 9 and 10 cost no agent run and always happen.
 2. **Stuck check**: an issue whose attempt counter (comments starting `Attempt N/3`) reached
-   3 without a merged PR gets `status:stuck`. Skip issues labelled `harness`: `evals.yaml`
-   closes those itself. Then take exactly one of, with a `Decision:`
+   3 without a merged PR gets `status:stuck`. Then take exactly one of, with a `Decision:`
    comment: **rewrite** it into a smaller achievable issue (file it new with `status:ready`,
    close this one and its PR); **split** it into prerequisite issues; or **close** it as not
    worth doing, if no milestone needs it. A new issue starts with a fresh attempt counter.
