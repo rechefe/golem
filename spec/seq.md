@@ -636,16 +636,20 @@ no side-set is written, there being no reading of a five-bit field that gives si
 Those four effects — applied, `d + 1` tick edges, the side-set, the `PC` update — are the whole
 of what such an instruction does, and **where any other requirement in this file would give it a
 further effect or a stall, this requirement overrides that one**. Seven requirements are reachable
-that way. Three are reached by a reserved *instruction* field alone: no autopull happens at its
-edge (`SEQ-REG-005`), no autopush happens at its edge (`SEQ-REG-006`), and it is not blocked by
-`SEQ-OUT-004`, whatever `AUTOPULL`, `AUTOPUSH`, `osc`, `isc`, `tx_empty` and `rx_full` hold. A
-fourth is reached by either route: a `WAIT` whose `src` is `2'd3` is not blocked by
-`SEQ-WAI-002`. The last three are reached where the
-reserved value is `SIDE_WIDTH`'s, which makes **every** presented instruction a reserved-field
-instruction while that value is selected: a `PUSH` is not blocked
-by `SEQ-FIO-002`, a `PULL` not by `SEQ-FIO-003` and an `IRQ … wait` not by `SEQ-IRQ-003`; each is
-applied at its first tick edge and does nothing but update `PC`. That value reaches `SEQ-WAI-002`
-as well, so while it is selected a `WAIT` with any `src` is unblocked. In all seven cases `tx_pop`
+that way, by two routes: a reserved *instruction* field, and a reserved `SIDE_WIDTH`, which makes
+**every** presented instruction a reserved-field instruction while that value is selected. Four
+are reached by either route: no autopull happens at its edge (`SEQ-REG-005`), no autopush happens
+at its edge (`SEQ-REG-006`), it is not blocked by `SEQ-OUT-004`, whatever `AUTOPULL`, `AUTOPUSH`,
+`osc`, `isc`, `tx_empty` and `rx_full` hold, and a `WAIT` is not blocked by `SEQ-WAI-002`. By the
+instruction-field route those are reached by an `OUT` whose `dst` is `3'd6`, an `IN` whose `src` is
+`3'd4` and a `WAIT` whose `src` is `2'd3`; by the `SIDE_WIDTH` route they are reached over
+instructions whose every field is legal, so that at `SIDE_WIDTH` = `3'd6` an `OUT` with a legal
+`dst` escapes `SEQ-OUT-004` and takes no autopull, an `IN` with a legal `src` takes no autopush,
+and a `WAIT` with any `src` is unblocked. The last three are reached by the
+`SIDE_WIDTH` route alone, no field of `PUSH`, `PULL` or `IRQ` being itself reserved: a `PUSH` is
+not blocked by `SEQ-FIO-002`, a `PULL` not by `SEQ-FIO-003` and an `IRQ … wait` not by
+`SEQ-IRQ-003`; each is
+applied at its first tick edge and does nothing but update `PC`. In all seven cases `tx_pop`
 and `rx_push` are 0 at its edge. The test is on the **field**: an instruction one of whose fields
 holds a reserved value is a no-operation
 whatever its other fields hold, so a `MOV` to `osr` with a reserved `op` or `src` neither loads
@@ -676,7 +680,13 @@ with `src` = `2'd3` is applied at its first tick edge with `stall` = 0 for every
 hold, at every `SIDE_WIDTH` from 0 to 5; and at
 `SIDE_WIDTH` = `3'd6` a `WAIT` whose condition is false, a `PUSH` at `rx_full` = 1, a `PULL` at
 `tx_empty` = 1 and an `irq set i wait` are each applied at their first tick edge with `stall` = 0,
-`PC` advanced and no other state changed.
+`PC` advanced and no other state changed. The four overrides reachable by either route are reached
+by the `SIDE_WIDTH` route as well, over instructions whose every field is legal: at
+`SIDE_WIDTH` = `3'd6`, an `OUT` with `dst` = `3'd0` (`pins`) at `AUTOPULL` = 1,
+`osc` ≥ `PULL_THRESH` and `tx_empty` = 1 is applied at its first tick edge with `stall` = 0 and
+`tx_pop` = 0, leaving `OSR` and `osc` alone, and an `IN` with `src` = `3'd0` (`pins`) at
+`AUTOPUSH` = 1, `isc` ≥ `PUSH_THRESH` and `rx_full` = 1 is applied with `stall` = 0 and
+`rx_push` = 0, leaving `ISR` and `isc` alone.
 
 **Note**: a reserved `SIDE_WIDTH` is the one reserved value that reaches every opcode, so while
 it is selected no instruction blocks and a program runs straight through its `WAIT`s. That is the
@@ -696,8 +706,8 @@ the stalls. The deadline timer's trap (`MAC-TMR-001`) is a `PC` load and not a s
 `MAC-*`'s.
 
 **Note**: the override paragraph is what makes "changes no other state" true rather than merely
-intended, and it is stated here rather than as a carve-out in each of the three because one
-place is one place to read. Without it the three disagree with this requirement for words that
+intended, and it is stated here rather than as a carve-out in each of the seven because one
+place is one place to read. Without it those seven disagree with this requirement for words that
 are perfectly reachable: an `OUT` with `dst` = `3'd6` satisfies both this requirement (applied,
 `PC` + 1, no stall) and `SEQ-OUT-004` (not applied, `PC` holds, `stall[3]` = 1) whenever
 autopull is due and the TX FIFO is dry, and the two give opposite values for `pc`, `stall` and

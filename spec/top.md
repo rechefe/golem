@@ -423,7 +423,8 @@ there is a cycle `j` with `j+1 ≤ k ≤ j+2` such that the pad's value during c
 from its value during cycle `j-1` and the synchronised value during cycle `k` equals the pad's
 value during cycle `j`. That property is required of a cycle `k` only where neither cycle `k`
 nor cycle `k-1` is one of the first `d` cycles after an edge at which `clear = 1` was sampled,
-the window `TOP-RST-006` puts out of contract. `SEQ-PIN-011` carries the property and that
+with `d` = 2, the depth `TOP-SYN-003` leaves selected at every edge after such an edge — the
+window `TOP-RST-006` puts out of contract. `SEQ-PIN-011` carries the property and that
 carve-out.
 
 **Note**: that property must be the general one. The pad *held at a constant value* across a
@@ -447,8 +448,10 @@ the loaded value with no pad edge anywhere to witness it. A property quantified 
 `k` is therefore false of a legal design and depends on the wiring that requirement forbids every
 requirement here to depend on. It is stated over the pair `k` and `k-1`, and not over the window
 alone, because the unwitnessed transition is the one *out of* the window: its own value is the
-first the trace determined while its predecessor's is still the loaded one. `SEQ-PIN-011`'s Notes
-carry the counterexample and the arithmetic.
+first the trace determined while its predecessor's is still the loaded one. `d` is fixed at 2
+rather than read per cycle so that the window has a length a depth selection changing inside it
+cannot move; at depth 1 that gives up cycle `e + 2`, which would be checkable, and `SEQ-PIN-011`'s
+Note owns that cost. `SEQ-PIN-011`'s Notes carry the counterexample and the arithmetic.
 
 **Note**: without this, "depth is selectable 1 or 2" reads as "any implementation is
 conformant" for the transition itself. A configuration write that drops a toggling pin from
