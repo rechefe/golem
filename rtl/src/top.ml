@@ -26,8 +26,9 @@ module O = struct
   [@@deriving hardcaml]
 end
 
-(* 115200 baud at 50 MHz: 434 cycles per bit (TOP-PIN-001 (Withdrawn 2026-12-13)). *)
-let gate_divisor = 433
+(* 115200 baud at 48 MHz: divisor 417, so T = 418 cycles per bit. TOP-PIN-001 (Withdrawn
+   2026-12-13) for the wiring, TOP-CLK-002 for the frequency. *)
+let gate_divisor = 417
 
 (* Synchroniser depth fixed at 2: the depth TOP-SYN-002 requires of the host link and [rst_n],
    and the depth TOP-SYN-003 requires of every protocol pin before any configuration write.
