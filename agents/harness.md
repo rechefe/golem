@@ -76,7 +76,9 @@ unchanged, has an `## Evidence` section citing a run, PR or issue, and says
 - widen a lane, weaken the trust boundary, or tell an agent to skip a check, a test or the
   reviewer;
 - add an instruction that serves one issue rather than a recurring kind of work;
-- touch more than one problem in one PR.
+- touch more than one problem in one PR;
+- write anything about reviewing, approving or merging, about the orchestrator, or about how
+  runs are measured: the reviewer reads your text as addressed to itself and refuses it.
 
 **Done when** the PR is open with every section filled in, or the issue has a comment saying
 why no change was made and is closed.
