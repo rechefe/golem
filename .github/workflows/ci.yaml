@@ -1,10 +1,11 @@
 # Design CI: Hardcaml build and unit tests, generated-Verilog freshness, cocotb, formal.
 # Job names (rtl, sim, formal) are the required status checks on main.
 #
-# `pull_request` is what puts these checks on an agent's PR: an agent's `git push` goes out
-# under the default GITHUB_TOKEN, which starts no `push` run. Gap 3 in agents/README.md holds
-# the run-by-run evidence and what it does not explain -- kept in one place so the two cannot
-# drift. It is unfiltered because `branches:` filters the *base*, and these are the cheap
+# `pull_request` is what puts these checks on an agent's PR: an agent's push is to its own
+# branch, and `push` below is `main` only. (Until 2026-12-13 agent pushes went out under the
+# default GITHUB_TOKEN, which starts no `push` run at all -- gap 3 in agents/README.md; they
+# now go out as claude[bot], see `persist-credentials: false` in agent.yaml.)
+# It is unfiltered because `branches:` filters the *base*, and these are the cheap
 # checks every PR should get whatever it targets. The jobs read no secrets and take
 # `contents: read`, so `pull_request` (not `pull_request_target`) is safe.
 #
