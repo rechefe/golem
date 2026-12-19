@@ -673,7 +673,7 @@ else that this file names, and `stall` is 0 at the edge it is applied; the refer
 Each of the seven overrides is reached as well: an `OUT` with `dst` = `3'd6` at `AUTOPULL` = 1,
 `osc` ≥ `PULL_THRESH` and `tx_empty` = 1 is applied at its first tick edge with `stall` = 0 and
 `tx_pop` = 0; a `MOV osr, …` with `op` = `2'd3` under the same conditions leaves `OSR`, `osc`
-and `tx_pop` alone; an instruction with any reserved field at `AUTOPUSH` = 1,
+and `tx_pop` alone; an instruction with any reserved *instruction* field at `AUTOPUSH` = 1,
 `isc` ≥ `PUSH_THRESH` and `rx_full` = 1 is applied with `stall` = 0 and `rx_push` = 0; a `WAIT`
 with `src` = `2'd3` is applied at its first tick edge with `stall` = 0 for every `pol` and every
 `idx`, and whatever the pin, IRQ flag and MAC flag those fields would name under a legal `src`
