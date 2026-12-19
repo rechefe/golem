@@ -1701,12 +1701,19 @@ cycle 3 — both values the trace supplied.
 transition the window's own cycles produce is the one *out of* it, at `k` = `e + d`, whose
 predecessor `e + d - 1` is the window's last cycle and whose own value is the first the trace
 determined — a carve-out reading only "`k` is not in the window" would leave exactly the
-counterexample above in contract. `d` is fixed at 2 over the window rather than read per cycle
-because a depth write landing inside it cannot move the carve-out's far end: only a stage holding
-the value reset loaded is unwitnessed, the first stage holds it during cycle `e` alone and the
-second during cycles `e` and `e + 1`, so depth 2 bounds every selection a write could make and a
-window measured at depth 1 would be the shorter of the two. The other end is an interior `clear`
-edge: with `clear` wired to the stages the synchronised value transitions *into* the loaded value
+counterexample above in contract. `d` is fixed at 2 over the window rather than read per cycle,
+which costs one cycle at depth 1 and is deliberate. Only a stage still holding the value reset
+loaded is unwitnessed: the first stage holds it during cycle `e` alone and the second during
+cycles `e` and `e + 1`, so at depth 1 the window is cycle `e` by itself and cycle `e + 2` would
+be checkable. Depth 2 is taken for both because `SEQ-RST-003` leaves depth 2 selected at every
+`clear` edge, so depth 1 inside the window needs a host write landing there, and because a `d`
+read per cycle would give the window a length that a selection changing inside it could move —
+one cycle is the cheaper of the two. Nothing this requirement forbids escapes the check by it: the
+cycle given up is `e + 2` for a `clear` edge `e` and only at depth 1, and a design that reloads,
+clears or stops clocking a stage on a depth write does the same thing at every later cycle, where
+the Acceptance's arbitrary `SDEPTH` schedule on an arbitrarily toggling pad reaches it. The other
+end of the window is an interior `clear` edge:
+with `clear` wired to the stages the synchronised value transitions *into* the loaded value
 at `k` = `e`, out of a pre-`clear` pad value, which is equally unwitnessed, and only "`k` is not
 in the window" excludes it. Cycles wholly before a `clear` edge stay in contract: both ends of
 such a pair are pad-derived and the witness lies inside the trace, which is why the carve-out is
