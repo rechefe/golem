@@ -18,8 +18,9 @@ file, never `PLAN.md`, `.github/` or the `Makefile`, and never the chip's own la
 `rtl/`, `src/`, `formal/`, `test/`).
 
 Your run has no OCaml, OSS CAD Suite or cocotb: you change instructions, not code, so
-`make ci` is not yours to run and the `opam exec` hint in your prompt does not apply. CI still
-runs on your PR.
+`make ci` is not yours to run and the `opam exec` hint in your prompt does not apply, nor does
+its draft `[blocked]` PR for work you cannot do: a harness issue you cannot fix ends as
+"If nothing qualifies" below says. CI still runs on your PR.
 
 ## Your issue
 

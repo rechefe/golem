@@ -261,7 +261,7 @@ jobs:
 
           # Stuck and blocked issues, each with the role of the last agent label it carried.
           role_of() { gh api "repos/$R/issues/$1/timeline?per_page=100" --paginate --slurp \
-              | jq -r '[.[][] | select(.event=="labeled" and (.label.name|startswith("agent:"))) | .label.name] | last // "" | sub("^agent:";"")' 2>/dev/null; }
+              | jq -r '[.[][] | select(.event=="labeled" and (.label.name|startswith("agent:") or . == "harness")) | .label.name] | last // "" | sub("^agent:";"")' 2>/dev/null; }
           issues() {
             echo '['; sep=''
             for i in $(gh api "repos/$R/issues?state=open&labels=$1&per_page=100" --jq '.[] | select(.pull_request | not) | .number' 2>/dev/null); do
@@ -384,9 +384,13 @@ jobs:
           gh label create harness:owner -R "$R" --color c5def5 --force \
             --description "A harness change outside the harness lane, for the owner" >/dev/null 2>&1 || true
           n=$(gh api "repos/$R/issues" -f title="Harness: findings of $(date -u +%F)" -F body=@harness.md \
-                -f 'labels[]=status:running' --jq .number) || { echo "could not file the issue"; exit 1; }
-          # The harness label in its own call, so its `labeled` event, which fence.sh reads as
-          # the proof this workflow filed the issue, exists by construction.
-          gh issue edit "$n" -R "$R" --add-label harness >/dev/null || { echo "could not label #$n"; exit 1; }
+                --jq .number) || { echo "could not file the issue"; exit 1; }
+          # Both labels in one later call, so the `labeled` event fence.sh reads as the proof this
+          # workflow filed the issue exists by construction, and an issue that ends up unlabelled
+          # is closed here rather than left looking like ordinary work.
+          if ! gh issue edit "$n" -R "$R" --add-label harness,status:running >/dev/null; then
+            gh issue close "$n" -R "$R" --reason "not planned" --comment "Could not label this harness issue; closed." >/dev/null || true
+            echo "could not label #$n"; exit 1
+          fi
           echo "Filed #$n; dispatching the harness agent."
           gh workflow run agent.yaml -R "$R" -f role=harness -f issue="$n"

@@ -22,7 +22,7 @@ write) and your completion criterion.
 | `src/config.json`, `info.yaml`, `docs/info.md` | designer | Tiny Tapeout flow config and datasheet. |
 | `formal/`, `test/`  | verifier       | Properties, SymbiYosys jobs, cocotb tests.          |
 | `CLAUDE.md`, `agents/spec.md`, `designer.md`, `verifier.md`, `orchestrator.md`, `README.md`, all outside owner blocks; `.claude/skills/` | harness | Fixes from the nightly evals and the agents' retros; stricter review, see `agents/harness.md`. |
-| `PLAN.md`, owner blocks of `CLAUDE.md`, `agents/reviewer.md`, `agents/harness.md`, `.github/`, `Makefile` | owner | Read-only for every agent. |
+| `PLAN.md`, owner blocks in any file, `agents/reviewer.md`, `agents/harness.md`, `.github/`, `Makefile` | owner | Read-only for every agent. |
 
 Stay in your lane. When the work needs a change outside it, open an issue for the owning
 agent (label `agent:<role>`) and link it from your PR.
