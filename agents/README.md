@@ -191,7 +191,7 @@ flowchart TD
     c --> b{"at AGENT_RUNS_PER_DAY?"}
     b -->|"yes — skip steps 4 and 5"| g
     b -->|no| e["4. Rework: backstop for what rework.yaml's events missed"]
-    e --> f["5. Dispatch: status:ready, oldest milestone first, one issue per role. A parked status:running issue holds its role's slot — say so"]
+    e --> f["5. Dispatch: status:ready, PLAN.md's Focus list first, then oldest milestone, one issue per role. A parked status:running issue holds its role's slot — say so"]
     f --> g["6. Plan ahead: file missing issues from PLAN.md and merged spec only"]
     g --> h["7. Spec batch: keep one PR open from spec-provisional to main"]
     h --> i["8. Stalled PRs: unstick job re-dispatches reviews; orchestrator sends conflicts and lane refusals back"]
@@ -449,8 +449,9 @@ git history and the open issues before trusting it.
      `rework.yaml` never wakes, the new head carries no `reviewer` status, and there is no
      other door back in — one round and done, which is the outcome the loop exists to fix. The
      first green agent PR after `rework.yaml` merges is the test. If it stalls after one round,
-     this is why, and the manual nudge is `gh workflow run ci.yaml --ref <branch>` or a push
-     from an identity that is not `GITHUB_TOKEN`.
+     this is why, and the manual nudge (for the owner; the orchestrator's token cannot
+     dispatch, #87) is `gh workflow run ci.yaml --ref <branch>` or a push from an identity
+     that is not `GITHUB_TOKEN`.
    - **Why the halves of one push differ is unexplained.** The same `git push` started a
      `pull_request` run and no `push` run. Suppression accounts for the second and not the
      first. Recorded as an observation, not a mechanism; nothing above depends on a reason.
