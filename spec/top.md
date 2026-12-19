@@ -421,7 +421,11 @@ the pad carried them, across a depth change as well as away from one — cycle-e
 cycle `k` in which the synchronised value of a pin differs from its value during cycle `k-1`,
 there is a cycle `j` with `j+1 ≤ k ≤ j+2` such that the pad's value during cycle `j` differs
 from its value during cycle `j-1` and the synchronised value during cycle `k` equals the pad's
-value during cycle `j`.
+value during cycle `j`. That property is required of a cycle `k` only where neither cycle `k`
+nor cycle `k-1` is one of the first `d` cycles after an edge at which `clear = 1` was sampled,
+with `d` = 2, the depth `TOP-SYN-003` leaves selected at every edge after such an edge — the
+window `TOP-RST-006` puts out of contract. `SEQ-PIN-011` carries the property and that
+carve-out.
 
 **Note**: that property must be the general one. The pad *held at a constant value* across a
 depth change is the one case that cannot fail — both stages hold the same value, so every
@@ -436,6 +440,18 @@ selecting which stage the core reads — under any schedule of depth writes. A w
 core a pad value (depth 2 → 1 skips one cycle of history) or repeat one (depth 1 → 2 stalls for
 one cycle); what it may not do is show the core a value or an order the pad never carried, which
 is what an implementation that reloads or clears a stage on a depth write would do.
+
+**Note**: the reset carve-out above is not a relaxation this requirement chose but one
+`TOP-RST-006` already forced: it leaves `clear` free to reach the chain stages or not, and over
+the first `d` cycles after a `clear` edge a design on which it does reach them transitions out of
+the loaded value with no pad edge anywhere to witness it. A property quantified over every cycle
+`k` is therefore false of a legal design and depends on the wiring that requirement forbids every
+requirement here to depend on. It is stated over the pair `k` and `k-1`, and not over the window
+alone, because the unwitnessed transition is the one *out of* the window: its own value is the
+first the trace determined while its predecessor's is still the loaded one. `d` is fixed at 2
+rather than read per cycle so that the window has a length a depth selection changing inside it
+cannot move; at depth 1 that gives up cycle `e + 2`, which would be checkable, and `SEQ-PIN-011`'s
+Note owns that cost. `SEQ-PIN-011`'s Notes carry the counterexample and the arithmetic.
 
 **Note**: without this, "depth is selectable 1 or 2" reads as "any implementation is
 conformant" for the transition itself. A configuration write that drops a toggling pin from
@@ -518,13 +534,17 @@ the chip boundary — a test sees a synchronised value only after an output regi
 `d` where the pad-to-pad truth is `d + N + 1`.
 
 **Note**: `N` is carried as a term rather than assumed zero because no path from a synchroniser
-output to an output register exists for free. The trace outputs of `SEQ-*` are the eventual one
-and `TOP-PIN-006` puts them outside this file; a sequencer program that samples a pin and drives
-a pin spends at least one cycle doing it, so a test written against a `d + 1` count would
-measure `d + 2` and report this requirement violated when `L_in` was exactly right. Today there
-is no such path at all: `uo_out[0]` and `uo_out[1]` carry the gate's `tx` and `ready` and every
-other output bit is tied to a constant. That is why the `N`-free form is the one a designer runs
-now.
+output to an output register exists for free, and because which path a check used decides the
+count. `SEQ-PIN-013` provides one and states its `N`: `MOV pins, pins` is one instruction that
+reads and writes within its own tick, `N` = 0. A second route exists — the three instructions
+`IN pins, 1`, `MOV osr, isr`, `OUT pins, 1` — and `SEQ-PIN-013`'s Note costs it at 2 ticks, but
+in a Note, which is explanatory and never a check, and in ticks rather than cycles. That route
+therefore has no stated `N` for a check to cite under the Acceptance above, and a check wanting
+it needs the `N`-free form or a `SEQ-*` Statement that states its cost. A test that runs it
+against a `d + 1` count measures `d + 3` and reports this requirement violated when `L_in` was
+exactly right, which is why a check must name its path rather than assume one. Today there is no
+such path at all: `uo_out[0]` and `uo_out[1]` carry the gate's `tx` and `ready` and every other
+output bit is tied to a constant. That is why the `N`-free form is the one a designer runs now.
 
 ### TOP-LAT-003 — `t_co` = 1 cycle, budgeted for the far end
 
