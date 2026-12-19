@@ -436,48 +436,54 @@ def window_of(verilog, label):
 def test_a_triggers_range_check_is_live_at_emet_started(tmp_path):
     """The row with teeth: pinned to the property's window, "the underflow that
     *suppressed* the firing is never reported", because the window that firing
-    would have opened never opens."""
+    would have opened never opens. `__range0` is the (constant) count's own
+    check, sited at `hold`, ahead of the trigger's own subtraction, `__range1`."""
     r = compile_prop(
         tmp_path, "property ABC-XXX-001 { hold 4 after (a - b) > 4'd0: y; }")
-    assert window_of(r.compiled.verilog,
-                     "emet_range_1_ABC_XXX_001_trigger__range") == "emet_started"
+    assert window_of(r.compiled.verilog, "ABC_XXX_001__range1") == "emet_started"
 
 
 def test_a_counts_range_check_is_live_at_the_firing_edge(tmp_path):
+    """`__range0` is the count's own `count >= 1` (sited at the `hold`
+    keyword, ahead of the count's own tokens); `__range1` is the subtraction
+    inside it, live at the firing edge."""
     r = compile_prop(tmp_path, "property ABC-XXX-001 { hold a - b after clear: y; }")
-    assert window_of(r.compiled.verilog,
-                     "emet_range_1_ABC_XXX_001_count__range") == "ABC_XXX_001_fire"
+    assert window_of(r.compiled.verilog, "ABC_XXX_001__range1") == "ABC_XXX_001_fire"
 
 
 def test_a_hold_conditions_range_check_is_live_over_the_window(tmp_path):
+    """`__range0` is the (constant) count's own check; `__range1` is the
+    condition's subtraction."""
     r = compile_prop(
         tmp_path, "property ABC-XXX-001 { hold 4 after clear: (a - b) == 4'd0; }")
-    assert window_of(r.compiled.verilog,
-                     "emet_range_1_ABC_XXX_001__range") == "ABC_XXX_001_live"
+    assert window_of(r.compiled.verilog, "ABC_XXX_001__range1") == "ABC_XXX_001_live"
 
 
 def test_an_at_conditions_range_check_is_live_at_the_check_edge(tmp_path):
     r = compile_prop(
         tmp_path, "property ABC-XXX-001 { at 4 after clear: (a - b) == 4'd0; }")
-    assert window_of(r.compiled.verilog, "emet_range_1_ABC_XXX_001__range") == \
+    assert window_of(r.compiled.verilog, "ABC_XXX_001__range1") == \
         "ABC_XXX_001_live && ABC_XXX_001_t == ABC_XXX_001_n"
 
 
 def test_a_covers_range_check_is_live_over_the_cover_window(tmp_path):
     """"a divide by zero in a scenario one asked to see is still a divide by
-    zero" -- and the cover window is `L_busy`, not the property's own."""
+    zero" -- and the cover window is `L_busy`, not the property's own. The
+    cover comes after the pattern in source order, so its check (the only
+    other one this property owes, beyond the constant count's) is `__range1`."""
     r = compile_prop(
         tmp_path,
         "property ABC-XXX-001 { hold 4 after clear: y; cover c: (a - b) == 4'd0; }",
     )
-    assert window_of(r.compiled.verilog,
-                     "emet_range_1_ABC_XXX_001_cover_c__range") == "ABC_XXX_001_busy"
+    assert window_of(r.compiled.verilog, "ABC_XXX_001__range1") == "ABC_XXX_001_busy"
 
 
 def test_a_stable_subjects_range_check_is_live_at_the_firing_edge_and_live(tmp_path):
+    """`stable` owns no count, so the subject's subtraction is this
+    property's only range check, `__range0`."""
     r = compile_prop(
         tmp_path, "property ABC-XXX-001 { stable a - b after clear until y; }")
-    assert window_of(r.compiled.verilog, "emet_range_1_ABC_XXX_001_value__range") == \
+    assert window_of(r.compiled.verilog, "ABC_XXX_001__range0") == \
         "(emet_started && (clear)) || (ABC_XXX_001_live)"
 
 
@@ -486,36 +492,39 @@ def test_a_stable_releases_range_check_is_live_over_busy(tmp_path):
     that the `stable` check itself excludes."""
     r = compile_prop(
         tmp_path, "property ABC-XXX-001 { stable y after clear until (a - b) == 4'd0; }")
-    assert window_of(r.compiled.verilog,
-                     "emet_range_1_ABC_XXX_001_release__range") == "ABC_XXX_001_busy"
+    assert window_of(r.compiled.verilog, "ABC_XXX_001__range0") == "ABC_XXX_001_busy"
 
 
 def test_a_unit_level_let_is_live_at_its_uses_windows(tmp_path):
     """A `let` "has no window of its own, only its uses'", so the check lands
     in the window of the property that mentions it -- never at `1'b1`, where
-    edge 1 checks nothing (spec/emet.md, "The trace starts at edge 1")."""
+    edge 1 checks nothing (spec/emet.md, "The trace starts at edge 1"). A
+    unit-level `let`'s check is the unit's, `emet__range<k>`, never the
+    using property's."""
     md = unit_md(
         "unit ABC dut {\n  clock clock;\n  reset clear;\n  in clear 1;\n"
         "  in a 4;\n  in b 4;\n  out y 1;\n  let d = a - b;\n}",
         "property ABC-XXX-001 { hold 4 after clear: d == 4'd0; }",
     )
     r = compile_one(tmp_path, md)
-    assert window_of(r.compiled.verilog,
-                     "emet_range_1_unit_d__range") == "ABC_XXX_001_live"
+    assert window_of(r.compiled.verilog, "emet__range0") == "ABC_XXX_001_live"
 
 
 def test_a_let_used_twice_is_one_check_over_both_windows(tmp_path):
     """"one operator is one check whatever its window: a subtraction inside a
     `let` used in two positions is one check, over the `||` of their
-    windows"."""
+    windows". `k`'s own subtraction is declared first and so is `__range0`;
+    the count's own `count >= 1` (sited at `hold`, after the declaration) is
+    `__range1` -- a second check, but not a second check *of the reused
+    subtraction*."""
     r = compile_prop(
         tmp_path,
         "property ABC-XXX-001 { let k = a - b; hold k after clear: k >= 4'd1; }",
     )
     v = r.compiled.verilog
-    assert v.count("emet_range_1_ABC_XXX_001_k__range: assert") == 1
-    assert "emet_range_2" not in v
-    assert window_of(v, "emet_range_1_ABC_XXX_001_k__range") == \
+    assert v.count("ABC_XXX_001__range0: assert") == 1
+    assert "ABC_XXX_001__range2" not in v
+    assert window_of(v, "ABC_XXX_001__range0") == \
         "(ABC_XXX_001_fire) || (ABC_XXX_001_live)"
 
 
@@ -528,7 +537,7 @@ def test_the_unit_resets_range_check_is_live_at_emet_started(tmp_path):
         "property ABC-XXX-001 { invariant y; }",
     )
     r = compile_one(tmp_path, md)
-    assert window_of(r.compiled.verilog, "emet_range_1_unit_reset__range") == "emet_started"
+    assert window_of(r.compiled.verilog, "emet__range0") == "emet_started"
 
 
 # ---- the reductions (PR #30 review round 3, blocking 3) ----
@@ -609,3 +618,148 @@ def test_a_select_on_a_sample_inside_a_count_is_legal_verilog(tmp_path):
     src = tmp_path / "emet_abc.v"
     src.write_text(v)
     subprocess.run(["iverilog", "-g2005-sv", "-tnull", str(src)], check=True)
+
+
+# ---- `<OWNER>__range<k>`, numbered per block in site order (#70) ----
+# spec/emet.md, "Range checks are numbered" / "The order is the order of the
+# sites": the single `<LABEL>__range` this compiler used to emit could not
+# be emitted twice in one module, so a block owing more than one of these
+# checks now gets `<OWNER>__range0`, `<OWNER>__range1`, ... in source order.
+
+def test_a_property_owing_two_range_checks_in_one_window(tmp_path):
+    """"`at a - b after trig: c;` owes `count >= 1` and `a >= b`, both at the
+    firing edge" -- two distinct labels, not one `__range` colliding with
+    itself. `__range0` is the count's own check (sited at `at`, ahead of the
+    count's own tokens); `__range1` is the subtraction inside it."""
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { at (a - b) after clear: y; }")
+    v = r.compiled.verilog
+    assert "ABC_XXX_001__range0: assert (!ABC_XXX_001_fire || ((ABC_XXX_001_count) >= 1));" in v
+    assert "ABC_XXX_001__range1: assert (((a) >= (b)));" in v
+    assert window_of(v, "ABC_XXX_001__range1") == "ABC_XXX_001_fire"
+    assert "ABC_XXX_001__range2" not in v
+
+
+def test_a_sample_mentioned_in_a_count_owes_no_second_check(tmp_path):
+    """spec/emet.md's worked example, `SPI-BSY-003`: a `<count>` substitutes a
+    sample's defining expression rather than reading its register, and "a
+    sample whose defining expression a `<count>` substitutes ... owes nothing
+    further" -- so the subtraction inside `N` is checked once, at the
+    `sample` declaration (`__range0`), and the count's own check (`__range1`)
+    is the only other one this property owes."""
+    r = compile_prop(
+        tmp_path, "property ABC-XXX-001 { sample N = a - b; at N after clear: y; }")
+    v = r.compiled.verilog
+    # Each check is emitted in both the EMET_SIM and the formal `ifdef`
+    # branch, so one check's condition appears twice -- a second *check*
+    # would need a third label, `ABC_XXX_001__range2`, ruled out below.
+    assert v.count("(a) >= (b)") == 2
+    assert window_of(v, "ABC_XXX_001__range0") == "ABC_XXX_001_fire"
+    assert "ABC_XXX_001__range1: assert (!ABC_XXX_001_fire || ((ABC_XXX_001_count) >= 1));" in v
+    assert "ABC_XXX_001__range2" not in v
+
+
+def test_unit_reset_and_unit_level_let_each_own_a_numbered_check(tmp_path):
+    """spec/emet.md's invented `unit SPI` example: `let span = hi - lo;`
+    (`emet__range0`) before `reset clear || timer == limit - 1;`
+    (`emet__range1`) -- two checks of the `unit` block, neither of any
+    property, numbered in the order they are written."""
+    md = unit_md(
+        "unit SPI spi_host {\n  clock clock;\n  in hi 8;\n  in lo 8;\n"
+        "  in timer 8;\n  in limit 8;\n  in clear 1;\n  out y 1;\n"
+        "  let span = hi - lo;\n  reset clear || timer == limit - 1;\n}",
+    )
+    r = compile_one(tmp_path, md)
+    v = r.compiled.verilog
+    assert "emet__range0: assert (((hi) >= (lo)));" in v
+    assert "emet__range1: assert (((limit) >= (1'd1)));" in v
+    assert window_of(v, "emet__range0") == "emet_started"
+    assert window_of(v, "emet__range1") == "emet_started"
+    assert "emet__range2" not in v
+
+
+# ---- forward references and `let` cycles (#70, "also from #69") ----
+# spec/emet.md, "The unit block" / "The property block": a `let` may name
+# another declared after it, in the `unit` block and in a property alike; a
+# `sample` may name a `let` the same way but a `sample` only before it, and a
+# reference cycle among `let`s is a compiler error.
+
+def test_a_property_level_let_may_name_one_declared_after_it(tmp_path):
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { let p = q + 4'd1; let q = a - b; invariant p == 4'd0; }",
+    )
+    v = r.compiled.verilog
+    assert "wire [3:0] ABC_XXX_001_let_q = ((a) - (b));" in v
+    assert "wire [4:0] ABC_XXX_001_let_p = (({1'b0, ABC_XXX_001_let_q}) + (4'd1));" in v
+    # `p`'s own `+` never underflows and owes no check; `q`'s `-` does, once,
+    # at `q`'s own declaration -- `p` naming `q` before `q` is declared moves
+    # neither the check nor its number.
+    assert window_of(v, "ABC_XXX_001__range0") == "emet_started"
+
+
+def test_a_unit_level_let_may_name_one_declared_after_it(tmp_path):
+    md = unit_md(
+        "unit ABC dut {\n  clock clock;\n  reset clear;\n  in clear 1;\n"
+        "  in a 4;\n  in b 4;\n  out y 1;\n  let p = q + 4'd1;\n  let q = a - b;\n}",
+    )
+    r = compile_one(tmp_path, md)
+    v = r.compiled.verilog
+    assert "wire [3:0] emet_let_q = ((a) - (b));" in v
+    assert "wire [4:0] emet_let_p = (({1'b0, emet_let_q}) + (4'd1));" in v
+
+
+def test_a_sample_may_name_a_let_declared_after_it(tmp_path):
+    """"The restriction is on samples alone": a sample may refer to a let "of
+    either scope ... declared before it or after it"."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample s = k; let k = a - b; "
+        "hold 4 after clear: s == 4'd0; }",
+    )
+    assert "ABC_XXX_001_s_s" in r.compiled.verilog
+
+
+def test_a_sample_naming_a_later_sample_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match="sample 's2'.*declared after.*sample 's1'"):
+        compile_prop(
+            tmp_path,
+            "property ABC-XXX-001 { sample s1 = s2; sample s2 = a; "
+            "hold 4 after clear: y; }",
+        )
+
+
+def test_a_property_level_let_ring_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match=r"defined from itself.*ring of `let`s"):
+        compile_prop(
+            tmp_path,
+            "property ABC-XXX-001 { let p = q + 4'd1; let q = p + 4'd1; "
+            "invariant p == 4'd0; }",
+        )
+
+
+def test_a_let_defined_from_itself_is_rejected(tmp_path):
+    with pytest.raises(EmetError, match=r"'p' is defined from itself"):
+        compile_prop(tmp_path, "property ABC-XXX-001 { let p = p + 4'd1; invariant y; }")
+
+
+def test_a_unit_level_let_ring_is_rejected(tmp_path):
+    md = unit_md(
+        "unit ABC dut {\n  clock clock;\n  reset clear;\n  in clear 1;\n"
+        "  in a 4;\n  out y 1;\n  let p = q + 4'd1;\n  let q = p + 4'd1;\n}",
+    )
+    with pytest.raises(EmetError, match=r"defined from itself.*ring of `let`s"):
+        compile_one(tmp_path, md)
+
+
+def test_reset_may_name_a_unit_level_let(tmp_path):
+    """"the unit's `reset <expr>` may name a unit-level `let`" (#70, "also
+    from #69")."""
+    md = unit_md(
+        "unit ABC dut {\n  clock clock;\n  in clear 1;\n  in a 4;\n  in b 4;\n"
+        "  out y 1;\n  let span = a - b;\n  reset clear || span >= 4'd8;\n}",
+    )
+    r = compile_one(tmp_path, md)
+    v = r.compiled.verilog
+    assert "wire emet_reset = ((clear) || (((emet_let_span) >= (4'd8))));" in v
+    assert "emet__range0: assert (((a) >= (b)));" in v
+    assert window_of(v, "emet__range0") == "emet_started"
