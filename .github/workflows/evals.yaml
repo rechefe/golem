@@ -249,7 +249,7 @@ jobs:
                 || { att=null; errs=$((errs + 1)); }
             fi
             rounds=0
-            shas=$(gh api "repos/$R/pulls/$n/commits?per_page=100" --jq '.[].sha' 2>/dev/null) || errs=$((errs + 1))
+            shas=$(gh api "repos/$R/pulls/$n/commits?per_page=100" --paginate --jq '.[].sha' 2>/dev/null) || errs=$((errs + 1))
             for sha in $shas; do
               v=$(gh api "repos/$R/commits/$sha/statuses?per_page=100" \
                     --jq '[.[] | select(.context=="reviewer" and (.description=="Approved" or .description=="Changes requested"))] | length' 2>/dev/null) \
@@ -299,7 +299,7 @@ jobs:
         run: |
           set -uo pipefail
           R="$GITHUB_REPOSITORY"
-          gh label create evals -R "$R" --color 0e8a16 --force \
+          gh label create evals -R "$R" --color bfdadc --force \
             --description "Nightly agent health scorecard" >/dev/null 2>&1 || true
           { echo "_A nightly report, not a work item: no agent acts on this issue. Rewritten by \`evals.yaml\` each night._"; echo
             cat scorecard.md; echo; echo "Run: $RUN_URL"; } > body.md

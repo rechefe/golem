@@ -121,6 +121,20 @@ def git_show(ref, path):
         return None
 
 
+
+def live_ids(text, pattern):
+    """IDs of live requirements: `### <ID>` headings, minus any marked Withdrawn or under a
+    `## Withdrawn` section (spec/README.md: withdrawn IDs stay in the file). Falls back to
+    every match when the file has no such headings."""
+    live, withdrawn = set(), False
+    for line in text.splitlines():
+        if re.match(r"##\s", line):
+            withdrawn = "withdrawn" in line.lower()
+        m = re.match(r"#{3,4}\s+(" + pattern + r")\b", line)
+        if m and not withdrawn and "withdrawn" not in line.lower():
+            live.add(m.group(1))
+    return live or set(re.findall(pattern, text))
+
 def grade_probe(probe, answer):
     """Return (passed, notes)."""
     items = [str(a).strip() for a in (answer or []) if str(a).strip()]
@@ -174,7 +188,7 @@ def grade_probe(probe, answer):
         if text is None:
             text = git_show("HEAD", g["file"]) or ""
             notes.append(f"graded against HEAD: {g.get('ref')} was not available")
-        key = set(re.findall(g["pattern"], text))
+        key = live_ids(text, g["pattern"])
         got = set(re.findall(g["pattern"], " ".join(items)))
         if not key:
             return None, ["answer key is empty: pattern matched nothing"]
