@@ -23,9 +23,11 @@ not this one.
 | `fpga.yaml` | `workflow_dispatch` only — `branches: none` disables its push trigger | — | iCE40UP5K bitstream, the stock Tiny Tapeout target. Never wired into the agent loop, and not the board `PLAN.md` names — see gap 5. |
 | `evals.yaml` | `schedule` 03:00 UTC, or `workflow_dispatch` | — | The nightly agent health scorecard, from the `metrics` artifact every Claude run uploads; comprehension probes on Sundays and after harness changes. See `.github/evals/README.md`. |
 
-There are **five agent roles** carried by **three** workflows: `orchestrator.yaml`,
-`reviewer.yaml`, and `agent.yaml` — which runs `spec`, `designer` and `verifier`, differing
-only in their role file and their lane. The other six files build, harden, set up or measure
+There are **six agent roles** carried by **three** workflows: `orchestrator.yaml`,
+`reviewer.yaml`, and `agent.yaml` — which runs `spec`, `designer`, `verifier` and `harness`,
+differing only in their role file and their lane. `harness` is dispatched by `evals.yaml`,
+not by the orchestrator, and changes the other agents' instructions; its stricter rules are
+in `PLAN.md` ("Harness lane") and `.github/evals/README.md` ("The harness loop"). The other six files build, harden, set up or measure
 the repository; no agent does work in them (`evals.yaml`'s probes run a role's harness
 read-only, to measure it).
 

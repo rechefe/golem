@@ -159,7 +159,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      actions: read
+      actions: write   # dispatches the harness agent (agent.yaml)
       issues: write
       pull-requests: read
     steps:
@@ -249,3 +249,30 @@ jobs:
           else
             gh api "repos/$R/issues" -f title="Agent health (nightly evals)" -F body=@body.md -f 'labels[]=evals' --jq '"opened #\(.number)"'
           fi
+
+      # The harness loop. When the night's findings or the agents' own retros point at the
+      # harness, file one issue for the harness agent and dispatch it. One open harness issue
+      # at a time, so the harness never stacks changes it has not yet measured. Turn it off
+      # without a code change by setting the repository variable HARNESS_AGENT to `off`.
+      - name: File and dispatch a harness issue
+        if: vars.HARNESS_AGENT != 'off'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          R="$GITHUB_REPOSITORY"
+          open=$(gh api "repos/$R/issues?state=open&labels=harness&per_page=5" --jq '[.[] | select(.pull_request | not)] | .[0].number // empty' || echo error)
+          if [ -n "$open" ]; then echo "Harness issue #$open is still open; not filing another." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          since=$(gh api "repos/$R/issues?state=all&labels=harness&per_page=1&sort=created&direction=desc" --jq '.[0].created_at // empty' || true)
+          [ -n "$since" ] || since=$(jq -r .since scorecard.json)
+          decision=$(python3 -I .github/harness/brief.py scorecard.json metrics "$since" harness.md)
+          echo "Harness: $decision" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$decision" = file ] || exit 0
+          gh label create harness -R "$R" --color 0e8a16 --force \
+            --description "The nightly evals loop's issue for the harness agent" >/dev/null 2>&1 || true
+          gh label create harness:owner -R "$R" --color 0e8a16 --force \
+            --description "A harness change outside the harness lane, for the owner" >/dev/null 2>&1 || true
+          n=$(gh api "repos/$R/issues" -f title="Harness: findings of $(date -u +%F)" -F body=@harness.md \
+                -f 'labels[]=harness' -f 'labels[]=status:running' --jq .number) || { echo "could not file the issue"; exit 1; }
+          echo "Filed #$n; dispatching the harness agent."
+          gh workflow run agent.yaml -R "$R" -f role=harness -f issue="$n"

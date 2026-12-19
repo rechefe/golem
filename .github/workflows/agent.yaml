@@ -25,7 +25,7 @@ on:
       role:
         description: Agent role
         type: choice
-        options: [spec, designer, verifier]
+        options: [spec, designer, verifier, harness]
       issue:
         description: Issue number
         type: number
@@ -66,7 +66,7 @@ jobs:
         run: |
           if [ "$EVENT" = workflow_dispatch ]; then role="$IN_ROLE"; issue="$IN_ISSUE"
           else role="${LABEL#agent:}"; issue="$EV_ISSUE"; fi
-          case "$role" in spec|designer|verifier) ;; *) echo "unknown role '$role'"; exit 1;; esac
+          case "$role" in spec|designer|verifier|harness) ;; *) echo "unknown role '$role'"; exit 1;; esac
           echo "role=$role" >> "$GITHUB_OUTPUT"
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
 
@@ -97,8 +97,9 @@ jobs:
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "Attempt $n/3: $ROLE agent. Run: $RUN_URL"
-          # Sonnet for volume; after two red attempts, escalate designer/verifier to Opus.
-          if [ "$ROLE" = spec ] || [ "$n" -ge 3 ]; then model=opus; else model=sonnet; fi
+          # Sonnet for volume; after two red attempts, escalate designer/verifier to Opus. Spec
+          # and harness write rules others build on, so they run on Opus throughout.
+          if [ "$ROLE" = spec ] || [ "$ROLE" = harness ] || [ "$n" -ge 3 ]; then model=opus; else model=sonnet; fi
           echo "n=$n" >> "$GITHUB_OUTPUT"
           echo "model=$model" >> "$GITHUB_OUTPUT"
           echo "go=true" >> "$GITHUB_OUTPUT"
@@ -188,12 +189,19 @@ jobs:
             and return `outcome: blocked` with that blocker as `reason`. A blocked outcome is
             a result, not a failure: it costs no further attempt and the orchestrator picks it
             up. Returning `outcome: done` on work you could not finish does cost one.
+
+            Before you return, add a `retro` for the harness agent, about this run only:
+            `friction` is what cost you time or caused a mistake (an unclear or missing
+            instruction, a wrong assumption, a tool or check that surprised you), and
+            `harness_fix` is the change to CLAUDE.md, your role file or a skill that would have
+            prevented it. Write "none" for either when nothing applies. Facts, not feelings;
+            one or two sentences each.
           claude_args: >-
             --model ${{ steps.attempt.outputs.model }}
             --max-turns 200
             --allowedTools "Bash,Read,Edit,Write,Glob,Grep,TodoWrite"
             ${{ steps.lane.outputs.deny && format('--disallowedTools {0}', steps.lane.outputs.deny) || '' }}
-            --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["done","blocked"]},"reason":{"type":"string"},"pr":{"type":"string"}},"required":["outcome","reason"]}'
+            --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["done","blocked"]},"reason":{"type":"string"},"pr":{"type":"string"},"retro":{"type":"object","properties":{"friction":{"type":"string"},"harness_fix":{"type":"string"}},"required":["friction","harness_fix"]}},"required":["outcome","reason"]}'
 
       # A blocked outcome is the agent saying the issue cannot be done as written. It is a
       # result, so it must not look like a failed attempt: the issue goes to `status:blocked`

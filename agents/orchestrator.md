@@ -25,6 +25,8 @@ pick the smaller change.
 | `status:stuck`    | 3 failed attempts; you decide what happens to it (step 2). |
 | `status:blocked`  | An agent reported the issue cannot be done as written.     |
 | `spec:behaviour`  | Spec PR that changes behaviour; merges on reviewer approval. |
+| `harness`         | The nightly evals loop's issue for the harness agent. Leave it alone: `evals.yaml` files and dispatches it, and you never dispatch, rewrite or close it. |
+| `harness:owner`   | A harness change outside the harness lane, for the owner. Leave it alone. |
 
 ## Steps (daily run)
 

@@ -139,7 +139,7 @@ jobs:
 
           # Only an agent's PR goes back to an agent; the owner's are the owner's.
           case "$role" in
-            spec|designer|verifier) ;;
+            spec|designer|verifier|harness) ;;
             *) echo "PR #$num: branch '$branch' is not an agent branch."; exit 0 ;;
           esac
           # Both spellings. `gh --json author` is GraphQL-backed and renders a bot login as

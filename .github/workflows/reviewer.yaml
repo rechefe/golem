@@ -81,6 +81,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           N: ${{ inputs.pr }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           gh pr view "$N" -R "$GITHUB_REPOSITORY" \
@@ -122,7 +123,7 @@ jobs:
           author="$(jq -r .author.login /tmp/pr.json)"
           agent=false
           case "$role" in
-            spec|designer|verifier)
+            spec|designer|verifier|harness)
               case "$author" in 'claude[bot]'|app/claude) agent=true ;; esac ;;
           esac
           bot=false
@@ -138,6 +139,9 @@ jobs:
               spec|spec-provisional) lane='^spec/' ;;
               designer) lane='^(rtl/|src/[^/]+\.v$|src/config\.json$|info\.yaml$|docs/info\.md$)' ;;
               verifier) lane='^(formal/|test/)' ;;
+              # The harness agent: the agents' instructions and skills, never the reviewer's
+              # role file or its own, never PLAN.md, .github/ or the Makefile (CLAUDE.md, "Lanes").
+              harness)  lane='^(CLAUDE\.md$|agents/(spec|designer|verifier|orchestrator|README)\.md$|\.claude/skills/)' ;;
               *)        lane='^$' ;;
             esac
             # Fetch, then filter: a failed fetch must abort the step (`set -e`), never read as
@@ -160,6 +164,24 @@ jobs:
 
           Drop those changes from the PR. If the work needs them, move it inside the lane (for example a script under \`formal/\` rather than the root \`Makefile\`), or open an issue for the agent that owns those files."
               exit 1
+            fi
+            # A harness PR changes the rules every later run obeys, so it meets stricter
+            # rules before review: size, CLAUDE.md's owner blocks, evidence (fence.sh). The
+            # script is read from the default branch, never from the PR.
+            if [ "$role" = harness ]; then
+              gh api "repos/$GITHUB_REPOSITORY/contents/.github/harness/fence.sh?ref=$DEFAULT_BRANCH" \
+                -H "Accept: application/vnd.github.raw" > /tmp/fence.sh
+              if ! why=$(bash /tmp/fence.sh "$N"); then
+                echo "Harness PR refused before review:"; echo "$why"
+                echo "skip=true" >> "$GITHUB_OUTPUT"
+                gh api "repos/$GITHUB_REPOSITORY/statuses/$(jq -r .headRefOid /tmp/pr.json)" \
+                  -f state=failure -f context=reviewer -f description="Harness PR breaks the harness rules"
+                list=$(sed 's/^/- /' <<<"$why")
+                gh pr comment "$N" -R "$GITHUB_REPOSITORY" --body "This harness PR breaks the stricter rules for harness PRs (agents/harness.md), so it cannot be reviewed or merged:
+
+          $list"
+                exit 1
+              fi
             fi
           fi
           echo "PR #$N: role=$role author=$author agent=$agent bot=$bot"

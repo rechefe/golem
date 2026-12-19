@@ -65,6 +65,7 @@ splits the problem:
 | verifier     | Sonnet; Opus after 2 red CI runs       | `formal/`, `test/`                     |
 | reviewer     | Opus                                   | PR reviews only                        |
 | orchestrator | Sonnet                                 | issues and labels only                 |
+| harness      | Opus                                   | `CLAUDE.md` (outside owner blocks), role files, `.claude/skills/` |
 
 Designer and verifier work from the same spec in separate runs and never read each other's
 lane. Mismatches become spec clarifications. Role instructions live in `agents/`.
@@ -88,6 +89,17 @@ The project runs fully autonomously; nothing waits for the owner.
   is the agent's own choice, so the fence does not prove a designer PR came from a designer
   run; keeping designer and verifier apart rests on `agent.yaml`'s read fences and on the
   reviewer's lane check.
+- **Harness lane (since 2026-12-19, owner's choice).** One agent may change the other agents'
+  instructions: the harness agent (`agents/harness.md`), on `harness/` branches. Its lane is
+  `CLAUDE.md` outside the `<!-- owner:begin -->` blocks (lanes, trust boundary, weakened
+  properties, secrets), the role files except `reviewer.md` and its own, and
+  `.claude/skills/`. Before review, `reviewer.yaml` refuses a harness PR over 5 files or 150
+  lines, one that touches an owner block, or one with no `## Evidence` section; the reviewer
+  then applies a harness checklist (recurring evidence, cause, nothing loosened). An approved
+  harness PR merges like any agent PR. `evals.yaml` files its issue from the nightly
+  scorecard and the agents' retros, one open at a time; repository variable
+  `HARNESS_AGENT=off` stops it. `PLAN.md`, `.github/`, the `Makefile` and the reviewer stay
+  the owner's.
 
 ### Budget
 

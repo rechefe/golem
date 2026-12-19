@@ -59,3 +59,16 @@ depth. Answer keys of kind `ids` are read from the spec when graded, so they fol
 They cost plan usage (about six short runs, one on Opus), so they run on Sundays, the night
 after any change to `CLAUDE.md`, `agents/`, `.claude/`, `PLAN.md` or `spec/`, or on a manual
 dispatch with `probes: true`.
+
+## The harness loop
+
+Every worker run also returns a `retro` in its structured output: what cost it time, and what
+change to its instructions would have prevented it. `extract.py` keeps it in the run's
+metrics. After scoring, `evals.yaml` runs `.github/harness/brief.py`: when there is at least
+one `act` finding, or at least three retros since the last harness issue that name a fix, it
+files one issue labelled `harness` and dispatches the harness agent (`agents/harness.md`) on
+it, through `agent.yaml`. Only one harness issue is open at a time. The harness agent's PRs
+go through `ci` and the reviewer like any agent PR, with the stricter rules of
+`.github/harness/fence.sh` and the reviewer's harness checklist, and the next night's probes
+and scorecard measure the change. Set the repository variable `HARNESS_AGENT` to `off` to
+stop filing harness issues.
