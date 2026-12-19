@@ -26,8 +26,8 @@ module O = struct
   [@@deriving hardcaml]
 end
 
-(* 115200 baud at 48 MHz: 418 cycles per bit, divisor 417 (TOP-PIN-001, TOP-CLK-001).
-   spec/top.md's TOP-PIN-001 still states the 50 MHz/433 values pending the TOP v2 issue. *)
+(* 115200 baud at 48 MHz: divisor 417, so T = 418 cycles per bit. TOP-PIN-001 (Withdrawn
+   2026-12-13) for the wiring, TOP-CLK-002 for the frequency. *)
 let gate_divisor = 417
 
 let create scope (i : _ I.t) : _ O.t =
