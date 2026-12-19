@@ -15,6 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from emet import output
 from emet.driver import compile_spec
 from emet.errors import EmetError
 
@@ -95,6 +96,68 @@ def test_generated_verilog_is_syntactically_valid_under_both_ifdef_branches(tmp_
     # a SystemVerilog-ism that SymbiYosys's `read -formal` accepts but plain
     # iverilog -g2005 does not; -g2005-sv covers both branches here.
     subprocess.run(["iverilog", "-g2005-sv", "-tnull", str(src)], check=True)
+
+
+# ---- chip-level sim wiring (tb_emet.vh, issue #110) ----
+
+def test_tb_include_gates_chip_level_ports_on_resets_two_edge_anchor(tmp_path):
+    """UTX-RST-002's carve-out: a chip-level harness reaches `clear` only through
+    `top.ml`'s `rst_n` synchroniser (TOP-RST-001/TOP-SYN-002), which carries no
+    initial value (TOP-RST-006) and so reads X for its first two edges. Unlike
+    `formal_harness`, sim cannot `assume` clear's value -- it can only wait for the
+    first edge at which it has read a defined 1 for two consecutive edges, and hold
+    every other port the monitor sees at a quiescent 0 until then, so an X on
+    `clear` can never reach a check (every `_fail` reg is sticky)."""
+    r = compile_one(tmp_path, UTX_MD)
+    vh = output.tb_include([r])
+    assert "emet_utx_chip_reset_prev" in vh
+    assert "emet_utx_chip_anchor_seen" in vh
+    assert "wire emet_utx_chip_started = emet_utx_chip_anchor_seen || " in vh
+    # `===` rather than `==`, so an X on clear never reads as a false "1".
+    assert "user_project.golem_uart_tx.clear) === 1'b1" in vh
+    # Every port but the clock is muxed to 0 until the anchor, including clear
+    # itself (the monitor's own `emet_reset`, which must not see X either).
+    assert "wire emet_utx_chip_in_clear = emet_utx_chip_started ? (user_project.golem_uart_tx.clear) : (1'b0);" in vh
+    assert "wire [7:0] emet_utx_chip_in_data = emet_utx_chip_started ? (user_project.golem_uart_tx.data) : ({8{1'b0}});" in vh
+    assert ".clock(user_project.golem_uart_tx.clock)" in vh
+    assert ".clear(emet_utx_chip_in_clear)" in vh
+    assert ".data(emet_utx_chip_in_data)" in vh
+
+
+def test_tb_include_output_is_syntactically_valid_against_a_hierarchy(tmp_path):
+    """Builds the same `user_project.golem_uart_tx` hierarchy `test/tb.v` relies on
+    (output.py design decision 1) and checks the generated include compiles against
+    it -- the shape `make sim` actually exercises, not just the monitor in isolation."""
+    r = compile_one(tmp_path, UTX_MD)
+    (tmp_path / "emet_utx.v").write_text(r.compiled.verilog)
+    (tmp_path / "tb_emet_check.v").write_text(
+        "module golem_uart_tx (\n"
+        "    input wire clock, input wire clear, input wire [7:0] data,\n"
+        "    input wire valid, input wire [15:0] divisor,\n"
+        "    output wire tx, output wire ready\n"
+        ");\n"
+        "  assign tx = 1'b1;\n"
+        "  assign ready = 1'b1;\n"
+        "endmodule\n"
+        "module user_project;\n"
+        "  reg clock = 1'b0, clear = 1'b0, valid = 1'b0;\n"
+        "  reg [7:0] data = 8'd0;\n"
+        "  reg [15:0] divisor = 16'd0;\n"
+        "  wire tx, ready;\n"
+        "  golem_uart_tx golem_uart_tx (\n"
+        "      .clock(clock), .clear(clear), .data(data), .valid(valid),\n"
+        "      .divisor(divisor), .tx(tx), .ready(ready)\n"
+        "  );\n"
+        "endmodule\n"
+        "module tb_emet_check;\n"
+        "  user_project user_project ();\n"
+        + output.tb_include([r])
+        + "endmodule\n"
+    )
+    subprocess.run(
+        ["iverilog", "-g2012", "-tnull", "-DEMET_SIM", str(tmp_path / "tb_emet_check.v"), str(tmp_path / "emet_utx.v")],
+        check=True,
+    )
 
 
 # ---- section / traceability ----

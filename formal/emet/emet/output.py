@@ -162,8 +162,17 @@ def tb_include(results, top_instance="user_project") -> str:
         unit, compiled = r.unit, r.compiled
         inst = f"{compiled.module_name}_inst"
         fail = f"{compiled.module_name}_fail"
-        conns = [f".{unit.clock}({top_instance}.{unit.module}.{unit.clock})"]
-        conns += [f".{p.name}({top_instance}.{unit.module}.{p.name})" for p in unit.ports]
+        path = f"{top_instance}.{unit.module}"
+        if unit.reset is not None:
+            started = _chip_reset_anchor(unit, compiled, r.spec_file, path, lines)
+            port_conn = {
+                p.name: _chip_gated_input(compiled, p, path, started, lines)
+                for p in unit.ports
+            }
+        else:
+            port_conn = {p.name: f"{path}.{p.name}" for p in unit.ports}
+        conns = [f".{unit.clock}({path}.{unit.clock})"]
+        conns += [f".{p.name}({port_conn[p.name]})" for p in unit.ports]
         conns.append(f".emet_fail({fail})")
         lines.append(f"wire {fail};")
         lines.append(f"{compiled.module_name} {inst} (")
@@ -173,6 +182,63 @@ def tb_include(results, top_instance="user_project") -> str:
     fail_expr = " | ".join(fail_terms) if fail_terms else "1'b0"
     lines.append(f"wire emet_any_fail = {fail_expr};")
     return "\n".join(lines) + "\n"
+
+
+def _chip_reset_anchor(unit: ast.Unit, compiled: CompiledUnit, spec_rel, path: str, lines: list) -> str:
+    """UTX-RST-002's carve-out (spec/uart_tx.md): a harness that reaches a unit's
+    `reset` only through a synchroniser chain with no initial value (`top.ml`'s
+    `rst_n` chain, TOP-RST-001/TOP-SYN-002, left unreset by TOP-RST-006) cannot
+    assert the reset expression at the literal first edges of its run the way
+    `formal_harness`'s `assume` does above -- chip-level sim can only observe, never
+    force. So this waits for the first edge at which the unit's own `reset`
+    expression has read defined-1 (never X, via `===`) for two consecutive edges --
+    the observing equivalent of that `assume`, generically for any unit with a
+    `reset` clause, not just UTX -- and is used by `_chip_gated_input` to hold every
+    other port at a quiescent 0 until then, so no check can latch (`_fail` regs are
+    sticky) on a value from before the anchor (same shape as reviewer finding B1,
+    the formal case's `emet_formal_past_valid2`).
+    """
+    scope = {unit.clock: Sym("port", 1, 1, f"{path}.{unit.clock}")}
+    scope.update({
+        p.name: Sym("port", p.width, (1 << p.width) - 1, f"{path}.{p.name}")
+        for p in unit.ports
+    })
+    hoisted = []
+
+    def hoist(width, text):
+        w = "" if width == 1 else f"[{width - 1}:0] "
+        name = f"{compiled.module_name}_chip_wide_{len(hoisted) + 1}"
+        hoisted.append(f"wire {w}{name} = {text};")
+        return name
+
+    # Already validated once by UnitCompiler; re-compiled here only to get Verilog
+    # text against the chip's hierarchical port paths instead of the bare port names.
+    ec = ExprCompiler(spec_rel or unit.module, scope, "unit_reset", None, hoist)
+    for let in unit.lets:
+        lr = ec.compile(let.expr)
+        scope[let.name] = Sym("let", lr.width, lr.max_value, f"({lr.text})")
+    reset_text = ec.compile(unit.reset).text
+    lines.extend(hoisted)
+
+    prev = f"{compiled.module_name}_chip_reset_prev"
+    seen = f"{compiled.module_name}_chip_anchor_seen"
+    started = f"{compiled.module_name}_chip_started"
+    lines.append(f"reg {prev} = 1'b0;")
+    lines.append(f"reg {seen} = 1'b0;")
+    lines.append(f"wire {started} = {seen} || ({prev} && (({reset_text}) === 1'b1));")
+    lines.append(f"always @(posedge {path}.{unit.clock}) begin")
+    lines.append(f"  if ({prev} && (({reset_text}) === 1'b1)) {seen} <= 1'b1;")
+    lines.append(f"  {prev} <= (({reset_text}) === 1'b1);")
+    lines.append("end")
+    return started
+
+
+def _chip_gated_input(compiled: CompiledUnit, port: ast.Port, path: str, started: str, lines: list) -> str:
+    name = f"{compiled.module_name}_chip_in_{port.name}"
+    w = "" if port.width == 1 else f"[{port.width - 1}:0] "
+    zero = "1'b0" if port.width == 1 else f"{{{port.width}{{1'b0}}}}"
+    lines.append(f"wire {w}{name} = {started} ? ({path}.{port.name}) : ({zero});")
+    return name
 
 
 def sim_sources_mk(results) -> str:
