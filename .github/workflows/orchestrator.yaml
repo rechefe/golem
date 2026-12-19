@@ -183,6 +183,7 @@ jobs:
       # Numbers only; read nightly by `evals.yaml`. The checkout is main's.
       - name: Record run metrics
         if: always()
+        continue-on-error: true
         env:
           EXEC: ${{ steps.claude.outputs.execution_file }}
           EVAL_WORKFLOW: orchestrator
@@ -195,6 +196,8 @@ jobs:
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
+        # Telemetry never fails the job (in reviewer.yaml a failed job would skip the merge).
+        continue-on-error: true
         with:
           name: metrics
           # The one file, not the directory: nothing else a run leaves there is uploaded.

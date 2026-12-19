@@ -96,14 +96,13 @@ jobs:
           # The role's own model, as agent.yaml and orchestrator.yaml pick it, so the probe
           # measures the harness the way the role really uses it.
           case "$ROLE" in spec) model=opus ;; *) model=sonnet ;; esac
-          # The role's own read fences, as agent.yaml sets them, plus the probe file: a nudge,
-          # not a wall (`git show` can still print it), and the keys are not secret anyway.
+          # The role's own read fences, a copy of agent.yaml's "Lane read restrictions": keep
+          # the two in step. The answer keys are not fenced; they are not secret.
           root="/$GITHUB_WORKSPACE"
-          keys="\"Read($root/.github/evals/**)\""
           case "$ROLE" in
-            designer) deny="\"Read($root/formal/**)\" \"Read($root/test/**)\" $keys" ;;
-            verifier) deny="\"Read($root/rtl/**)\" $keys" ;;
-            *)        deny="$keys" ;;
+            designer) deny="\"Read($root/formal/**)\" \"Read($root/test/**)\"" ;;
+            verifier) deny="\"Read($root/rtl/**)\"" ;;
+            *)        deny='' ;;
           esac
           { echo "model=$model"; echo "turns=$turns"; echo "deny=$deny"
             echo "question<<EOF_Q"; echo "$q"; echo "EOF_Q"; } >> "$GITHUB_OUTPUT"
@@ -148,6 +147,8 @@ jobs:
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
+        # Telemetry never fails the job (in reviewer.yaml a failed job would skip the merge).
+        continue-on-error: true
         with:
           name: metrics-probe-${{ matrix.probe.id }}
           path: ${{ runner.temp }}/metrics/probe-${{ matrix.probe.id }}.json
@@ -217,16 +218,20 @@ jobs:
           #  - rounds: commits of the PR that carry a reviewer verdict status.
           # Newest-updated first, page by page, stopping at the first page that reaches back
           # past the window: a PR merged in the window was updated in it too.
+          errs=0
           echo '[]' > merged0.json
           for page in $(seq 1 20); do
-            gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" > page.json || break
+            # One retry: GitHub answers 502/503 now and then, and a lost page is lost PRs.
+            gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" > page.json \
+              || { sleep 5; gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" > page.json; } \
+              || { errs=$((errs + 1)); break; }
             jq --arg s "$since" --slurpfile p page.json '. + [$p[0][] | select(.merged_at != null and .merged_at >= $s) | {number, head: .head.ref, body: (.body // ""), merged_at}]' merged0.json > m0.tmp && mv m0.tmp merged0.json
             [ "$(jq length page.json)" -eq 100 ] || break
             [ "$(jq -r '.[-1].updated_at' page.json)" \> "$since" ] || break
           done
           echo '[]' > merged.json
-          errs=0
-          for row in $(jq -c '.[] | {number, head, merged_at, issue: ((.body | capture("(?i)\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#(?<n>[0-9]+)") | .n | tonumber) // null)}' merged0.json); do
+          jq -c '.[] | {number, head, merged_at, issue: ((.body | capture("(?i)\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#(?<n>[0-9]+)") | .n | tonumber) // null)}' merged0.json > rows.jsonl
+          while read -r row; do
             n=$(jq .number <<<"$row"); i=$(jq .issue <<<"$row")
             att=null
             if [ "$i" != null ]; then
@@ -243,7 +248,7 @@ jobs:
               [ "${v:-0}" -gt 0 ] && rounds=$((rounds + 1))
             done
             jq --argjson r "$row" --argjson a "${att:-null}" --argjson k "$rounds" '. + [$r + {attempts: $a, rounds: $k}]' merged.json > m.tmp && mv m.tmp merged.json
-          done
+          done < rows.jsonl
 
           # Stuck and blocked issues, each with the role of the last agent label it carried.
           role_of() { gh api "repos/$R/issues/$1/timeline?per_page=100" --paginate --slurp \

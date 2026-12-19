@@ -278,6 +278,7 @@ jobs:
       # Runs with no token in its environment.
       - name: Record run metrics
         if: always() && steps.attempt.outputs.go == 'true'
+        continue-on-error: true
         env:
           EXEC: ${{ steps.claude.outputs.execution_file }}
           EVAL_WORKFLOW: agent
@@ -294,6 +295,8 @@ jobs:
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always() && steps.attempt.outputs.go == 'true'
+        # Telemetry never fails the job (in reviewer.yaml a failed job would skip the merge).
+        continue-on-error: true
         with:
           name: metrics
           # The one file, not the directory: nothing else a run leaves there is uploaded.
