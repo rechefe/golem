@@ -81,11 +81,12 @@ The project runs fully autonomously; nothing waits for the owner.
   decided by the orchestrator, which records each one in a `Decision:` comment.
 - Weakened or deleted properties: listed in the weekly digest.
 - An agent PR may change only one role's lane, chosen by its branch prefix (`spec/`,
-  `designer/`, `verifier/`), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/`;
+  `designer/`, `verifier/`, and `harness/` below), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/`;
   designer `rtl/`, `src/*.v`, `src/config.json`, `info.yaml`, `docs/info.md`; verifier
   `formal/`, `test/`; plus `.gitignore` for every role. `reviewer.yaml` refuses a PR with any
-  other path (renames included), so the agents' own rules, the `Makefile` that defines the
-  required checks, and everything else at the repo root stay out of their reach. The prefix
+  other path (renames included), so the `Makefile` that defines the required checks and
+  everything else at the repo root stay out of their reach, and the agents' own rules are
+  open only to the harness lane, under the rules below. The prefix
   is the agent's own choice, so the fence does not prove a designer PR came from a designer
   run; keeping designer and verifier apart rests on `agent.yaml`'s read fences and on the
   reviewer's lane check.
@@ -99,10 +100,14 @@ The project runs fully autonomously; nothing waits for the owner.
   harness PR merges like any agent PR. `evals.yaml` files its issue from the nightly
   scorecard and the agents' retros, one open at a time; repository variable
   `HARNESS_AGENT=off` stops it. `PLAN.md`, `.github/`, the `Makefile` and the reviewer stay
-  the owner's. Since a branch prefix is the agent's own choice, the fence also requires a
-  harness PR to close an open `harness` issue filed by `evals.yaml` (author
-  `github-actions[bot]`, which no agent run can post as); a worker run that names its branch
-  `harness/` is refused.
+  the owner's. Since a branch prefix is the agent's own choice, the fence also ties a harness
+  PR to a live dispatch: it must close an open `harness` issue, still `status:running`, filed
+  by `evals.yaml` (author `github-actions[bot]`, which no agent run can post as), from the
+  branch `harness/<that issue>-...`. That narrows, but does not close, the same gap as for
+  the other prefixes: a worker run that knew a live harness issue's number could still use
+  it, and the reviewer's harness checklist stands behind that. Skills under `.claude/skills/`
+  can be run only by worker runs and the probes; the reviewer and the orchestrator never get
+  the `Skill` tool, and the reviewer reads every skill PR as instructions to itself.
 
 ### Budget
 

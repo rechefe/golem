@@ -128,7 +128,7 @@ jobs:
           claude_args: >-
             --model ${{ steps.prep.outputs.model }}
             --max-turns ${{ steps.prep.outputs.turns }}
-            --allowedTools "Read,Glob,Grep,Bash(git show:*),Bash(git log:*),Bash(git branch:*)"
+            --allowedTools "Read,Glob,Grep,Skill,Bash(git show:*),Bash(git log:*),Bash(git branch:*)"
             ${{ steps.prep.outputs.deny && format('--disallowedTools {0}', steps.prep.outputs.deny) || '' }}
             --json-schema '{"type":"object","properties":{"answer":{"type":"array","items":{"type":"string"}}},"required":["answer"]}'
 
@@ -313,19 +313,38 @@ jobs:
             if [ "$dead" != 0 ] || [[ "$created" < "$stale" ]]; then
               gh issue close "$num" -R "$R" --reason "not planned" \
                 --comment "Closed by the nightly evals: this harness issue ended without a merged PR (stuck, blocked, or open for over three days). A new one is filed when the findings call for it." >/dev/null || true
+              # Its PR could never merge now (the fence wants a live issue): close it too.
+              for p in $(gh api "repos/$R/pulls?state=open&per_page=100" --jq ".[] | select(.head.ref | startswith(\"harness/$num-\")) | .number" 2>/dev/null); do
+                gh pr close "$p" -R "$R" --comment "Closed with its harness issue #$num." >/dev/null || true
+              done
               echo "Closed stale harness issue #$num."
             else
               live="$num"
             fi
           done
-          if [ -n "$live" ]; then echo "Harness issue #$live is still open; not filing another." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          if [ -n "$live" ]; then
+            # A run that failed puts the issue back to `status:ready` and nothing else would
+            # retry it: dispatch it again. agent.yaml's 3-attempt cap bounds this, and a stuck
+            # issue is closed above the next night.
+            ready=$(gh api "repos/$R/issues/$live" --jq '[.labels[].name] | index("status:ready") != null' 2>/dev/null || echo false)
+            if [ "$ready" = true ]; then
+              gh issue edit "$live" -R "$R" --remove-label status:ready --add-label status:running >/dev/null || true
+              gh workflow run agent.yaml -R "$R" -f role=harness -f issue="$live"
+              echo "Harness issue #$live: its last run failed; dispatched it again." | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Harness issue #$live is still open; not filing another." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
           last=$(gh api "repos/$R/issues?state=all&labels=harness&per_page=1&sort=created&direction=desc" --jq '.[0] // empty' || true)
           since=$(jq -r '.created_at // empty' <<<"${last:-{\}}")
           [ -n "$since" ] || since=$(jq -r .since scorecard.json)
           jq -r '.body // ""' <<<"${last:-{\}}" > last-harness.md
-          decision=$(python3 -I .github/harness/brief.py scorecard.json metrics "$since" harness.md last-harness.md)
+          if ! decision=$(python3 -I .github/harness/brief.py scorecard.json metrics "$since" harness.md last-harness.md); then
+            echo "brief.py failed; no harness issue tonight." | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
+          fi
           echo "Harness: $decision" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$decision" = file ] || exit 0
+          case "$decision" in file) ;; skip:*) exit 0 ;; *) echo "brief.py said '$decision'"; exit 1 ;; esac
           gh label create harness -R "$R" --color 0e8a16 --force \
             --description "The nightly evals loop's issue for the harness agent" >/dev/null 2>&1 || true
           gh label create harness:owner -R "$R" --color 0e8a16 --force \

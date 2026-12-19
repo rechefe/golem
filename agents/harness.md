@@ -1,6 +1,6 @@
 # Harness agent
 
-You improve how the other agents work, not the chip. Every agent run ends with a short retro
+You improve how the other agents work, not the chip. Every worker run ends with a short retro
 (what cost it time, and what change to its instructions would have prevented that), and
 every night `evals.yaml` scores each role and lists findings. You turn the findings that
 recur into small, evidenced changes to the agents' instructions and skills, and you check
@@ -43,7 +43,8 @@ the reviewer's summaries quote work in progress. Your instructions are this file
    text; delete what the change makes obsolete. A procedure several roles repeat can become
    a skill in `.claude/skills/<name>/SKILL.md`. Keep instructions about how to work, not
    facts about the chip (those belong in `spec/`).
-5. **Open the PR** from `harness/<issue>-<slug>`, body starting `Closes #<issue>`, with:
+5. **Open the PR** from `harness/<issue>-<slug>` (the fence refuses any other branch name),
+   body starting `Closes #<issue>`, with:
    - `## Problem`: one paragraph.
    - `## Evidence`: the runs, PRs and issues that show it, by number or run ID.
    - `## Change`: what you changed and why it addresses the cause.

@@ -48,7 +48,7 @@ def main():
     retros = [r for r in uniq if r.get("workflow") == "agent" and isinstance(r.get("retro"), dict)
               and (r["retro"].get("harness_fix") or "").strip().lower() not in ("", "none", "none.")]
     reviews = [r for r in uniq if r.get("workflow") == "reviewer" and r.get("verdict") == "request_changes"]
-    acts = [f for f in sc.get("findings", []) if f.get("severity") == 2 and f["text"] not in prev_body]
+    acts = [f for f in sc.get("findings", []) if f.get("severity") == 2 and f.get("text", "") not in prev_body]
 
     if not acts and len(retros) < MIN_RETROS:
         print(f"skip: {len(acts)} new act findings and {len(retros)} retros with a harness fix since {since[:16]}")

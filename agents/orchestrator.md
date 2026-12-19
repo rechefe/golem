@@ -38,7 +38,8 @@ pick the smaller change.
    If the count has reached the repo variable `AGENT_RUNS_PER_DAY`, skip steps 4 and 5
    (no new runs today). Steps 2, 3, 6, 7, 8, 9 and 10 cost no agent run and always happen.
 2. **Stuck check**: an issue whose attempt counter (comments starting `Attempt N/3`) reached
-   3 without a merged PR gets `status:stuck`. Then take exactly one of, with a `Decision:`
+   3 without a merged PR gets `status:stuck`. Skip issues labelled `harness`: `evals.yaml`
+   closes those itself. Then take exactly one of, with a `Decision:`
    comment: **rewrite** it into a smaller achievable issue (file it new with `status:ready`,
    close this one and its PR); **split** it into prerequisite issues; or **close** it as not
    worth doing, if no milestone needs it. A new issue starts with a fresh attempt counter.

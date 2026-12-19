@@ -11,12 +11,15 @@
 #  2. CLAUDE.md's owner blocks, between `<!-- owner:begin -->` and `<!-- owner:end -->`
 #     (the lanes, the trust boundary, the weakened-properties rule, secrets), are unchanged.
 #  3. The PR body has an `## Evidence` section that cites at least one run, PR or issue. A
-#     tripwire only (the Closes number would satisfy it): judging the evidence is the
-#     reviewer's harness checklist, item 1.
-#  4. The PR closes an open issue labelled `harness` that `evals.yaml` filed (author
-#     github-actions[bot], which no agent run can post as). The branch prefix is the agent's
-#     own choice, so without this any agent run could name its branch `harness/...` and take
-#     the harness lane.
+#     tripwire only: judging the evidence is the reviewer's harness checklist, item 1.
+#  4. The PR is tied to a live harness dispatch: its body closes (Closes/Fixes/Resolves) an
+#     open issue labelled `harness` and `status:running` that `evals.yaml` filed (author
+#     github-actions[bot], which no agent run can post as), and its branch is
+#     `harness/<that issue>-...`.
+#     Limit, stated plainly: this ties the PR to the dispatch window, not to the run. A worker
+#     run that knows the open harness issue's number could still push `harness/<n>-...` while
+#     that issue is live. The same limit holds for every prefix (PLAN.md, "Lanes"); here the
+#     reviewer's harness checklist is what stands behind it.
 set -uo pipefail
 N="$1"; R="$GITHUB_REPOSITORY"
 MAX_LINES=150; MAX_FILES=5
@@ -47,15 +50,20 @@ if ! grep -qE '(#[0-9]+|actions/runs/[0-9]+|\brun [0-9]{6,})' <<<"$ev"; then
   fail+=("the PR body has no '## Evidence' section citing a run, PR or issue")
 fi
 
-issue=$(grep -oiE '\bcloses #[0-9]+' <<<"$body" | head -n1 | grep -oE '[0-9]+' || true)
+issue=$(grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+' <<<"$body" | head -n1 | grep -oE '[0-9]+$' || true)
+branch=$(jq -r .head.ref <<<"$pr")
 if [ -z "$issue" ]; then
-  fail+=("the PR body has no 'Closes #<issue>' line naming its harness issue")
+  fail+=("the PR body names no harness issue with Closes, Fixes or Resolves #<issue>")
 else
-  meta=$(gh api "repos/$R/issues/$issue" --jq '"\(.state)|\(.user.login)|\([.labels[].name] | index("harness") != null)|\(.pull_request != null)"' 2>/dev/null || echo "error|||")
-  IFS='|' read -r st author labelled ispr <<<"$meta"
-  if [ "$st" != open ] || [ "$author" != "github-actions[bot]" ] || [ "$labelled" != true ] || [ "$ispr" = true ]; then
-    fail+=("#$issue is not an open harness issue filed by evals.yaml (state $st, author $author, harness label $labelled)")
+  meta=$(gh api "repos/$R/issues/$issue" --jq '"\(.state)|\(.user.login)|\([.labels[].name] | index("harness") != null)|\([.labels[].name] | index("status:running") != null)|\(.pull_request != null)"' 2>/dev/null || echo "error||||")
+  IFS='|' read -r st author labelled running ispr <<<"$meta"
+  if [ "$st" != open ] || [ "$author" != "github-actions[bot]" ] || [ "$labelled" != true ] || [ "$running" != true ] || [ "$ispr" = true ]; then
+    fail+=("#$issue is not a live harness issue filed by evals.yaml (state $st, author $author, harness $labelled, running $running)")
   fi
+  case "$branch" in
+    "harness/$issue-"*) ;;
+    *) fail+=("branch '$branch' is not harness/$issue-<slug>") ;;
+  esac
 fi
 
 if [ "${#fail[@]}" -gt 0 ]; then printf '%s\n' "${fail[@]}"; exit 1; fi

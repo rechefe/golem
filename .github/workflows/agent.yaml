@@ -4,8 +4,12 @@
 # Security:
 #  - Runs only when the label was added by an allowed actor AND the issue was written by one,
 #    so text from strangers never becomes a prompt. `workflow_dispatch` skips that `if:`, so
-#    for dispatched runs (rework.yaml, reviewer.yaml, as github-actions[bot]) this rests on
-#    the author checks in those two callers. A new dispatcher must check the author too.
+#    for dispatched runs (rework.yaml, reviewer.yaml, evals.yaml, as github-actions[bot]) this
+#    rests on those callers: the first two check the author, and evals.yaml dispatches only on
+#    an issue it filed itself. A new dispatcher must check the author too.
+#  - `Skill` is allowed here, and only here: skills under `.claude/skills/` are in the harness
+#    lane, so the reviewer and the orchestrator, which gate and steer the agents, never get
+#    the tool that would run one.
 #  - The Claude token lives in the `agents` environment, readable only from `main`.
 #  - claude-code-action re-checks that the actor has write access (bots only via allowed_bots).
 #
@@ -200,7 +204,7 @@ jobs:
           claude_args: >-
             --model ${{ steps.attempt.outputs.model }}
             --max-turns 200
-            --allowedTools "Bash,Read,Edit,Write,Glob,Grep,TodoWrite"
+            --allowedTools "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Skill"
             ${{ steps.lane.outputs.deny && format('--disallowedTools {0}', steps.lane.outputs.deny) || '' }}
             --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["done","blocked"]},"reason":{"type":"string"},"pr":{"type":"string"},"retro":{"type":"object","properties":{"friction":{"type":"string"},"harness_fix":{"type":"string"}},"required":["friction","harness_fix"]}},"required":["outcome","reason"]}'
 
