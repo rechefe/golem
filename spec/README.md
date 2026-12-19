@@ -9,6 +9,7 @@ checks against it; nothing here is inferred from the RTL.
 |---------------|------------------------------------------------|
 | `uart_tx.md`  | UART transmitter (Hardcaml gate block)         |
 | `top.md`      | Tiny Tapeout top level: pin map, clock, reset, synchronisers, pad latency |
+| `seq.md`      | PHY sequencer: the instruction set, the architectural state and the protocol pin array |
 | `emet.md`     | emet: the property language checks are written in (not a block) |
 
 ## Conventions
@@ -180,6 +181,7 @@ turns away, inside one requirement instead of across two.
 | Spec file | Checks                                                            |
 |-----------|-------------------------------------------------------------------|
 | `top.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
+| `seq.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 
 **emet is the default.** A block spec with no row here carries an emet block wherever the tests
 above allow one, so a missing row is not an open question; a row is how a **file-wide**
@@ -255,3 +257,72 @@ syntax for them. Every Statement above fails a test that neither of them touches
 both left the file exactly where it is. A different answer needs a change to emet — an `assume`,
 or a way to name a signal below the top level's own ports — and not a conversion pass over the
 file.
+
+### Why `seq.md` is prose
+
+**By decision, not because nobody has converted it yet**, and reached the same way as `top.md`'s
+row: by applying the five tests above to the *shapes* a `SEQ-*` Statement takes, so that a
+`SEQ-*` requirement written later is decided by the tests too.
+
+Two of the reasons are file-wide and either one alone would carry the row.
+
+**The block's interface is a function of a build parameter.** `N`, the number of sequencers, is a
+build parameter with v1 targeting 4, and PLAN.md keeps it one ("Sequencer count and FIFO depth
+are parameters, so 8x4 tiles (if it arrives) is a config change"). Every per-sequencer signal —
+`pc`, `instr`, `run`, `tick_en`, `stall`, the FIFO handshakes — is therefore `N` wide or `N`
+times a width, and a property about *a* sequencer needs an index. emet has none: both indices of
+a select are integer literals and there is no parameter and no quantifier (`emet.md`,
+"Limitations of v0", "No runtime indexing"), so such a property is either unwritable or is one
+property per literal sequencer index — a property set that is a function of `N`, which is not a
+thing the language can express and not a thing a `unit` block's fixed `in`/`out` widths can
+declare. Test 4, and test 3 for the width. It reaches every requirement in the file but the
+handful whose signals are shared rather than per-sequencer — those that name only `irq_flags`,
+`pin_out`, `pin_oe` or a pin map — and those are covered by the shapes below. `SEQ-IRQ-004` is
+the mixed case the whole-rule decides: its host-clear half names shared ports alone and its
+"the sequencer's set wins" half is quantified over the `N` sequencers, so the requirement keeps
+its Acceptance line whole.
+
+**Almost every Statement's subject or trigger is architectural state, and none of it is a port.**
+`PC`, `X`, `Y`, `OSR`, `ISR`, `osc`, `isc` and every configuration field of `seq.md`'s
+**Configuration registers** tables are internal under any decomposition — the configuration
+fields sit behind the `HST-*` register map and `PC` reaches a port only as the address `PMM-*`
+needs. And what an instruction-semantics Statement triggers on is the *decode* of the presented
+instruction, which reaches a port only as the undecoded word. Test 3.
+
+The remaining shapes, each by its Statement:
+
+- **Pin maps** — which index of which pin space is which pad (`SEQ-PIN-001`), that no index
+  reaches `ATTN`, MISO or a host link pin, that the six output-only pins have no direction
+  (`SEQ-PIN-014`), and that no trace output exists (`SEQ-PIN-015`). Test 1: connectivity, and in
+  the last case the absence of a driver.
+- **Generated-source and netlist checks** — "no flip-flop sits between a synchroniser chain
+  output and the instruction decode that reads it" (`SEQ-IN-003`), the same for the output
+  register (`SEQ-PIN-013`), "no path from `SDEPTH` reaches either chain flip-flop's data, enable,
+  set or reset input" (`SEQ-PIN-011`), and where the input invert cell sits (`SEQ-PIN-009`).
+  Test 1: properties of the design's text, not of a trace.
+- **A backward existential over the trace** — `SEQ-PIN-011`'s cycle-exact condition, which `top.md`
+  hands it in `TOP-SYN-004`'s Acceptance: for every cycle `k` in which the value read changes,
+  *there is an earlier cycle* `j` at which the pad drove it. emet never looks backwards and has
+  no `$past` (`emet.md`, "The execution model"), and style rule 1 says a temporal claim starts at
+  a trigger and looks forward. Test 4.
+- **A reset value holding "until" a named cause** — `SEQ-RST-004` and `SEQ-RST-005`, the two
+  requirements whose signals are shared rather than per-sequencer and which the parameter
+  argument above does not reach. The shape is writable, as `top.md`'s last bullet says: an `at`
+  property anchoring the value plus a value-triggered `stable` that re-arms while it holds. What
+  stops them is the same thing that stops it there — the releases are causes no port names. The
+  release for `pin_out` and `pin_oe` is a pin write by one of `N` sequencers and the release for
+  `irq_flags` is an `IRQ set i` by one of them. Test 3.
+- **A check whose normative home is another file** — `SEQ-RST-004`'s pad-side half is
+  `TOP-RST-002`, `TOP-RST-003` and `TOP-RST-007`, and `SEQ-PIN-009`'s placement of the input
+  invert is `TOP-SYN-005`. Test 5, and the reason both Acceptance lines name where the check
+  lives instead of restating it.
+- **Determinism stated as a relation between two runs** — `SEQ-EXE-006`: two runs that agree on
+  the named inputs agree on the pins. Test 1, the same reason `top.md` gives for a latency stated
+  as a difference between two designs — it compares two traces and so is a property of neither.
+  Every Acceptance line that discharges a check by agreement with the executable reference model
+  (PLAN.md) is the same shape.
+
+So `seq.md` stays in one check language, as `top.md` does, and for overlapping reasons. A
+different answer needs a change to emet — a parameter or a quantifier, and a way to name a signal
+below a block's own ports — and not a conversion pass over the file. The first candidate if that
+ever arrives is `SEQ-RST-005`, whose only obstacle is the release cause.

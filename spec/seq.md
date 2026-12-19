@@ -1,0 +1,1667 @@
+# PHY sequencer (`SEQ`)
+
+Status: **v1, MAS v1.** The programmable core that makes pins move at exact times, its
+instruction set, and the pin array every sequencer drives and reads. The instruction set is
+frozen with MAS v1: after the freeze a protocol is written against this file, so an encoding
+here is permanent in the way a requirement ID is.
+
+Every behaviour in this file traces to the **workload study**, which derived the instruction set
+from five protocols written as pseudo-assembly and recorded each gap as `GAP-<WL>-nnn`. This
+file specifies that result; it does not re-derive it. Where the study and issue #10 disagree,
+issue #10 wins, and the places where they do are named in the Notes that cite them.
+
+**Where the study is, and what citing it means here.** It is not in this directory. The owner
+closed PR #5 without merging it on 2026-09-20 — "not a rejection of the study", but it was
+unmergeable and held the spec slot — and preserved the work on the branch
+`spec/3-workload-study`, where `spec/workloads/` holds `README.md` (the baseline machine **B0**
+and the notation), `uart.md`, `spi.md`, `i2c.md`, `swd.md`, `usb_ls.md` and `summary.md`. Every
+citation below of one of those files, of a `GAP-<WL>-nnn` or of a `Q-nnn` is a citation of that
+branch and of proposal identifiers local to it, never of a requirement. **No Statement and no
+Acceptance line in this file depends on reading it**: the citations record where a decision came
+from, and a reader who never opens the branch reaches the same answer from the requirement text.
+The one place the study is quoted as evidence rather than as provenance is the delay-field table
+under **Observations**, which is filed for the owner and is not a requirement either.
+
+Checks in this file are **prose Acceptance lines throughout**, and that is a decision rather
+than a conversion still pending: `README.md`, "Which files carry emet" carries the row, and
+"Why `seq.md` is prose" under it works the five tests over the shapes a `SEQ-*` Statement takes.
+There is no `unit` block, so nothing here compiles to a monitor.
+
+This file states no **Proof bound** (`README.md`, "Proof obligations"), and needs none: an
+Acceptance line is not a proof obligation and takes no bound, as that section says. Every check
+here is discharged by simulation, by an executable reference model, or by reading the generated
+Verilog.
+
+**Note** paragraphs are explanatory and are never checks, as `README.md` defines them.
+
+## Scope
+
+This file owns:
+
+- the instruction word, the eight opcodes, and every operand field;
+- the architectural state of one sequencer — `PC`, `X`, `Y`, `OSR`, `ISR` and their shift
+  counters — and its reset values;
+- the per-sequencer configuration registers that map instructions onto pins, and the per-pin
+  modes of the protocol pin array, with their encodings and reset values;
+- the synchroniser chains of the thirteen protocol input bits, the depth selection
+  (`TOP-SYN-003`) and what a depth change does (`TOP-SYN-004`), and the input invert
+  (`TOP-SYN-005`);
+- the composition of a pin's final value and direction, which `TOP-LAT-001`'s output register
+  captures.
+
+It does **not** own, and names only across an interface:
+
+| Block   | File / issue | What it owns that this file reads or writes |
+|---------|--------------|----------------------------------------------|
+| `TOP-*` | `top.md`     | The pads, the clock, `clear`, `L_out`, `L_in`, `L_rt`. |
+| `PMM-*` | issue #11    | Instruction memory: 32 words × 16 bits per sequencer, read combinationally at `PC`, the load path, park-and-reload. |
+| `FIF-*` | issue #12    | The TX and RX FIFOs, backpressure, the status bits (`parked`, `stalled` and why, levels, sticky overflow and underflow) and `ATTN`. |
+| `HST-*` | issue #9     | The host SPI link and the register map the configuration registers below are written through, including each one's address and the per-sequencer `run` control. |
+| `MAC-*` | issue #13    | The six MAC-assist units: the tick generator that drives `tick_en`, the stuffer that stalls it, the CRC whose register `MOV` reads, the eight MAC flags, the `maccfg` bits and the deadline timer. |
+
+## Parameters and named constants
+
+| Name | v1 value | Kind | Meaning |
+|------|----------|------|---------|
+| `N` | 4 | Build parameter | Sequencers. USB low speed needs two concurrently (`GAP-USB-008`), and four is the minimum that runs the flagship alongside a second protocol. |
+| `WORDS` | 32 | **Not** a parameter | Instruction words per sequencer. A hard ceiling: `SEQ-ENC-002` spends `JMP`'s whole operand field on `cond[2:0]` + `addr[4:0]`, so a 6-bit address does not fit a 16-bit word (`SEQ-JMP-001`). |
+| `IW` | 16 | **Not** a parameter | Instruction word width in bits. |
+| `PINS` | 16 | **Not** a parameter | Entries in each pin index space (`SEQ-PIN-001`). |
+| `FLAGS` | 8 | **Not** a parameter | IRQ flags (`SEQ-IRQ-001`) and, separately, MAC flags (`SEQ-JMP-005`). |
+
+A **build parameter** is a value the generator takes and the spec quotes a v1 value for; `N` is
+the only one here. Everything else in the table is fixed by the encoding, and changing it is a
+new instruction set rather than a rebuild.
+
+**Note**: 32 words is the ceiling the study already touches — SWD is 28 words — and the two
+escapes are both outside this file: split a program across two sequencers with an `IRQ` handoff
+(`SEQ-IRQ-002`), or use park-and-reload (`PMM-*`, issue #11), which must never be used inside a
+deadline window.
+
+## Interface
+
+**Module name: not fixed by this file**, and deliberately so. This file declares no `unit`
+block (`README.md`, "Which files carry emet"), so no requirement here binds to a Verilog
+module's ports; and four of the five interfaces below belong to block specs that do not exist
+yet (`PMM-*`, `FIF-*`, `HST-*`, `MAC-*`), so fixing a module boundary now would decide them from
+the wrong file. What this table fixes is the **name and width of every signal a `SEQ-*`
+requirement mentions**, which is what `agents/spec.md` asks of an interface table and what a
+designer and a verifier need in order to read the same requirement the same way. How those
+signals are partitioned into Hardcaml modules is the designer's lane.
+
+Signals marked *per sequencer* exist once per sequencer; `s` is the sequencer index, `0` to
+`N-1`.
+
+| Signal | Dir | Width | Peer | Description |
+|--------|-----|-------|------|-------------|
+| `clock` | in | 1 | `TOP-*` | The only clock, rising edge (`TOP-CLK-001`). |
+| `clear` | in | 1 | `TOP-*` | Synchronous reset, active high (`TOP-RST-001`). |
+| `prot_in` | in | 13 | `TOP-*` | The raw protocol pin inputs, straight from the ports with no cell between (`TOP-SYN-001`): `prot_in[7:0]` = `uio_in[7:0]`, `prot_in[12:8]` = `ui_in[7:3]`. |
+| `pin_out` | out | 14 | `TOP-*` | Final pin values, captured by `TOP-LAT-001`'s output register: `pin_out[7:0]` → `uio_out[7:0]`, `pin_out[13:8]` → `uo_out[1]`, `uo_out[2]`, `uo_out[4]`, `uo_out[5]`, `uo_out[6]`, `uo_out[7]`, in that order. |
+| `pin_oe` | out | 8 | `TOP-*` | Final output enables → `uio_oe[7:0]`. 1 = drive. |
+| `pc` | out | 5 | `PMM-*` | *Per sequencer.* The instruction address. |
+| `instr` | in | 16 | `PMM-*` | *Per sequencer.* The instruction word stored at `pc`, read combinationally. |
+| `run` | in | 1 | `HST-*` | *Per sequencer.* 1 = the sequencer retires instructions (`SEQ-EXE-005`). |
+| `tick_en` | in | 1 | `MAC-*` | *Per sequencer.* 1 = this edge is a tick edge (`SEQ-EXE-001`). |
+| `stall` | out | 4 | `FIF-*` | *Per sequencer.* The stall cause, one bit per cause: `stall[0]` tick, `stall[1]` delay, `stall[2]` wait, `stall[3]` fifo (`SEQ-EXE-004`). |
+| `tx_data` | in | 32 | `FIF-*` | *Per sequencer.* The word at the head of the TX FIFO. |
+| `tx_empty` | in | 1 | `FIF-*` | *Per sequencer.* |
+| `tx_pop` | out | 1 | `FIF-*` | *Per sequencer.* 1 at an edge at which the sequencer takes `tx_data`. |
+| `rx_data` | out | 32 | `FIF-*` | *Per sequencer.* The word the sequencer pushes. |
+| `rx_full` | in | 1 | `FIF-*` | *Per sequencer.* |
+| `rx_push` | out | 1 | `FIF-*` | *Per sequencer.* 1 at an edge at which the sequencer pushes `rx_data`. |
+| `irq_flags` | out | 8 | `HST-*`, `FIF-*` | The eight IRQ flags, shared by every sequencer and readable by the host (`SEQ-IRQ-001`). |
+| `irq_host_clr` | in | 8 | `HST-*` | Host clears of the IRQ flags (`SEQ-IRQ-004`). |
+| `mac_flags` | in | 8 | `MAC-*` | The eight MAC flags (`SEQ-JMP-005`). |
+| `mac_crc` | in | 32 | `MAC-*` | The CRC/LFSR register, zero-extended (`SEQ-MOV-002`). |
+| `maccfg_data` | out | 5 | `MAC-*` | *Per sequencer.* The value a `SET`/`OUT` to `maccfg` writes (`SEQ-OUT-003`). |
+| `maccfg_we` | out | 1 | `MAC-*` | *Per sequencer.* 1 at the edge at which `maccfg_data` is written. |
+| `cfg_*` | in | — | `HST-*` | The configuration registers of the next section. |
+
+**Note**: `prot_in` is the raw pad value and not a synchronised one, because the synchroniser
+chains are inside this block: `TOP-SYN-003` makes the depth of all thirteen protocol input bits
+selectable and puts the configuration field here, and `TOP-SYN-001` requires the chain's first
+flip-flop to take the input port with no logic in between — so the port a chain's first stage
+sits on is this block's.
+
+**Note**: the host link's `CSn`, `SCK`, `MOSI` and `MISO` (`TOP-PIN-002`) and `ATTN`
+(`TOP-PIN-003`) appear nowhere above. No sequencer reads or drives them, which is the positive
+half of `TOP-PIN-002`'s and `TOP-PIN-003`'s Acceptance lines.
+
+## Configuration registers
+
+Every field below is written by the host through the `HST-*` register map, which owns each
+one's address and the byte order it arrives in. This file owns the field's name, its width, its
+encoding and its reset value.
+
+**Per sequencer** — these map an instruction's pin operands onto the pin index spaces:
+
+| Field | Bits | Reset | Encoding |
+|-------|------|-------|----------|
+| `OUT_BASE` | 4 | 0 | First pin of the `OUT` group, an index into the pin spaces. |
+| `OUT_WIDTH` | 4 | 0 | Pins in the `OUT` group, 0 to 15. 0 = the group is empty. |
+| `SET_BASE` | 4 | 0 | First pin of the `SET` group. |
+| `SET_WIDTH` | 4 | 0 | Pins in the `SET` group, 0 to 15. |
+| `IN_BASE` | 4 | 0 | Rotation of the input pin space for `IN pins` and `MOV …, pins`. |
+| `IN_WIDTH` | 4 | 0 | Readable bits of the rotated input value, 0 to 15. |
+| `SIDE_BASE` | 4 | 0 | First pin of the side-set group. |
+| `SIDE_WIDTH` | 3 | 0 | Bits of `instr[12:8]` the side-set takes, 0 to 5. Values 6 and 7 are reserved (`SEQ-ENC-008`). |
+| `SIDE_PINDIRS` | 1 | 0 | 0 = the side-set writes pin values; 1 = it writes pin directions. |
+| `OSR_DIR` | 1 | 0 | `OSR` shift direction: 0 = right (LSB first), 1 = left (MSB first). |
+| `ISR_DIR` | 1 | 0 | `ISR` shift direction, same encoding. |
+| `PULL_THRESH` | 5 | 0 | Autopull threshold in bits, 1 to 32, with 0 encoding 32. |
+| `PUSH_THRESH` | 5 | 0 | Autopush threshold in bits, 1 to 32, with 0 encoding 32. |
+| `AUTOPULL` | 1 | 0 | 1 = autopull enabled (`SEQ-REG-005`). |
+| `AUTOPUSH` | 1 | 0 | 1 = autopush enabled (`SEQ-REG-006`). |
+
+**Per pin of the protocol pin array** — these are not per sequencer; one pin has one mode
+whichever sequencer drives or reads it:
+
+| Field | Instances | Bits each | Reset | Encoding |
+|-------|-----------|-----------|-------|----------|
+| `OD` | 8 — `uio[7:0]` | 1 | 0 | 1 = open drain (`SEQ-PIN-007`). |
+| `OINV` | 14 — every pin of the output pin space that exists | 1 | 0 | 1 = output invert (`SEQ-PIN-008`). |
+| `IINV` | 13 — every pin of the input pin space that exists | 1 | 0 | 1 = input invert (`SEQ-PIN-009`). |
+| `SDEPTH` | 13 — the same thirteen | 1 | 0 | Synchroniser depth: **0 = depth 2, 1 = depth 1** (`SEQ-PIN-010`). |
+
+**Every configuration bit in both tables resets to 0** (`SEQ-RST-003`). The encodings above are
+chosen so that the all-zero state is the safe one: no pin driven, no group populated, no invert,
+no open drain, depth 2 (`TOP-SYN-003` requires depth 2 out of reset), both shift registers
+LSB-first, both thresholds 32 and both automatic transfers off.
+
+## Definitions
+
+- *Edge e*, *value at edge e*, *cycle c*, *pad*: as `README.md` and `top.md`, "Definitions"
+  define them for `clk`. `clock` here is that `clk` (`TOP-CLK-001`).
+- *Tick edge* of sequencer `s`: an edge at which `clear = 0`, `run = 1` and `tick_en = 1` are
+  all sampled. Ticks are counted in tick edges and never in cycles; where the tick generator
+  holds `tick_en` at 1, a tick edge is every edge and a tick is one cycle.
+- *Presented instruction*: the instruction word `instr` carries while `pc` holds the
+  sequencer's `PC`. The read is combinational (`PMM-*`), so the presented instruction is a
+  function of `PC` alone.
+- *Applied*: an instruction is applied at the tick edge at which its state effects take place
+  (`SEQ-EXE-001`). "An instruction applied at edge `e`" always means a tick edge.
+- *Blocked*: the presented instruction cannot be applied at this tick edge, for one of the two
+  blocking causes `SEQ-EXE-004` names — `stall[2]`, a `WAIT` whose condition is false or an
+  `IRQ … wait` whose flag is still set, or `stall[3]`, a FIFO access that cannot proceed. The
+  other two causes that table lists are not blocking: they are the absence of a tick edge and the
+  previous instruction's delay.
+- *Group*: one of the four windows into the pin index spaces that the configuration registers
+  define — `OUT`, `SET`, `IN` and side-set.
+- *Group pin k* of a group with base `b` and width `w`: the pin at index `(b + k) mod 16`, for
+  `k` in `0 .. w-1`. A group of width 0 has no pins.
+
+## Pin index spaces
+
+Every base and every pin index in an instruction addresses one of two 16-entry spaces. The
+spaces agree on `uio`, which is the only hardware that is both an input and an output.
+
+**Input pin space** — what `IN pins`, `MOV …, pins`, `JMP pin` and `WAIT …, pin` read:
+
+| Index | Pin | Index | Pin |
+|-------|-----|-------|-----|
+| 0 … 7 | `uio_in[0]` … `uio_in[7]` | 11 | `ui_in[6]` |
+| 8 | `ui_in[3]` | 12 | `ui_in[7]` |
+| 9 | `ui_in[4]` | 13 … 15 | **no pin** |
+| 10 | `ui_in[5]` | | |
+
+**Output pin space** — what `OUT pins`, `SET pins`, `MOV pins`, the three `pindirs` forms and
+the side-set write:
+
+| Index | Pin | Index | Pin |
+|-------|-----|-------|-----|
+| 0 … 7 | `uio[0]` … `uio[7]` | 11 | `uo_out[5]` |
+| 8 | `uo_out[1]` | 12 | `uo_out[6]` |
+| 9 | `uo_out[2]` | 13 | `uo_out[7]` |
+| 10 | `uo_out[4]` | 14 … 15 | **no pin** |
+
+`uo_out[0]` is `ATTN` and `uo_out[3]` is MISO (`TOP-PIN-003`, `TOP-PIN-002`); neither is in
+either space, which is why the output space skips them and holds fourteen pins rather than
+sixteen.
+
+## Requirements
+
+### SEQ-EXE-001 — One instruction per tick
+
+**Statement**: the presented instruction of a running sequencer is applied at the first tick
+edge at which it is not blocked, and at exactly one tick edge. At that edge, and at no other
+edge, every state effect this file gives that instruction takes place: the `PC` update, the
+writes to `X`, `Y`, `OSR`, `ISR` and their shift counters, the pin and pin-direction writes, the
+FIFO transfer, the IRQ flag write and the `maccfg` write. No instruction has a second stage and
+none is applied partially.
+
+**Acceptance**: a cocotb test runs each of the eight opcodes with `tick_en` held at 1, `run` =
+1 and nothing blocking, and observes every state effect of each one at exactly one edge, one
+edge after the preceding instruction's last delay tick edge; and the reference model of
+`SEQ-EXE-006` applies each instruction at that same edge.
+
+**Note**: this is the owner's "every instruction retires in exactly one cycle" (issue #10),
+counted in tick edges rather than clock edges. The two readings coincide exactly where
+`tick_en` is 1 at every edge, and they must be distinguished because three of the five workloads
+need a tick longer than a cycle: I2C's is 12 cycles, UART's at 115200 baud is 52, and USB low
+speed's is 4. SPI's and SWD's are one cycle, which is the same thing as the tick generator
+bypassed. The tick generator `MAC-CLK-001` supplies `tick_en`, the stuffer gates it
+(`MAC-STF-001`), and both are `MAC-*` (issue #13); the sequencer counts ticks and never cycles.
+Reading "cycle" literally would delete the tick divider, and with it the three programs above —
+and the study is the input this issue names as primary.
+
+**Note**: two writes are not applied here, and both for the same reason — they have to happen
+even when the instruction is blocked. The side-set is one (`SEQ-ENC-005`) and the flag write of
+an `IRQ` with `wait` = 1 is the other (`SEQ-IRQ-003`); each lands at the instruction's first tick
+edge instead, and each lands there once.
+
+### SEQ-EXE-002 — `PC` advances by one, wrapping at `WORDS`
+
+**Statement**: at the tick edge at which an instruction is applied, `PC` becomes `(PC + 1) mod
+32`, except where `SEQ-JMP-001` gives it a branch target instead. `PC` changes at no other edge
+and by no other amount; there is no wrap register, no skip and no instruction longer than one
+word.
+
+**Acceptance**: a program of 32 `MOV y, y` instructions, started at `PC` = 0 with no delay,
+visits `pc` = 0, 1, … 31, 0 on consecutive tick edges and nothing else; and a `MOV y, y` at
+`PC` = 31 is followed by `pc` = 0.
+
+**Note**: an address beyond 31 is not writable — `addr` is 5 bits (`SEQ-JMP-001`) — so the wrap
+is the only way to leave word 31, and every program in `spec/workloads/` ends in an explicit
+`jmp` rather than relying on it.
+
+### SEQ-EXE-003 — Delay ticks
+
+**Statement**: for an instruction applied at tick edge `k` whose delay field decodes to `d`
+(`SEQ-ENC-003`), no instruction is applied at the `d` tick edges following `k`, and `PC`, `X`,
+`Y`, `OSR`, `ISR`, both shift counters, every pin value and direction, every IRQ flag and
+`maccfg` are unchanged at each of them. The next instruction is applied at the `(d+1)`-th tick
+edge after `k` unless it is blocked there. An instruction therefore occupies `d + 1` tick edges.
+
+**Acceptance**: `MOV y, y [d]` for every `d` the field can hold at each `SIDE_WIDTH` from 0 to 5
+advances `pc` once every `d + 1` tick edges, and `stall[1]` is 1 at exactly the `d` tick edges
+between.
+
+**Note**: the delay is spent *after* the instruction's effects and before the next
+instruction's, which is what makes a program's waveform readable off its source: `set pins, 0`
+followed by `set x, 7 [6]` drives the pin at the first tick of the pair and holds it for the
+seven ticks that follow, which is `uart.md`'s 8-tick start bit.
+
+### SEQ-EXE-004 — The four stall causes, and no fifth
+
+**Statement**: at every edge at which `clear = 0` and `run = 1` are sampled and no instruction
+is applied, exactly one bit of `stall` is 1, and it is the first of these that holds:
+
+| Bit | Cause | Holds when |
+|-----|-------|-----------|
+| `stall[0]` | tick | `tick_en = 0`. |
+| `stall[1]` | delay | A delay tick of `SEQ-EXE-003` is outstanding. |
+| `stall[2]` | wait | The presented instruction is a `WAIT` whose condition is false (`SEQ-WAI-002`), or an `IRQ` with `wait` = 1 whose flag has not been cleared (`SEQ-IRQ-003`). |
+| `stall[3]` | fifo | The presented instruction is a blocking FIFO access that cannot proceed (`SEQ-FIO-002`, `SEQ-FIO-003`, `SEQ-OUT-004`, `SEQ-REG-006`). |
+
+At every edge at which an instruction is applied, and at every edge at which `clear = 1` or
+`run = 0` is sampled, `stall = 4'b0000`. No other condition stops a
+sequencer: there is no fetch stall, no pipeline bubble, no memory wait state and no
+arbitration between sequencers for a pin or a MAC unit.
+
+**Acceptance**: over a directed cocotb test that reaches each of the four causes and over a
+randomised one, `stall` is one-hot at every edge at which the sequencer is running and applies
+no instruction, zero at every other edge, and the bit set is the first one in the table
+above whose condition holds; and no trace of the reference model of `SEQ-EXE-006` stops a
+sequencer for any other reason. The `stalled` status bit a host reads is `FIF-*` (issue #12) and
+is checked there.
+
+**Note**: the owner pinned three stalls — "an explicit `delay`/`WAIT`, a blocking FIFO access,
+and the bit stuffer's tick stall" (issue #10). `stall[0]` is that third one: the stuffer stalls
+the sequencer by withholding `tick_en` (`MAC-STF-001`), so from here it is indistinguishable
+from the tick divider's ordinary gaps between ticks, and one bit covers both. The fourth bit in
+the table is the split of "an explicit `delay`/`WAIT`" into its two halves, which are observable
+apart and have different causes: a delay is the program's own arithmetic and a `WAIT` is the
+far end's.
+
+**Note**: the priority order is what makes the one-hot true rather than merely intended. A
+`WAIT` whose condition is false during a gap between ticks satisfies two rows at once, and
+without an order both bits or neither would be defensible.
+
+**Note**: `IRQ … wait` is classified as a wait and not as a fifth cause because it is a `WAIT`
+on an IRQ flag fused into the instruction that sets it; `SEQ-IRQ-003` says so where the
+instruction is specified.
+
+### SEQ-EXE-005 — A sequencer retires nothing while `run` is 0
+
+**Statement**: at every edge at which `run = 0` or `clear = 1` is sampled, no instruction is
+applied: `PC`, `X`, `Y`, `OSR`, `ISR` and both shift counters hold, no pin value or direction
+changes, no FIFO transfer occurs, no IRQ flag changes and `maccfg_we` is 0. `run` resets to 0
+(`SEQ-RST-001`), so a sequencer runs nothing until the host starts it.
+
+**Acceptance**: with a program loaded and `run` = 0, `pc`, `pin_out`, `pin_oe`, `irq_flags`,
+`tx_pop`, `rx_push` and `maccfg_we` are unchanged over an arbitrary number of edges whatever
+`instr`, `tick_en` and `prot_in` do; and `pc` first changes at the first tick edge after `run`
+rises. The register that drives `run`, and the `parked` status that reports it, are `HST-*`
+(issue #9) and `FIF-*` (issue #12).
+
+**Note**: `run` = 0 out of reset is what keeps `TOP-RST-002` and `TOP-RST-003` true — `uio_oe`
+and `uio_out` are 0 "until a `SEQ-*` pin-configuration write enables an output" — on a chip
+whose instruction memory has no defined reset contents (`PMM-*`, issue #11). A sequencer that
+ran out of reset would execute whatever the memory powered up holding.
+
+### SEQ-EXE-006 — A program's pin waveform is computable from its source
+
+**Statement**: the sequence of values on `pin_out` and `pin_oe` is a function of the program in
+instruction memory, the configuration registers, `run`, `tick_en`, `prot_in`, the FIFO
+interface, `irq_host_clr` and the MAC inputs, and of nothing else. Two runs of a sequencer that
+agree on all of those at every edge agree on `pin_out` and `pin_oe` at every edge. No
+instruction's timing depends on a value this file does not name, on the history of another
+sequencer except through `irq_flags`, or on arbitration.
+
+**Acceptance**: an executable reference model (PLAN.md) that implements this file's instruction
+semantics and nothing else agrees with the RTL on `pin_out`, `pin_oe`, `pc`, `stall`, `tx_pop`,
+`rx_push`, `rx_data`, `irq_flags` and `maccfg_we` at every edge, over a set of programs that
+between them execute every opcode, every `JMP` condition, every destination and source of the
+tables below and every stall cause, and over randomised programs, configurations and input
+traces.
+
+**Note**: this is the requirement the whole block exists for — "a program's pin waveform must
+be computable from its source alone. Anything weaker and no protocol timing requirement is
+provable, only testable" (issue #10). It is stated as determinism against the named inputs
+rather than as "the waveform is the program's", because three of those inputs are genuinely
+external (`prot_in`, the FIFO interface and the MAC inputs) and a protocol program's waveform
+depends on the far end through them by design.
+
+**Note**: it is also the requirement that forbids the conveniences a larger core would have.
+Two sequencers driving one pin would make a waveform depend on the other sequencer's program;
+`SEQ-PIN-006` admits that case and makes it deterministic rather than leaving it out of
+contract.
+
+### SEQ-ENC-001 — The instruction word
+
+**Statement**: an instruction is 16 bits: `instr[15:13]` is the opcode, `instr[12:8]` is the
+delay/side-set field, and `instr[7:0]` is the operand field. Every opcode uses all eight
+operand bits or declares the unused ones don't-care (`SEQ-ENC-008`); there is no second word
+length, no prefix and no escape encoding.
+
+**Acceptance**: the reference model of `SEQ-EXE-006` decodes every one of the 65 536 words, and
+for each one the RTL applies the same effects; no word decodes to an exception, a trap or a
+stall other than the four causes of `SEQ-EXE-004`.
+
+### SEQ-ENC-002 — The opcode map
+
+**Statement**: `instr[15:13]` selects the instruction:
+
+| `instr[15:13]` | Mnemonic | Operand field `instr[7:0]` | Specified by |
+|----------------|----------|----------------------------|--------------|
+| `3'd0` | `JMP cond, addr` | `cond[2:0]` = `instr[7:5]`, `addr[4:0]` = `instr[4:0]` | `SEQ-JMP-001` |
+| `3'd1` | `WAIT pol, src, idx` | `pol` = `instr[7]`, `src[1:0]` = `instr[6:5]`, `idx[4:0]` = `instr[4:0]` | `SEQ-WAI-001` |
+| `3'd2` | `IN src, n` | `src[2:0]` = `instr[7:5]`, `n[4:0]` = `instr[4:0]` | `SEQ-IN-001` |
+| `3'd3` | `OUT dst, n` | `dst[2:0]` = `instr[7:5]`, `n[4:0]` = `instr[4:0]` | `SEQ-OUT-001` |
+| `3'd4` | `PUSH` / `PULL` | `dir` = `instr[7]`, `ifx` = `instr[6]`, `block` = `instr[5]`, `instr[4:0]` don't-care | `SEQ-FIO-001` |
+| `3'd5` | `MOV dst, op src` | `dst[2:0]` = `instr[7:5]`, `op[1:0]` = `instr[4:3]`, `src[2:0]` = `instr[2:0]` | `SEQ-MOV-001` |
+| `3'd6` | `IRQ` | `clear` = `instr[7]`, `wait` = `instr[6]`, `i[2:0]` = `instr[5:3]`, `instr[2:0]` don't-care | `SEQ-IRQ-001` |
+| `3'd7` | `SET dst, imm` | `dst[2:0]` = `instr[7:5]`, `imm[4:0]` = `instr[4:0]` | `SEQ-SET-001` |
+
+**Acceptance**: the reference model and the RTL agree on which of the eight behaviours each
+value of `instr[15:13]` selects, for every value of the other thirteen bits.
+
+**Note**: the encoding is full — eight opcodes in three bits, with no spare — which is why the
+freeze matters. A ninth instruction is a new instruction set, not an addition.
+
+**Note**: `nop [d]` is an assembler alias for `JMP always, PC+1 [d]` and not an opcode, which is
+how the study's `README.md` defines it. The Acceptance lines below write `MOV y, y` where they
+want an instruction with no effect at all; `nop` would do as well, both advancing `PC` by one,
+and `MOV y, y` is written out so that no Acceptance line rests on an alias this file does not
+define (**What this file does not specify**).
+
+### SEQ-ENC-003 — The delay/side-set field splits by `SIDE_WIDTH`
+
+**Statement**: let `w` = `SIDE_WIDTH`. The field `instr[12:8]` splits into a side-set value of
+the top `w` bits, `instr[12 : 13-w]`, and a delay of the remaining `5-w` bits,
+`instr[12-w : 8]`. With `w` = 0 there is no side-set value and the delay is `instr[12:8]`, 0 to
+31. With `w` = 5 the side-set value is the whole field and the delay is 0. The delay `d` is the
+unsigned value of its bits and the instruction occupies `d + 1` tick edges (`SEQ-EXE-003`).
+
+**Acceptance**: for each `w` from 0 to 5, an instruction whose field holds a known value drives
+the side-set pins with the top `w` bits of it (`SEQ-ENC-005`) and delays by the bottom `5-w`
+bits; the same word at a different `w` delays and side-sets differently, and nothing else about
+it changes.
+
+**Note**: the study proposes 5 bits of delay and issue #10 asks whether any of the five
+programs needs more than 15 ticks. None does — the largest delay written in
+`spec/workloads/` is `[11]` in `usb_ls.md`, at `SIDE_WIDTH` = 0 — so a 4-bit field would carry
+every program and free `instr[12]` for a 6-bit `JMP` address and 64-word programs. The encoding
+is **not** changed on that evidence here, because issue #10 reserves it to the owner; the
+evidence is filed as its own issue and this file specifies the 32-word version meanwhile.
+
+**Note**: side-set takes the *top* bits so that a given `SIDE_WIDTH` leaves the delay in the low
+bits whatever `w` is, which is what lets `JMP pin` reuse the field as `{pol, —, i[2:0]}`
+(`SEQ-ENC-006`) with the polarity where the side-set's most significant bit would be.
+
+### SEQ-ENC-004 — The delay/side-set field of an opcode that uses it
+
+**Statement**: every opcode except the two conditional branches of `SEQ-ENC-006` reads
+`instr[12:8]` as `SEQ-ENC-003` splits it. `JMP` with a condition other than `pin` or `macflag`,
+`WAIT`, `IN`, `OUT`, `PUSH`/`PULL`, `MOV`, `IRQ` and `SET` all carry both a delay and a
+side-set.
+
+**Acceptance**: for each of those opcodes a program that writes a known side-set value and a
+known delay produces both, with the instruction's own effect unchanged; in particular
+`pull block side 1` drives the side-set pins at its first tick edge whether or not it blocks
+(`SEQ-ENC-005`).
+
+### SEQ-ENC-005 — The side-set is written at the instruction's first tick edge
+
+**Statement**: for an instruction whose predecessor was applied at tick edge `k` with delay `d`,
+the side-set write of `SEQ-PIN-004` takes place at tick edge `k + d + 1` — the instruction's
+first tick edge — whether or not the instruction is blocked there, and at that edge only. A
+blocked instruction does not repeat its side-set write at the later tick edges it spends
+blocked. An instruction at `SIDE_WIDTH` = 0 writes no side-set. For an instruction that has no
+predecessor at this `PC` — the first after `run` rises, and the one at a `PC` the deadline
+timer loaded (`MAC-TMR-001`) — "its first tick edge" is the first tick edge at which it is the
+presented instruction.
+
+**Acceptance**: `pull block side 1` on an empty TX FIFO drives the side-set pins at its first
+tick edge and holds them for the whole stall, changing them at no later edge of it; and the
+same instruction on a non-empty FIFO drives them at the same edge relative to its predecessor.
+
+**Note**: this is what `i2c.md` and `spi.md` need and the reason it is a requirement rather than
+an implementation detail. `pull block side 1` in `i2c.md` must take SCL low at its own tick even
+while the pull stalls, because the slave is entitled to stretch the clock there; and `spi.md`'s
+whole argument rests on SCK changing in the same tick as MOSI.
+
+**Note**: a blocked instruction's side-set is written once and not per tick edge, so a side-set
+that *changes* a pin during a stall is not writable. Nothing in the five programs wants one, and
+a repeated write would be indistinguishable from a held value anyway — the distinction is
+observable only through `TOP-LAT-001`'s register enable, which no requirement reads.
+
+### SEQ-ENC-006 — `JMP pin` and `JMP macflag` carry neither a delay nor a side-set
+
+**Statement**: where `instr[15:13]` is `3'd0` and `cond` selects `pin` or `macflag`
+(`SEQ-JMP-002`), the field `instr[12:8]` is not a delay and not a side-set. It is read as
+`{pol, —, i[2:0]}`: `pol` = `instr[12]`, `i` = `instr[10:8]`, and `instr[11]` is don't-care
+(`SEQ-ENC-008`). Such an instruction has a delay of 0, writes no side-set value, and leaves
+every pin of the side-set group holding the value it already had, at every `SIDE_WIDTH`.
+
+**Acceptance**: with `SIDE_WIDTH` = 1 and a side-set group covering a driven pin, a
+`JMP pin` instruction leaves that pin unchanged across its tick edge and occupies exactly one
+tick edge, for all 32 values of `instr[12:8]`; and the branch it takes is the one `pol` and `i`
+as read above select, not the one a delay or side-set reading would give.
+
+**Note**: issue #10 asks what an encoding that tries to carry both means, and the answer is that
+there is no such encoding — the bits are the index and the polarity, so a delay or a side-set
+written there is silently *read as* a polarity and a pin index. `jmp pin SDA [3] side 1` at
+`SIDE_WIDTH` = 1 assembles to `instr[12] = 1` and `instr[10:8] = 3'd3`, which the hardware
+executes as "branch if input pin 3 reads 1" — a branch on the wrong pin with the wrong polarity,
+no delay and no side-set change. Rejecting it is the assembler's job; there is nothing for the
+hardware to reject, and inventing an illegal-instruction trap would add a stall cause
+`SEQ-EXE-004` does not have.
+
+**Note**: this is `GAP-I2C-003`, the third of the four departures from PIO that the study's
+`summary.md` lists, and the reason the index is in the instruction rather than in a configured
+register: `i2c.md`
+has `wait 1, pin SCL` and `jmp pin SDA` live four ticks apart, and a single configured "the JMP
+pin" cannot serve both. `SEQ-JMP-004` carries the cost that pays for it.
+
+**Note**: `instr[11]` is don't-care rather than reserved because `SEQ-ENC-007` would otherwise
+turn a `JMP pin` with a stray bit into a no-operation, which changes control flow. A don't-care
+bit changes nothing, which is the weaker and therefore safer answer for a field a mis-assembled
+delay lands in.
+
+### SEQ-ENC-007 — A reserved field value is a no-operation
+
+**Statement**: where a field of the presented instruction, or the `SIDE_WIDTH` configuration
+field, holds a value this file marks
+**reserved**, the instruction is applied as `SEQ-EXE-001` requires, occupies `d + 1` tick edges,
+writes its side-set, updates `PC` by `SEQ-EXE-002`, and changes no other state. It does not
+stall, trap, or leave any register, pin, FIFO, IRQ flag or `maccfg` write in an unspecified
+state. Where the reserved value is `SIDE_WIDTH`'s, `d` is 0 and no side-set is written, there
+being no reading of a five-bit field that gives six side-set bits. The reserved values are
+exactly these:
+
+| Field | Reserved values | Named by |
+|-------|-----------------|----------|
+| `WAIT` `src` | `2'd3` | `SEQ-WAI-001` |
+| `IN` `src` | `3'd4` … `3'd7` | `SEQ-IN-002` |
+| `OUT`/`SET` `dst` | `3'd6`, `3'd7` | `SEQ-OUT-003` |
+| `MOV` `dst` | `3'd6`, `3'd7` | `SEQ-MOV-003` |
+| `MOV` `src` | `3'd7` | `SEQ-MOV-002` |
+| `MOV` `op` | `2'd3` | `SEQ-MOV-004` |
+| `SIDE_WIDTH` | `3'd6`, `3'd7` | `SEQ-ENC-008` |
+
+**Acceptance**: for every reserved value in the table, the instruction changes `PC` and nothing
+else that this file names, and `stall` is 0 at the edge it is applied; the reference model of
+`SEQ-EXE-006` agrees. A design that stalls, traps or writes a register on any of them fails.
+
+**Note**: defined rather than undefined because `SEQ-EXE-006` is the block's point. "Undefined"
+would mean a program whose waveform is not computable from its source as soon as a single
+mis-assembled bit reaches instruction memory, and instruction memory has no defined reset
+contents (`PMM-*`).
+
+**Note**: a no-operation and not a trap because a trap is a stall, and `SEQ-EXE-004` enumerates
+the stalls. The deadline timer's trap (`MAC-TMR-001`) is a `PC` load and not a stall, and it is
+`MAC-*`'s.
+
+### SEQ-ENC-008 — Don't-care bits
+
+**Statement**: these bits of the presented instruction and of the configuration are don't-care:
+both of their values decode identically and neither is reserved. No requirement in this file
+reads them.
+
+| Position | Condition | Why |
+|----------|-----------|-----|
+| `instr[4:0]` | opcode `3'd4` (`PUSH`/`PULL`) | The operand needs three bits. |
+| `instr[2:0]` | opcode `3'd6` (`IRQ`) | The operand needs five bits. |
+| `instr[11]` | opcode `3'd0`, `cond` = `pin` or `macflag` | `SEQ-ENC-006`: the field holds `{pol, —, i[2:0]}` in five bits. |
+| `idx[4]` | `WAIT`, `src` = `pin` | The input pin space has 16 entries. |
+| `idx[4:3]` | `WAIT`, `src` = `irq` or `macflag` | There are 8 flags of each kind. |
+| `SIDE_WIDTH[2:0]` = `3'd6`, `3'd7` | — | **Not** don't-care: reserved, and `SEQ-ENC-007` makes every instruction a no-operation while one is selected. |
+
+**Acceptance**: for each row but the last, the two values of the named bit produce identical
+traces of `pin_out`, `pin_oe`, `pc`, `stall`, `tx_pop`, `rx_push`, `rx_data`, `irq_flags` and
+`maccfg_we`; for the last, every instruction behaves as `SEQ-ENC-007` requires while
+`SIDE_WIDTH` holds 6 or 7.
+
+**Note**: `SIDE_WIDTH` is the one reserved *configuration* value rather than instruction field,
+and its effect is file-wide rather than per instruction, which is why it is called out in both
+tables. Six side-set bits do not exist in a five-bit field, so there is no reading of it that
+splits the field at all.
+
+### SEQ-REG-001 — `PC`
+
+**Statement**: each sequencer has a 5-bit program counter `PC`, driven to `PMM-*` on `pc`. It
+addresses the sequencer's own 32 instruction words and no other sequencer's. It is written only
+by `SEQ-EXE-002`, by `SEQ-JMP-001`, by reset (`SEQ-RST-001`) and by the deadline timer's trap
+(`MAC-TMR-001`, issue #13); no instruction in this file reads it as data and none computes a
+target from it.
+
+**Acceptance**: `pc` is 5 bits wide in the generated Verilog, each sequencer's `pc` addresses
+its own instruction memory, and no `SEQ-*` instruction writes `PC` with a value that is not the
+increment of `SEQ-EXE-002` or the `addr` field of `SEQ-JMP-001`.
+
+### SEQ-REG-002 — `X` and `Y`
+
+**Statement**: each sequencer has two 32-bit scratch registers `X` and `Y`. They are written by
+`SET` (`SEQ-SET-001`), by `OUT` (`SEQ-OUT-003`), by `MOV` (`SEQ-MOV-003`), by the post-decrement
+of `JMP x--` (`SEQ-JMP-003`) and by reset (`SEQ-RST-002`), and by nothing else. They are read by
+`IN` (`SEQ-IN-002`), by `MOV` (`SEQ-MOV-002`) and by the four `JMP` conditions that name them
+(`SEQ-JMP-002`). There is no third scratch register, no stack and no data memory.
+
+**Acceptance**: `X` and `Y` are 32 bits wide in the generated Verilog, and a cocotb test writes
+each by every route above and reads it back by every route above with no truncation; the
+reference model of `SEQ-EXE-006` agrees on both at every edge.
+
+**Note**: two is what all five workloads need. `usb_ls.md` wanted a third only in the
+software-only variant the MAC units replace.
+
+### SEQ-REG-003 — `OSR` and its shift counter
+
+**Statement**: each sequencer has a 32-bit output shift register `OSR` and a 6-bit output shift
+counter `osc` holding 0 to 32. `osc` counts the bits shifted out of `OSR` since it was last
+loaded: a load (`SEQ-FIO-003`, `SEQ-REG-005`, `SEQ-MOV-003`) sets it to 0, and an `OUT …, n`
+sets it to `min(osc + n, 32)`. `OSR` shifts in the direction `OSR_DIR` selects, zeros entering
+the vacated bits.
+
+**Acceptance**: after a `PULL` and a sequence of `OUT null, n` instructions, `osc` is the
+saturating sum of the `n` values and `OSR` holds the un-shifted remainder with zeros in the
+shifted-out positions, at both `OSR_DIR` values; `osc` never exceeds 32.
+
+**Note**: zeros entering is what makes `OUT` past the end of the data well defined rather than a
+stall: with autopull off, an `OUT pins, 1` beyond the 32nd bit drives 0. `swd.md`'s line-reset
+sequence wants all-ones instead and gets them from the inverse — `MOV osr, ~osr` on a
+shifted-out `OSR`, or `MOV osr, ~null` — rather than from a host that pushes eight identical
+words.
+
+### SEQ-REG-004 — `ISR` and its shift counter
+
+**Statement**: each sequencer has a 32-bit input shift register `ISR` and a 6-bit input shift
+counter `isc` holding 0 to 32. `isc` counts the bits shifted into `ISR` since it was last
+emptied: a `PUSH` that is not suppressed by `iffull` (`SEQ-FIO-002`, `SEQ-FIO-004`), an autopush
+(`SEQ-REG-006`) and a `MOV isr, …` (`SEQ-MOV-003`) set it to 0, and an `IN …, n` sets it to
+`min(isc + n, 32)`. `ISR` shifts in the direction `ISR_DIR` selects.
+
+**Acceptance**: after a sequence of `IN null, n` and a `PUSH`, `rx_data` holds the shifted
+value at both `ISR_DIR` values and `isc` is 0 again; `isc` never exceeds 32.
+
+### SEQ-REG-005 — Autopull
+
+**Statement**: at a tick edge at which the sequencer applies an instruction, and **before** that
+instruction's own effect, a sequencer with `AUTOPULL` = 1 whose `osc` is at or above
+`PULL_THRESH` and whose `tx_empty` is 0 loads `OSR` from `tx_data`, sets `osc` to 0 and asserts
+`tx_pop` — unless the applied instruction is itself a load of `OSR`, which is a `PULL`
+(`SEQ-FIO-003`) or a `MOV` whose destination is `osr` (`SEQ-MOV-003`), in which case no autopull
+happens at that edge. No autopull happens at an edge at which no instruction is applied, and at
+most one happens at any edge, so `tx_pop` is asserted at most once per edge. With `AUTOPULL` = 0
+no autopull occurs at all. Autopull is the only automatic write to `OSR`.
+
+**Acceptance**: with `AUTOPULL` = 1 and `PULL_THRESH` = 8, a loop of `OUT pins, 1` consumes one
+TX FIFO word per eight iterations with `tx_pop` high at exactly one edge per word, and the ninth
+`OUT` drives the first bit of the next word; with `AUTOPULL` = 0 and the same program the ninth
+`OUT` drives 0 (`SEQ-REG-003`). `tx_pop` is never high at two edges for one word and never high
+at an edge at which no instruction is applied; a `PULL` and a `MOV osr, …` pop at most the one
+word the instruction itself asks for.
+
+**Note**: before the instruction and not after it, which is what keeps one word to one `tx_pop`.
+After the instruction, the ninth `OUT` of a byte — the one that finds `osc` at the threshold
+because the eighth could not refill, the TX FIFO having been empty — would have to load a word
+*and* then shift `n` bits, taking `osc` back to the threshold and owing a second load at the same
+edge. One `tx_pop` wire cannot carry two pops, and a second word popped at one edge is a word
+lost. Refilling first makes the ninth `OUT` drive the new word's first bit with one pop, which is
+also the continuous bit stream `usb_ls.md`'s transmit loop needs.
+
+**Note**: the carve-out for an instruction that loads `OSR` itself is the other half of the same
+arithmetic. Without it, a `PULL` would pop a word into `OSR` and then pop another, and
+`mov osr, ~crc` would pop a word and immediately discard it.
+
+**Note**: refilling before the instruction is what makes `usb_ls.md`'s `jmp !osre, tx_data` loop
+work. At the branch's own edge the refill, if due and possible, has already happened, so `osre`
+is false and the loop continues (`SEQ-REG-007`); it goes true, and the loop exits, exactly when
+the TX FIFO is empty (`SEQ-JMP-002`).
+
+**Note**: autopull is evaluated before the instruction and autopush after it (`SEQ-REG-006`), and
+the asymmetry is the direction of travel rather than an inconsistency: an output register has to
+be full before the instruction that reads it, and an input register has to be emptied after the
+instruction that fills it. Each ordering is also the one that keeps its FIFO handshake to one
+transfer per edge.
+
+**Note**: a threshold is required and not an optimisation. USB packets are longer than one FIFO
+word and the inner loop has no room for an explicit `PULL` (issue #10).
+
+### SEQ-REG-006 — Autopush
+
+**Statement**: at the tick edge at which an instruction is applied, after that instruction's own
+effect on `ISR` and `isc`, a sequencer with `AUTOPUSH` = 1 whose `isc` is at or above
+`PUSH_THRESH` drives `rx_data` from `ISR`, asserts `rx_push`, and sets `ISR` and `isc` to 0, at
+that same edge — unless `rx_full` is 1, in which case the instruction that reached the threshold
+is **blocked** and is not applied at all (`SEQ-EXE-004`, `stall[3]`) until `rx_full` falls. With
+`AUTOPUSH` = 0 no such push occurs.
+
+**Acceptance**: with `AUTOPUSH` = 1 and `PUSH_THRESH` = 8, a loop of `IN pins, 1` pushes one
+word per eight iterations with `rx_push` at the eighth; with the RX FIFO full the eighth `IN` is
+not applied, `pc` holds, `stall[3]` is 1, and the same `IN` is applied and pushes at the first
+tick edge after `rx_full` falls, having shifted its bit exactly once.
+
+**Note**: "not applied at all" rather than "applied, then the push blocks" is the whole of what
+makes a blocked autopush safe. An `IN` that shifted its bit and then waited would shift it twice
+if the stall were resolved by re-presenting the instruction, and `SEQ-EXE-001` allows an
+instruction to be applied at exactly one tick edge.
+
+**Note**: backpressure stalls and never drops, which is `FIF-*`'s decision (issue #12) read from
+this side.
+
+### SEQ-REG-007 — `osre`
+
+**Statement**: `osre`, the predicate the `JMP !osre` condition tests (`SEQ-JMP-002`), is true at
+a tick edge when `osc` is at or above `PULL_THRESH` at that edge. Because an autopull due at an
+applied instruction's edge happens before that instruction (`SEQ-REG-005`), the `osc` this
+predicate reads is the one the refill left. `osre` is a predicate over `osc` and `PULL_THRESH`
+and is not state of its own.
+
+**Acceptance**: `JMP !osre` branches at exactly the edges at which `osc < PULL_THRESH`, with and
+without `AUTOPULL`; at a `JMP !osre` whose edge carries an autopull, it branches, because the
+refill has already set `osc` to 0.
+
+### SEQ-JMP-001 — `JMP cond, addr`
+
+**Statement**: opcode `3'd0`. `cond` = `instr[7:5]` selects a condition (`SEQ-JMP-002`) and
+`addr` = `instr[4:0]` is the target. At the tick edge at which the instruction is applied, `PC`
+becomes `addr` where the condition is true and `(PC + 1) mod 32` where it is false. `addr` is an
+absolute word address in this sequencer's own instruction memory; there is no relative, indirect
+or computed branch, and no call and no return.
+
+**Acceptance**: for each of the eight conditions, a program in which the condition is true
+branches to `addr` at the tick edge the instruction is applied and one in which it is false
+advances to `PC + 1` at that same edge, with `addr` = 0 and `addr` = 31 both reached.
+
+**Note**: `cond[2:0]` plus `addr[4:0]` is the whole operand field, which is why 32 words is a
+ceiling and not a parameter (`Parameters and named constants`).
+
+### SEQ-JMP-002 — The eight `JMP` conditions
+
+**Statement**: `cond` = `instr[7:5]` selects the predicate the branch tests:
+
+| `cond` | Mnemonic | Branch is taken when | First asked for by |
+|--------|----------|----------------------|---------------------|
+| `3'd0` | `always` | always | B0 |
+| `3'd1` | `!x` | `X` = 0 | — |
+| `3'd2` | `x--` | `X` ≠ 0, read before the post-decrement of `SEQ-JMP-003` | `GAP-UART-002` |
+| `3'd3` | `!y` | `Y` = 0 | `usb_ls.md` |
+| `3'd4` | `x!=y` | `X` ≠ `Y` | `GAP-SWD-002`, `GAP-USB-007` |
+| `3'd5` | `!osre` | `osre` is false (`SEQ-REG-007`) | `spi.md`, `usb_ls.md` |
+| `3'd6` | `pin` | Input pin `i` reads `pol` (`SEQ-JMP-004`) | `GAP-UART-004`, `GAP-I2C-003` |
+| `3'd7` | `macflag` | MAC flag `i` is `pol` (`SEQ-JMP-005`) | `GAP-SWD-003`, `GAP-USB-004` |
+
+Every predicate is evaluated at the tick edge at which the instruction is applied, from the
+values of `X`, `Y`, `osc`, the input pins and `mac_flags` at that edge — `osre` as
+`SEQ-REG-007` defines it, which is after any autopull due at that same edge. No condition reads
+`ISR`, `OSR`, a FIFO level or another sequencer's state.
+
+**Acceptance**: for each row, a directed test drives the named state to both sides of the
+predicate and observes the branch taken and not taken; the reference model of `SEQ-EXE-006`
+agrees on all eight at every edge.
+
+**Note**: `!x` fills the eighth encoding for symmetry with `!y`. No program in the study needs
+it and it costs nothing, the register comparison being there for `!y` already. `y--` did not make
+the cut: `Y` is only ever a compare operand, a zero test and a holding register.
+
+### SEQ-JMP-003 — `JMP x--` post-decrements `X` whether or not it branches
+
+**Statement**: at the tick edge at which a `JMP x--` is applied, `X` becomes `(X - 1) mod 2³²`.
+The decrement happens whether or not the branch is taken, and the branch condition reads `X`
+before it. A `JMP x--` applied with `X` = 0 therefore does not branch and leaves `X` =
+`32'hFFFFFFFF`.
+
+**Acceptance**: `SET x, 7` followed by a one-instruction loop closed by `JMP x--` executes the
+loop body exactly eight times and leaves `X` = `32'hFFFFFFFF`; the eighth iteration occupies the
+same number of tick edges as the first.
+
+**Note**: eight iterations from `SET x, 7` is what every counted loop in `spec/workloads/`
+assumes, and the wrap is what makes the fall-through iteration cost the same as a taken one —
+"the eighth iteration costs the same 8 because the not-taken `jmp x--` still occupies its tick"
+(`uart.md`). A conditional decrement would make the loop's last iteration a different length,
+which `SEQ-EXE-006` forbids.
+
+### SEQ-JMP-004 — `JMP pin i` reads an absolute input pin index, 0 to 7
+
+**Statement**: with `cond` = `3'd6` the branch is taken where input pin `i` = `instr[10:8]`
+reads `pol` = `instr[12]` (`SEQ-ENC-006`). `i` is an **absolute** index into the input pin space
+and is not rotated by `IN_BASE`, not masked by `IN_WIDTH` and not relative to any group. Because
+`i` is three bits, `JMP pin` reaches input pin indices 0 to 7 — the eight `uio` pins — and no
+other pin.
+
+**Acceptance**: with `IN_BASE` and `IN_WIDTH` set to every value, `JMP pin i` branches on the
+value of `uio_in[i]` after that pin's synchroniser and input invert (`SEQ-PIN-009`) and on
+nothing else; `ui_in[7:3]` cannot be reached by any value of `i`.
+
+**Note**: absolute, not group-relative, is `GAP-I2C-003`: the point of the index being in the
+instruction is that `WAIT` on one pin and `JMP` on another are live at the same instant, and a
+group-relative index would reintroduce the configured register that cannot serve both.
+
+**Note**: the eight-pin reach is the cost of the three-bit field issue #10 fixes, and it is
+stated rather than worked around. A protocol whose branch pin is one of `ui_in[7:3]` uses
+`WAIT pol, pin idx`, whose `idx` is five bits and reaches the whole space (`SEQ-WAI-001`), or
+puts that signal on a `uio` pin. `uart.md`'s RX stop-bit check is the case in point: it is
+written `jmp pin RX`, so `RX` must be a `uio` pin, which the pin budget allows
+(`TOP-PIN-004`'s Note: eight is not the binding resource for any protocol Golem targets).
+
+### SEQ-JMP-005 — `JMP macflag i`
+
+**Statement**: with `cond` = `3'd7` the branch is taken where `mac_flags[i]` = `pol`, with `i` =
+`instr[10:8]` and `pol` = `instr[12]` (`SEQ-ENC-006`). The eight flags are read-only to every
+sequencer and all eight are visible to all `N` of them. Which flag carries which condition — a
+CRC residue match, SOP, EOP, a FIFO level — is `MAC-*` (issue #13); this file fixes only that
+there are eight, that they are indexed 0 to 7, and that both polarities branch.
+
+**Acceptance**: with `mac_flags` driven directly, `JMP macflag i` branches on bit `i` at both
+polarities for every `i`, in every sequencer, and reads no other bit.
+
+**Note**: both polarities are needed and cost a bit of the field each way. `usb_ls.md`'s receive
+loop is `in pins, 1 [6]` then `jmp !macflag EOP, rx_bit`, in a loop with no spare tick for a
+second branch to invert the sense.
+
+### SEQ-WAI-001 — `WAIT pol, src, idx`
+
+**Statement**: opcode `3'd1`. `pol` = `instr[7]`, `src` = `instr[6:5]` and `idx` = `instr[4:0]`
+select the bit the instruction waits on:
+
+| `src` | Source | Bit selected |
+|-------|--------|--------------|
+| `2'd0` | `pin` | Input pin `idx[3:0]` of the input pin space, absolute, after its synchroniser and input invert. |
+| `2'd1` | `irq` | `irq_flags[idx[2:0]]`. |
+| `2'd2` | `macflag` | `mac_flags[idx[2:0]]`. |
+| `2'd3` | reserved | — (`SEQ-ENC-007`). |
+
+**Acceptance**: for each of the three live sources and both polarities, the instruction is
+applied at the first tick edge at which the selected bit equals `pol` and at no earlier one; a
+`WAIT` whose bit already equals `pol` at its first tick edge is applied there and occupies
+`d + 1` tick edges like any other instruction.
+
+**Note**: `WAIT`'s index is five bits where `JMP pin`'s is three, because `WAIT` uses the
+operand field and `JMP pin` borrows the delay/side-set field (`SEQ-ENC-006`). So `WAIT` reaches
+all sixteen entries of the input pin space and `JMP pin` the first eight.
+
+**Note**: `WAIT …, pin 13`, `14` and `15` name the three entries of the input pin space that are
+**no pin**, and read a bit that is always 0 (`SEQ-PIN-001`), so the polarity decides between
+"applied at the first tick edge" and "blocked for ever". Both are well defined and neither is a
+trap.
+
+### SEQ-WAI-002 — A `WAIT` blocks until its condition holds
+
+**Statement**: a `WAIT` whose selected bit does not equal `pol` is blocked: it is not applied,
+`PC` holds, `stall[2]` is 1 (`SEQ-EXE-004`), and no state effect of the instruction takes place
+other than the side-set write its first tick edge already made (`SEQ-ENC-005`). The condition is
+re-evaluated at every tick edge. The instruction is applied at the first tick edge at which the
+bit equals `pol`, and its delay runs from there (`SEQ-EXE-003`).
+
+**Acceptance**: a `wait 1, pin SCL [1]` held false for an arbitrary number of tick edges and
+then released is applied at the first tick edge after the release and delays by one tick edge
+after that, whatever the stall's length; `pc` is unchanged throughout the stall and changes once
+at the release.
+
+**Note**: the delay runs after the wait and not during it, which is what lets a program place a
+fixed number of ticks after an event of unknown time. `i2c.md`'s `wait 1, pin SCL [1]` spends
+its two ticks on the rise time *after* the slave releases SCL, however long the stretch was —
+and "every later delay is relative to the `WAIT`, not to an absolute tick count" is the whole
+reason clock stretching costs the program nothing.
+
+**Note**: the condition is evaluated at tick edges, so the detected event is up to one tick late
+on top of `L_in`. `uart.md` sizes its RX against exactly that: "`WAIT` resolves on a tick
+boundary, so the detected edge is up to one tick (1/8 bit) late", which is why the tick must be a
+fraction of a bit rather than a whole one.
+
+**Note**: an unbounded `WAIT` is the only instruction in the five workloads whose duration has no
+upper bound, and breaking one out is `MAC-TMR-001`'s job (`GAP-I2C-004`, issue #13), not this
+instruction's. Nothing here times out.
+
+### SEQ-IN-001 — `IN src, n`
+
+**Statement**: opcode `3'd2`. `src` = `instr[7:5]` selects the source (`SEQ-IN-002`) and `n` =
+`instr[4:0]` is the bit count, encoded 1 to 32 with `5'd0` meaning 32. At the tick edge at which
+the instruction is applied, the low `n` bits of the source value are shifted into `ISR` in the
+direction `ISR_DIR` selects and `isc` becomes `min(isc + n, 32)` (`SEQ-REG-004`), followed by any
+autopush due (`SEQ-REG-006`).
+
+**Acceptance**: `IN` of every `n` from 1 to 32 shifts exactly that many bits, at both `ISR_DIR`
+values, and leaves the bits above them in `ISR` untouched; sixteen `in pins, 1` instructions
+against a pin whose value changes every tick leave `ISR` holding those sixteen values, in the
+order the ticks sampled them and at the end `ISR_DIR` puts them.
+
+**Note**: shifting into `ISR` in the direction `ISR_DIR` selects means, for `ISR_DIR` = 0
+(right), that the `n` bits enter at the top and the previous contents move down, and for
+`ISR_DIR` = 1 (left) that they enter at the bottom. This is where `swd.md`'s reversed ACK comes
+from, and the reason `MOV` has a bit-reverse operation (`SEQ-MOV-004`).
+
+### SEQ-IN-002 — `IN` sources
+
+**Statement**: `src` = `instr[7:5]` selects the 32-bit value the low `n` bits are taken from:
+
+| `src` | Source | Value |
+|-------|--------|-------|
+| `3'd0` | `pins` | The input pin value of `SEQ-PIN-003`: the input pin space rotated right by `IN_BASE` and masked to `IN_WIDTH` bits, zero-extended to 32. |
+| `3'd1` | `x` | `X`. |
+| `3'd2` | `y` | `Y`. |
+| `3'd3` | `null` | 32 zeros. |
+| `3'd4` … `3'd7` | reserved | — (`SEQ-ENC-007`). |
+
+**Acceptance**: each live source shifts the value named and no other; `IN null, n` advances
+`isc` by `n` and shifts in zeros, which is how a program pads a field it does not use.
+
+### SEQ-IN-003 — An `IN` adds no latency of its own
+
+**Statement**: the input pin value an instruction applied at edge `e` reads is the value
+available to the core during cycle `e-1`: the output of each pin's synchroniser chain at the
+depth `SDEPTH` selects, through its input invert (`TOP-SYN-005`), through the rotate and mask of
+`SEQ-PIN-003`, with no flip-flop of the sequencer's own in between. The same holds for
+`MOV …, pins`, `JMP pin` and `WAIT …, pin`.
+
+**Acceptance**: in the generated Verilog no flip-flop sits between a synchroniser chain output
+and the instruction decode that reads it; and a cocotb test that changes a pad at a known cycle
+boundary sees the first `IN` able to read the new value applied at edge `c + d + 1`, for a pad
+value carried during cycle `c` and the depth `d` that pin's `SDEPTH` selects.
+
+**Note**: the pad-relative count follows from `TOP-LAT-002` and is not restated as a requirement
+here: a pad value carried during cycle `c` is readable by the core during cycle `c+d`, and an
+instruction applied at edge `e` reads what the core could read during cycle `e-1`, so the
+earliest instruction that can read it is applied at edge `c+d+1`. `spi.md`'s "`IN` at cycle 4
+reads the pad as it was at cycle 2" is that arithmetic at `d` = 2: the instruction occupying
+cycle 4 is applied at edge 5 = 2 + 2 + 1.
+
+### SEQ-OUT-001 — `OUT dst, n`
+
+**Statement**: opcode `3'd3`. `dst` = `instr[7:5]` selects the destination (`SEQ-OUT-003`) and
+`n` = `instr[4:0]` is the bit count, encoded 1 to 32 with `5'd0` meaning 32. At the tick edge at
+which the instruction is applied, `n` bits leave `OSR` and form the value `V`:
+
+- with `OSR_DIR` = 0 (right), `V` = `OSR[n-1:0]` and `OSR` becomes `OSR >> n`;
+- with `OSR_DIR` = 1 (left), `V` = `OSR[31 : 32-n]` and `OSR` becomes `OSR << n`;
+
+zeros entering the vacated bits in both cases. `V` is `n` bits wide and right-aligned whichever
+direction the shift took. `osc` becomes `min(osc + n, 32)` (`SEQ-REG-003`). Any autopull due at
+this edge has already happened, before the shift (`SEQ-REG-005`), so `V` is taken from the
+refilled `OSR` where one was refilled.
+
+**Acceptance**: for every `n` from 1 to 32 and both `OSR_DIR` values, `OUT x, n` leaves `X`
+holding the `n` bits named above, zero-extended to 32, and `OSR` holding the remainder with
+zeros shifted in; `out pins, 1` eight times after a `PULL` drives the eight bits of the pulled
+byte in the order `OSR_DIR` gives.
+
+### SEQ-OUT-002 — `OUT` past the end of the data
+
+**Statement**: with `AUTOPULL` = 0, an `OUT …, n` applied while `osc` is at or above
+`PULL_THRESH` is applied like any other: it shifts `n` bits out of `OSR`, which by `SEQ-REG-003`
+are zeros once the data is exhausted, and it does not block. With `AUTOPULL` = 1 the same
+instruction is governed by `SEQ-OUT-004` instead.
+
+**Acceptance**: with `AUTOPULL` = 0, `PULL_THRESH` = 8 and a pulled byte, nine `OUT pins, 1`
+instructions drive the eight data bits and then a 0, each occupying `d + 1` tick edges, with
+`stall` = 0 at each.
+
+### SEQ-OUT-004 — `OUT` with autopull and an empty `OSR`
+
+**Statement**: with `AUTOPULL` = 1, an `OUT …, n` whose `osc` is at or above `PULL_THRESH` at
+its tick edge is **blocked** while `tx_empty` is 1: it is not applied, `PC` holds and `stall[3]`
+is 1 (`SEQ-EXE-004`). It is applied at the first tick edge at which `tx_empty` is 0, where the
+autopull of `SEQ-REG-005` loads `OSR` from `tx_data`, sets `osc` to 0 and asserts `tx_pop` before
+the instruction's own shift takes place.
+
+**Acceptance**: with `AUTOPULL` = 1, `PULL_THRESH` = 8 and an empty TX FIFO, the ninth
+`OUT pins, 1` of a byte holds `pc`, raises `stall[3]`, and is applied at the first tick edge
+after a word reaches the FIFO, driving the first bit of that word and not a 0.
+
+**Note**: the refill happening before the shift, at one edge, is what keeps `SEQ-EXE-001` true
+of an `OUT` that has to wait: the instruction is applied once, with its full effect, and never
+half-applied. It is not a second mechanism — `SEQ-REG-005` is the only loader, and this
+requirement says only when the `OUT` whose refill it is waiting for may be applied.
+
+**Note**: this is the only stall autopull can cause, and it is the one the program can see
+coming: the TX FIFO ran dry. With the FIFO kept fed, `SEQ-REG-005`'s refill happens at the edge
+of whichever instruction next needs it and costs no tick at all.
+
+### SEQ-OUT-003 — `OUT` and `SET` destinations
+
+**Statement**: `dst` = `instr[7:5]` selects the destination, and the same table applies to
+`SET dst, imm` (`SEQ-SET-001`). `W` is the value the instruction produces — `V` for `OUT`
+(`SEQ-OUT-001`), `imm` zero-extended to 32 for `SET`:
+
+| `dst` | Destination | Effect |
+|-------|-------------|--------|
+| `3'd0` | `pins` | The `OUT` group's pins take `W`: group pin `k` takes `W[k]` for `k` below `OUT_WIDTH`, with `W` zero-extended where it is narrower (`SEQ-PIN-003`). |
+| `3'd1` | `pindirs` | The `OUT` group's **directions** take `W`, bit for bit as above. |
+| `3'd2` | `x` | `X` = `W` zero-extended to 32. |
+| `3'd3` | `y` | `Y` = `W` zero-extended to 32. |
+| `3'd4` | `null` | Discarded. The shift and `osc` still happen for `OUT`; nothing happens for `SET`. |
+| `3'd5` | `maccfg` | `maccfg_data` = `W[4:0]`, `maccfg_we` asserted at this edge. |
+| `3'd6`, `3'd7` | reserved | — (`SEQ-ENC-007`). |
+
+For `SET dst, imm` with `dst` = `pins` or `pindirs`, the group written is the **`SET`** group —
+`SET_BASE` and `SET_WIDTH` — and not the `OUT` group.
+
+**Acceptance**: each live destination receives the value named and no other register, pin or
+direction changes; `out null, n` advances `osc` by `n` and changes nothing else; `set pins, imm`
+reaches only the `SET` group and `out pins, n` only the `OUT` group, with the two groups
+configured to disjoint pins and to overlapping pins in turn.
+
+**Note**: separate `OUT` and `SET` groups are `GAP-SPI-004`: `SET pins` writes a whole group, so
+chip select and MOSI cannot share one. The destination encoding is shared between the two
+instructions and the *group* is not, which is the smallest arrangement that gives `spi.md` what
+it needs.
+
+**Note**: `maccfg`'s five bits are `{reset, crc_en, stuff_en, coder_en, dir}` in the study's
+derivation. What each one means, and the reset value of the register behind
+`maccfg_data`, is `MAC-*` (issue #13); this file carries only the write path and its width.
+
+### SEQ-SET-001 — `SET dst, imm`
+
+**Statement**: opcode `3'd7`. `dst` = `instr[7:5]` selects the destination by the table of
+`SEQ-OUT-003` and `imm` = `instr[4:0]` is a 5-bit unsigned immediate, zero-extended to 32. `SET`
+reads no register and touches neither `OSR` nor `osc`.
+
+**Acceptance**: `set x, 31` leaves `X` = 31 and `set y, 0` leaves `Y` = 0, with `OSR`, `osc`,
+`ISR` and `isc` unchanged across both; `set pins, imm` drives the `SET` group's pins with
+`imm[SET_WIDTH-1:0]`.
+
+**Note**: a 5-bit immediate is what the field holds, and it is enough for every counted loop in
+the study — `set x, 31` for SWD's 32 data bits is the largest. A program that needs a wider
+constant loads it from the TX FIFO with `OUT x, n` (`GAP-SPI-003`).
+
+### SEQ-FIO-001 — `PUSH` / `PULL`
+
+**Statement**: opcode `3'd4`. `dir` = `instr[7]` selects the direction — 0 = `PUSH`, 1 = `PULL`
+— `ifx` = `instr[6]` is `iffull` for a `PUSH` and `ifempty` for a `PULL` (`SEQ-FIO-004`),
+`block` = `instr[5]` selects blocking, and `instr[4:0]` is don't-care (`SEQ-ENC-008`).
+
+**Acceptance**: the four combinations of `dir` and `block` behave as `SEQ-FIO-002` and
+`SEQ-FIO-003` require, and `instr[4:0]` changes nothing.
+
+### SEQ-FIO-002 — `PUSH`
+
+**Statement**: at the tick edge at which a `PUSH` is applied, `rx_data` is driven from `ISR`,
+`rx_push` is asserted, and `ISR` and `isc` are set to 0. Where `rx_full` is 1:
+
+- with `block` = 1 the instruction is **blocked** — not applied, `PC` holds, `stall[3]` is 1 —
+  until `rx_full` falls;
+- with `block` = 0 the instruction is applied, `rx_push` is **not** asserted, the word is
+  discarded, and `ISR` and `isc` are still set to 0. The sticky overflow bit that records the
+  loss is `FIF-*` (issue #12).
+
+**Acceptance**: `push block` on a full RX FIFO holds `pc` and raises `stall[3]` until a word is
+read out, then pushes; `push noblock` on a full RX FIFO advances `pc` in its own tick edge,
+asserts no `rx_push`, and leaves `ISR` = 0 and `isc` = 0.
+
+### SEQ-FIO-003 — `PULL`
+
+**Statement**: at the tick edge at which a `PULL` is applied, `OSR` is loaded from `tx_data`,
+`tx_pop` is asserted, and `osc` is set to 0. Where `tx_empty` is 1:
+
+- with `block` = 1 the instruction is **blocked** — not applied, `PC` holds, `stall[3]` is 1 —
+  until `tx_empty` falls;
+- with `block` = 0 the instruction is applied and **nothing happens**: `OSR` and `osc` hold,
+  `tx_pop` is not asserted. The sticky underflow bit that records it is `FIF-*` (issue #12).
+
+**Acceptance**: `pull block` on an empty TX FIFO holds `pc` and raises `stall[3]` until a word
+arrives, then loads it; `pull noblock` on an empty TX FIFO advances `pc` in its own tick edge
+and leaves `OSR` and `osc` exactly as they were.
+
+**Note**: a non-blocking `PULL` on an empty FIFO leaving `OSR` alone is a deliberate departure
+from the RP2040 PIO, which copies `X` into `OSR` there. No workload in the study wants the copy,
+and `SEQ-EXE-006` is better served by an instruction that does nothing than by one whose effect
+depends on a register the program was using for something else.
+
+### SEQ-FIO-004 — `iffull` and `ifempty`
+
+**Statement**: a `PUSH` with `ifx` = 1 whose `isc` is **below** `PUSH_THRESH` is applied and
+does nothing: no `rx_push`, no change to `ISR` or `isc`. A `PULL` with `ifx` = 1 whose `osc` is
+**below** `PULL_THRESH` is applied and does nothing: no `tx_pop`, no change to `OSR` or `osc`.
+Below its threshold neither instruction blocks, whatever `block` holds, and neither reads
+`rx_full` or `tx_empty`. At or above its threshold each behaves exactly as `SEQ-FIO-002` or
+`SEQ-FIO-003` requires, `block` included.
+
+**Acceptance**: `push iffull block` with `isc` below the threshold advances `pc` in its own tick
+edge with `stall` = 0 and `rx_push` low even with the RX FIFO full; with the threshold met it
+behaves as `push block`.
+
+### SEQ-MOV-001 — `MOV dst, op src`
+
+**Statement**: opcode `3'd5`. `dst` = `instr[7:5]` (`SEQ-MOV-003`), `op` = `instr[4:3]`
+(`SEQ-MOV-004`) and `src` = `instr[2:0]` (`SEQ-MOV-002`). At the tick edge at which the
+instruction is applied, the 32-bit source value has the operation applied to it and the result
+is written to the destination. `MOV` itself reads no FIFO and touches no shift counter except as
+`SEQ-MOV-003` requires of its destinations; an autopull due at a `MOV`'s edge is `SEQ-REG-005`'s
+and not the instruction's, and `SEQ-REG-005` does not fire at all at the edge of a `MOV` whose
+destination is `osr`.
+
+**Acceptance**: every live combination of `dst`, `op` and `src` writes the value the three
+tables give and changes nothing else.
+
+### SEQ-MOV-002 — `MOV` sources
+
+**Statement**: `src` = `instr[2:0]` selects the 32-bit source value:
+
+| `src` | Source | Value |
+|-------|--------|-------|
+| `3'd0` | `pins` | The input pin value of `SEQ-PIN-003`, zero-extended to 32 — the same value `IN pins` reads. |
+| `3'd1` | `x` | `X`. |
+| `3'd2` | `y` | `Y`. |
+| `3'd3` | `isr` | `ISR`. Reading it does not clear it and does not change `isc`. |
+| `3'd4` | `osr` | `OSR`. Reading it does not change `osc`. |
+| `3'd5` | `crc` | `mac_crc` (`MAC-*`, issue #13). |
+| `3'd6` | `null` | 32 zeros. |
+| `3'd7` | reserved | — (`SEQ-ENC-007`). |
+
+**Acceptance**: each live source is read and no other; `mov y, isr` leaves `ISR` and `isc`
+unchanged, and `mov osr, ~crc` leaves `mac_crc` unchanged.
+
+### SEQ-MOV-003 — `MOV` destinations
+
+**Statement**: `dst` = `instr[7:5]` selects the destination of the operated-on value `R`:
+
+| `dst` | Destination | Effect |
+|-------|-------------|--------|
+| `3'd0` | `pins` | The **`OUT`** group's pins take `R`: group pin `k` takes `R[k]` for `k` below `OUT_WIDTH`. |
+| `3'd1` | `pindirs` | The **`OUT`** group's directions take `R`, bit for bit as above. |
+| `3'd2` | `x` | `X` = `R`. |
+| `3'd3` | `y` | `Y` = `R`. |
+| `3'd4` | `isr` | `ISR` = `R`, and `isc` = 0. |
+| `3'd5` | `osr` | `OSR` = `R`, and `osc` = 0. |
+| `3'd6`, `3'd7` | reserved | — (`SEQ-ENC-007`). |
+
+**Acceptance**: each live destination receives `R`; `mov isr, null` leaves `isc` = 0 and
+`mov osr, x` leaves `osc` = 0, so that an `OUT` applied after it shifts the moved word and not a
+refill; `mov pins, …` reaches the `OUT` group and not the `SET` group.
+
+**Note**: `MOV` to `pins` and `pindirs` uses the `OUT` group where `SET` uses the `SET` group
+(`SEQ-OUT-003`). That asymmetry is the RP2040 PIO's and it is kept because the study's programs
+are written against it; `SET` is the instruction with a group of its own because `GAP-SPI-004`
+asked for one.
+
+**Note**: `MOV osr` setting `osc` = 0 and `MOV isr` setting `isc` = 0 is what makes
+`mov osr, ~crc` usable: the 16 `out pins, 1` instructions that follow it in `usb_ls.md` shift the
+CRC and not whatever the previous pull left behind. A program doing that with `AUTOPULL` = 1 must
+set `PULL_THRESH` wide enough, or the autopull of `SEQ-REG-005` overwrites the CRC mid-field;
+`spec/workloads/` is a proposal and this file does not certify its listings.
+
+### SEQ-MOV-004 — `MOV` operations
+
+**Statement**: `op` = `instr[4:3]` selects the operation applied to the 32-bit source value `S`
+to give `R`:
+
+| `op` | Mnemonic | `R` |
+|------|----------|-----|
+| `2'd0` | none | `S` |
+| `2'd1` | invert | `~S`, bitwise |
+| `2'd2` | bit-reverse | `S` with bit `k` of `R` taken from bit `31-k` of `S`, for every `k` |
+| `2'd3` | reserved | — (`SEQ-ENC-007`) |
+
+**Acceptance**: a `MOV` with `dst` = `x`, `src` = `y` and `op` = invert leaves `X` = `~Y` for a
+known `Y`, and the same `MOV` with `op` = bit-reverse leaves `X` the 32-bit reversal of `Y`;
+neither changes `Y`, and `op` = none leaves `X` = `Y`.
+
+**Note**: invert is `GAP-I2C-002` — I2C's open-drain direction is the complement of the data
+word, and `mov osr, ~osr` once per byte is cheaper than inverting per bit in a loop with no
+slack — and it is also USB's complemented CRC. Bit-reverse is the LSB-first/MSB-first mismatch
+between SWD and USB on one side and I2C and SPI on the other (`GAP-SWD-002`): it is what lets
+`swd.md` compare an ACK against the value in the Arm document rather than against the reversal
+the `ISR` shift direction produced.
+
+**Note**: the reversal is over all 32 bits and not over `isc` bits or the group width, because a
+width-dependent reversal would make the operation's meaning depend on a configuration register
+that no other `MOV` field reads.
+
+### SEQ-IRQ-001 — `IRQ`
+
+**Statement**: opcode `3'd6`. `clear` = `instr[7]`, `wait` = `instr[6]`, `i` = `instr[5:3]` and
+`instr[2:0]` is don't-care (`SEQ-ENC-008`). There are eight IRQ flags, `irq_flags[7:0]`, shared
+by all `N` sequencers and visible to the host. Every sequencer can set, clear and wait on every
+one of the eight; there is no per-sequencer flag and no relative indexing.
+
+**Acceptance**: each of the `N` sequencers sets and clears each of the eight flags, and each one
+observes a flag another sequencer set, with no flag reachable by one sequencer only.
+
+**Note**: shared flags across sequencers are `GAP-USB-008`, and they are what makes `N` a
+correctness parameter rather than a throughput one: USB's RX and TX cannot be one program, and
+the handoff has a one-bit-time budget that the host's SPI link misses by orders of magnitude.
+
+### SEQ-IRQ-002 — `IRQ set` and `IRQ clear`
+
+**Statement**: at the tick edge at which an `IRQ` is applied, `irq_flags[i]` becomes 0 where
+`clear` = 1 and 1 where `clear` = 0. No other flag changes. Setting a flag that is already 1 and
+clearing one that is already 0 are both applied and change nothing. The one `IRQ` whose flag
+write is at a different edge is the `wait` form, which `SEQ-IRQ-003` places.
+
+**Acceptance**: `irq set i` drives `irq_flags[i]` to 1 at the tick edge it is applied and
+`irq clear i` to 0 at the tick edge it is applied, for every `i`, with the other seven flags
+unchanged at both edges.
+
+### SEQ-IRQ-003 — The `wait` modifier
+
+**Statement**: an `IRQ` with `clear` = 0 and `wait` = 1 writes `irq_flags[i]` = 1 at its **first
+tick edge** — the edge `SEQ-ENC-005` names for the side-set, whether or not the instruction is
+blocked there — and is then blocked while `irq_flags[i]` reads 1: it is not applied, `PC` holds
+and `stall[2]` is 1 (`SEQ-EXE-004`). It is applied at the first tick edge at which
+`irq_flags[i]` reads 0, where `PC` advances and its delay begins; the flag write is not repeated
+at any later edge of the stall. An `IRQ` with `clear` = 1 ignores `wait` and is applied as
+`SEQ-IRQ-002` requires.
+
+**Acceptance**: `irq set i wait` drives `irq_flags[i]` to 1 at its first tick edge, holds `pc`
+with `stall[2]` = 1 until another sequencer or the host clears it, writes the flag at no later
+edge of the stall, and advances at the first tick edge at which the flag reads 0, its delay
+running from there.
+
+**Note**: this is a `WAIT` on an IRQ flag fused into the instruction that sets it, which is why
+`SEQ-EXE-004` reports it as a wait and the owner's list of three stalls (issue #10) is not
+extended by it. `WAIT 0, irq i` immediately after `IRQ set i` is the same behaviour in two
+instructions and two tick edges.
+
+**Note**: the flag write is at the first tick edge and not at the applied edge, so the flag a
+second sequencer is waiting on is set at the first instant the first sequencer reaches the
+instruction, not at the instant it leaves it. A handoff that set the flag only on being applied
+would deadlock: the flag would be set only once it had already been cleared. This is the one
+instruction whose own effect falls where the side-set does rather than where `SEQ-EXE-001` puts
+it, and `SEQ-EXE-001`'s first Note names both exceptions.
+
+### SEQ-IRQ-004 — The host clears IRQ flags too
+
+**Statement**: `irq_flags[k]` becomes 0 at any edge at which `irq_host_clr[k]` is 1. Where a
+sequencer's `IRQ set k` and `irq_host_clr[k]` coincide at one edge, the flag becomes 1: the
+sequencer's set wins. No other writer exists.
+
+**Acceptance**: a host clear drops each flag at the edge it is asserted; a simultaneous
+`irq set k` and host clear of the same `k` leaves the flag 1, in the RTL and in the reference
+model of `SEQ-EXE-006`.
+
+**Note**: set-wins rather than clear-wins because a lost *set* is a lost handoff and a lost
+*clear* is one more poll. The register map that drives `irq_host_clr`, and whether a host read
+clears, is `HST-*` (issue #9).
+
+### SEQ-PIN-001 — The two pin index spaces
+
+**Statement**: every base in the configuration registers and every pin index in an instruction
+addresses the input pin space or the output pin space of **Pin index spaces** above, each of 16
+entries. Indices 13, 14 and 15 of the input space and 14 and 15 of the output space are **no
+pin**: a read of one yields 0 and a write to one is discarded. No index reaches `uo_out[0]`
+(`ATTN`), `uo_out[3]` (MISO) or any host link pin.
+
+**Acceptance**: with every base and width set to every value, no sequencer drives `uo_out[0]`
+or `uo_out[3]` and none reads `ui_in[2:0]`; a group that covers a *no pin* index drives nothing
+for that index and reads 0 for it, and the rest of the group is unaffected.
+
+**Note**: 16 entries — three empty in the input space and two in the output one — rather than 13
+and 14 exactly, so that a base and a width are four bits each and every one of their 256
+combinations is defined. A space sized to the pins that exist would make `(base + k) mod 14` the
+group rule and leave the designer to implement a modulo by a non-power of two.
+
+### SEQ-PIN-002 — Group base and width
+
+**Statement**: each of the four groups covers the pins `(base + k) mod 16` for `k` from 0 to
+`width - 1`, at the base and width its configuration fields give it. A group of width 0 has no
+pins: a write through it changes no pin and a read through it yields 0. The groups may overlap
+each other and may overlap the groups of another sequencer; nothing reserves a pin to a group or
+to a sequencer.
+
+**Acceptance**: for each group, a write with every base from 0 to 15 and every width from 0 to
+15 reaches exactly the pins named and no others, wrapping from index 15 to index 0; and width 0
+changes nothing.
+
+**Note**: a programmable base plus a width is a barrel shifter and not an 8×8 crossbar, which is
+the owner's decision (issue #10) and is what the five workloads need: the widest group any of
+them asks for is two pins — JTAG's `out pins, 2` and USB's `{DP, DM}` — and none needs an
+arbitrary permutation.
+
+### SEQ-PIN-003 — The input pin value
+
+**Statement**: the input pin value a sequencer reads through `IN pins` and `MOV …, pins` is the
+16-bit input pin space, each entry taken after that pin's synchroniser chain at the depth
+`SDEPTH` selects and after its input invert (`SEQ-PIN-009`), rotated right by `IN_BASE` so that
+input pin `IN_BASE` becomes bit 0, with bits `IN_WIDTH` and above forced to 0. Entries that are
+*no pin* contribute 0.
+
+**Acceptance**: with a known pattern on the thirteen input pads, `MOV x, pins` reads the
+rotation and mask named for every `IN_BASE` and every `IN_WIDTH`, and reads 0 in every bit at or
+above `IN_WIDTH`.
+
+**Note**: *reading is shared* (issue #10) is the absence of exclusivity and not the absence of a
+window: all `N` sequencers may have their `IN` groups over the same pins at once, concurrently,
+with no arbitration and no cost — which is what lets one sequencer drive a clock while another
+samples against it (`spi.md`'s 24 MHz split variant, `swd.md`). A sequencer that wants all eight
+`uio` sets `IN_BASE` = 0 and `IN_WIDTH` = 8. Driving is the half that is windowed, and
+`SEQ-PIN-006` says what happens when two sequencers drive one pin anyway.
+
+### SEQ-PIN-004 — The side-set write
+
+**Statement**: at the tick edge `SEQ-ENC-005` names, an instruction with `SIDE_WIDTH` = `w` ≥ 1
+writes the side-set group: group pin `k` takes `instr[13-w+k]` for `k` from 0 to `w-1`, so the
+field's least significant bit reaches the group's lowest pin. With `SIDE_PINDIRS` = 0 the write
+is to those pins' values and with `SIDE_PINDIRS` = 1 to their directions. The write reaches no
+pin outside the side-set group.
+
+**Acceptance**: at each `SIDE_WIDTH` from 1 to 5 and each `SIDE_BASE`, an instruction whose
+field holds a known value drives exactly those pins with exactly those bits, values at
+`SIDE_PINDIRS` = 0 and directions at `SIDE_PINDIRS` = 1.
+
+**Note**: side-set exists because of `GAP-SPI-001` — a clock that must change in the same tick as
+the data cannot be driven by a separate instruction — and it is the field the delay shares, so
+every side-set bit costs a delay bit (`SEQ-ENC-003`).
+
+### SEQ-PIN-005 — Side-set takes precedence within one sequencer
+
+**Statement**: where a pin is in the side-set group and also in the group the instruction's own
+destination writes, and both writes fall at the same tick edge, the **side-set** value is the
+one the pin takes, for the value and for the direction alike. Where a pin is in neither group's
+reach at that edge, it holds (`SEQ-PIN-012`).
+
+**Acceptance**: with the `OUT` group and the side-set group over the same pin, an
+`out pins, 1 side 0` leaves that pin at the side-set's 0 whatever the `OSR` bit was, and the
+other pins of each group take their own group's value.
+
+**Note**: a precedence rule is needed rather than a prohibition because the groups are free
+windows into one space (`SEQ-PIN-002`) and nothing stops a program overlapping them. Side-set
+wins because it is the field that carries a clock, and a clock edge that could be cancelled by
+the data it clocks would make `spi.md`'s mode-0 timing unwritable.
+
+### SEQ-PIN-006 — Two sequencers driving one pin
+
+**Statement**: where more than one sequencer writes a pin's value at one edge, the pin takes the
+value written by the **lowest-numbered** of them; the same rule applies independently to the
+pin's direction. A sequencer that writes neither at that edge does not take part. The rule is
+by sequencer index and never by the order in which the programs were started.
+
+**Acceptance**: two sequencers whose `OUT` groups cover one pin and which write it at the same
+edge leave that pin carrying sequencer 0's value; with sequencer 0's instruction not writing it
+that edge, it carries sequencer 1's; and the reference model of `SEQ-EXE-006` agrees on every
+interleaving.
+
+**Note**: specified rather than forbidden because `SEQ-EXE-006` admits no undefined case, and
+because a prohibition is not checkable at run time — two programs may be loaded independently
+and the overlap is a property of two configuration registers, not of either program. No workload
+in the study wants it: `spi.md`'s split variant has sequencer A drive SCK and MOSI and sequencer
+B drive nothing.
+
+### SEQ-PIN-007 — Open drain
+
+**Statement**: a `uio` pin with `OD` = 1 has its output **value** forced to 0 whatever any
+sequencer wrote to it, and its direction is unaffected: direction 1 drives the line low,
+direction 0 releases it and an external pull-up gives the 1. `OD` has no effect on the six
+output-only pins of the output pin space, which have no direction (`SEQ-PIN-014`). The forcing
+is computed before `TOP-LAT-001`'s output register, so open drain costs no cycle.
+
+**Acceptance**: with `OD` = 1 on a pin, `uio_out` for that pin is 0 at every edge whatever is
+written to it, and `uio_oe` for it follows the directions written through `pindirs` and the
+side-set; `TOP-LAT-001`'s one-cycle count is the same with `OD` = 1 and `OD` = 0.
+
+**Note**: this is `GAP-I2C-001`, and it is mandatory rather than a convenience — driving SDA or
+SCL high fights the slave's stretch and, on a bus with 3.3 V pull-ups, is electrically wrong.
+The encoding means the program drives the line through `pindirs`, with 1 = low and 0 =
+released, which is the complement of the data bit and the reason `i2c.md` spends one
+`mov osr, ~osr` per byte (`SEQ-MOV-004`).
+
+### SEQ-PIN-008 — Output invert
+
+**Statement**: a pin of the output pin space with `OINV` = 1 has its output value inverted after
+every other stage — the group write, the side-set precedence of `SEQ-PIN-005` and the open-drain
+forcing of `SEQ-PIN-007` — and before `TOP-LAT-001`'s output register. The direction is not
+inverted. Output invert costs no cycle.
+
+**Acceptance**: with `OINV` = 1 on a pin, the pad carries the complement of what a program
+without it would drive, at the same edge; `TOP-LAT-001`'s count is the same with `OINV` = 1 and
+`OINV` = 0.
+
+**Note**: after open drain, not before, so that an open-drain pin whose value is forced to 0 and
+whose `OINV` is 1 drives a constant 1 — which is useless but defined. Ordering it the other way
+would make `OINV` silently ineffective on every open-drain pin, which is the same behaviour
+wearing the face of a configuration bit that does something.
+
+### SEQ-PIN-009 — Input invert
+
+**Statement**: a pin of the input pin space with `IINV` = 1 has the output of its synchroniser
+chain inverted, after the last stage the depth selection chose and before every reader — `IN
+pins`, `MOV …, pins`, `JMP pin` and `WAIT …, pin` alike (`TOP-SYN-005`). It is combinational and
+no flip-flop sits between it and the instruction that reads it, so `L_in` = `d` with input
+invert enabled exactly as with it disabled. No invert stage sits between a port and its chain's
+first flip-flop.
+
+**Acceptance**: with `IINV` = 1 on a pin, every reader named reads the complement of the pad
+value the depth selects, and `TOP-LAT-002`'s pad-to-pad count is unchanged; in the generated
+Verilog the invert cell sits between a chain output and its readers and on no path between
+`prot_in` and a chain's first flip-flop (`TOP-SYN-001`).
+
+**Note**: the placement is `TOP-SYN-005`'s and is forced: at the pad an inverter is a cell
+between port and synchroniser, which `TOP-SYN-001` forbids, and inside the chain it would be
+unpriced. This requirement is the configuration field, its encoding and its reset value, which
+`TOP-SYN-005` leaves to this file.
+
+**Note**: USB low speed's J/K swap is the workload that asks for it — the two line states are
+inverted with respect to full speed, which a polarity bit covers and a separate line coder would
+not.
+
+### SEQ-PIN-010 — Synchroniser depth, and the cycle a depth write takes effect
+
+**Statement**: each of the thirteen protocol input bits has a two-flip-flop synchroniser chain
+whose first stage takes `prot_in` directly (`TOP-SYN-001`). `SDEPTH` selects which stage the
+readers see: 0 selects the second stage (depth 2) and 1 selects the first (depth 1). A write to
+`SDEPTH` for a pin that the configuration register captures at edge `e` selects the new stage
+from cycle `e` onwards: the first reader to see the new depth is an instruction applied at edge
+`e + 1`.
+
+**Acceptance**: with a pin held at a constant value, `SDEPTH` written at a known edge `e`, and
+an `IN pins, 1` applied at edge `e + 1`, the value read is the one the newly selected stage
+holds; an `IN` applied at edge `e` reads the old stage. Both legs are checked, 2 → 1 and 1 → 2,
+and the `d` = 1 leg is what makes `TOP-SYN-003`'s depth-1 selection and `TOP-LAT-002`'s `d` = 1
+form checkable at all.
+
+**Note**: this is the first of the two obligations `TOP-SYN-004` hands this file — "the cycle at
+which a depth write takes effect relative to the write". The second is `SEQ-PIN-011`.
+
+### SEQ-PIN-011 — A depth change shows the core no value the pad never carried
+
+**Statement**: for every cycle `k` in which the value a sequencer reads from an input pin
+differs from the value it read during cycle `k-1`, there is a cycle `j` with
+`j + 1 ≤ k ≤ j + 2` such that the pad's value during cycle `j` differs from its value during
+cycle `j-1` and the value read during cycle `k` equals the pad's value during cycle `j`. This
+holds across a cycle in which that pin's `SDEPTH` changes as well as away from one. Neither
+flip-flop of a chain is loaded, cleared, held or otherwise disturbed by a write to `SDEPTH`:
+both are clocked at every edge, the first from `prot_in` and the second from the first,
+whatever `SDEPTH` holds.
+
+**Acceptance**: over a cocotb test that toggles a pad on an arbitrary schedule while writing
+that pin's `SDEPTH` on an arbitrary schedule, every transition in the value read satisfies the
+condition above; and in the generated Verilog no path from `SDEPTH` reaches either chain
+flip-flop's data, enable, set or reset input. A design that reloads or clears a stage on a depth
+write fails the first clause; one that stops clocking a stage fails both.
+
+**Note**: this is `TOP-SYN-004`'s second obligation, quoted from its Acceptance so that the two
+cannot drift. The property must be the general one: a pad *held constant* across a depth change
+is the one case that cannot fail — both stages hold the same value — so every implementation
+passes it, including one that ships exactly the phantom edge this requirement exists to forbid.
+
+**Note**: what a depth write may do is cost the core a pad value (2 → 1 skips one cycle of
+history) or repeat one (1 → 2 stalls for one cycle). What it may not do is show the core a value,
+or an order, the pad never carried: a corrupted bit on a sampled data line, or a phantom edge on
+a pin a sequencer branches on. The window `j + 1 ≤ k ≤ j + 2` is `L_in` at its two legal values
+(`TOP-LAT-002`), so the natural implementation — two chained flip-flops with `SDEPTH` selecting
+which one is read — satisfies it under every schedule of depth writes.
+
+### SEQ-PIN-012 — A pin holds its value between writes
+
+**Statement**: the value a sequencer last wrote to a pin of the output pin space, and the
+direction it last wrote to a `uio` pin, are held until another write reaches that pin: no
+instruction whose groups exclude it, no delay tick, no stall and no change to a group's base or
+width writes a pin. A pin that leaves a group because its base or width changed keeps whatever
+it was last written.
+
+**Acceptance**: a program that drives a pin and then runs instructions whose groups exclude it
+leaves the pad carrying the driven value for as long as the program runs; narrowing `OUT_WIDTH`
+so that the pin leaves the group does not change the pad.
+
+**Note**: what is held is the written value and direction. The *pad* is the composition of that
+value with `OD` (`SEQ-PIN-007`) and `OINV` (`SEQ-PIN-008`), so a configuration write to either of
+those for a pin does change what the pad carries without any sequencer writing the pin — which is
+the only way a pad moves without an instruction, and the reason this requirement is stated on the
+written value rather than on the pad.
+
+**Note**: `TOP-LAT-001` requires its output register to hold the *final* value, the composition
+included, so that register is re-captured at any edge at which either input of the composition
+changes — a write to the pin, or a write to that pin's `OD` or `OINV`. There is no second
+register and `L_out` stays 1 (`SEQ-PIN-013`). `TOP-RST-002`, `TOP-RST-003` and `TOP-RST-007` pin
+what it holds out of reset.
+
+### SEQ-PIN-013 — A pin write adds no latency of its own, and `MOV pins, pins` is a path of `N` = 0
+
+**Statement**: the value an instruction applied at edge `e` writes to a pin is composed — group
+mapping, side-set precedence, open drain, output invert — combinationally and captured by
+`TOP-LAT-001`'s output register at edge `e`, so the pad carries it during cycle `e`. The
+sequencer adds no register of its own before that one. Consequently `MOV pins, pins` is a core
+path from a synchronised input pin to an output pin whose own cost is `N` = **0** cycles, in the
+sense `TOP-LAT-002` and `TOP-LAT-004` require the providing block to state: a pad value carried
+during cycle `c` on a pin of depth `d`, read by a `MOV pins, pins` applied at edge `c + d + 1`,
+is on the destination pad during cycle `c + d + 1`.
+
+**Acceptance**: in the generated Verilog no flip-flop sits between the instruction decode and
+`TOP-LAT-001`'s output register on any pin path; and a cocotb test running `MOV pins, pins` in a
+loop with `tick_en` held at 1 observes the destination pad change exactly `d + 1` cycles after
+the source pad, at `d` = 2 and at `d` = 1.
+
+**Note**: `TOP-LAT-002`'s Acceptance asks a check to "name the path it used and the `N` that
+path's own block states", and says "no requirement in this file provides a path, so no check may
+assume `N` = 0". This requirement provides one and states its `N`, so a check that names it is
+not assuming anything. `TOP-LAT-002`'s Note reasons that "a sequencer program that samples a pin
+and drives a pin spends at least one cycle doing it" — true of the three-instruction route
+(`IN pins, 1`, `MOV osr, isr`, `OUT pins, 1`, `N` = 2 ticks) and not of `MOV pins, pins`, which
+is one instruction and reads and writes within its own tick. A Note is explanatory and never a
+check (`README.md`), so nothing normative moves; the two paths are both available and a check
+must say which it used.
+
+**Note**: this is the longest combinational path in the block by construction — pad to chain
+output to invert to rotate to `MOV` to group mux to open drain to output invert to register —
+and the designer owns whether it closes timing at 20.833 ns (`TOP-CLK-002`). A design that
+cannot close it has to say so against this requirement rather than add a register quietly, which
+would move every number in `top.md`'s **Named constants** table.
+
+### SEQ-PIN-014 — The six output-only pins have no direction
+
+**Statement**: indices 8 to 13 of the output pin space — `uo_out[1]`, `uo_out[2]` and
+`uo_out[4:7]` — have no output enable, because `uo_out` has none (`TOP-RST-007`). A write to
+their directions, through `SET pindirs`, `OUT pindirs`, `MOV pindirs` or a side-set with
+`SIDE_PINDIRS` = 1, is discarded for those indices and changes nothing; their `OD` bit does not
+exist and `SEQ-PIN-007` does not reach them. Their values and their `OINV` behave exactly as a
+`uio` pin's.
+
+**Acceptance**: a `pindirs` write through a group covering those indices changes no pad and no
+other pin's direction; a value write through a group covering them drives them, inverted where
+`OINV` = 1.
+
+### SEQ-PIN-015 — No trace output is specified
+
+**Statement**: `TOP-PIN-006` admits "the pin array and the trace outputs of `SEQ-*`" as drivers
+of `uo_out[7:4]` and `uo_out[2:1]`. This file specifies the pin array and **no trace output**:
+no `SEQ-*` requirement here drives any pin by any route other than the output pin space of
+`SEQ-PIN-001`.
+
+**Acceptance**: `uo_out[7:4]` and `uo_out[2:1]` are driven by the output pin space of
+`SEQ-PIN-001` and by nothing else, which is also what makes `TOP-RST-007`'s Acceptance — those
+six pins low until `SEQ-*` changes one of them — checkable against a design built from this file.
+
+**Note**: a trace output would be a second driver of those six pins and would need its own
+precedence rule against `SEQ-PIN-006`'s. Nothing in `spec/workloads/` asks for one, and adding it
+later is a behaviour change to this file rather than a gap in it.
+
+### SEQ-RST-001 — Reset: `PC` and `run`
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled, `PC` = `5'd0` and
+`run` = 0 for every sequencer, and it stays so until the host sets `run` (`HST-*`). No
+instruction is applied at any edge at which `clear = 1` was sampled or while `run` = 0
+(`SEQ-EXE-005`).
+
+**Acceptance**: from any state, with `clear` = 1 sampled at edge `e`, `pc` = 0 at edge `e+1` and
+at every edge after it at which the host has not set `run`; and the first instruction applied
+after `run` rises is the one at address 0.
+
+### SEQ-RST-002 — Reset: the architectural state
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled, every sequencer has
+`X` = 0, `Y` = 0, `OSR` = 0, `ISR` = 0, `isc` = 0 and `osc` = 32.
+
+**Acceptance**: from any state, with `clear` = 1 sampled at edge `e`, each of the six holds the
+value above at edge `e+1`, whatever the sequencer was doing, mid-instruction and mid-stall
+included.
+
+**Note**: `osc` = 32 and not 0 so that the `OSR` is **empty** out of reset rather than holding a
+word of zeros that looks full. With `AUTOPULL` = 1 the first `OUT` then blocks until the host
+supplies a word (`SEQ-OUT-004`) instead of shifting 32 zeros onto a protocol line. `isc` = 0 is
+the mirror image: the `ISR` is empty, and empty for an input register means the counter is 0.
+
+### SEQ-RST-003 — Reset: the configuration registers
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled, every field of both
+**Configuration registers** tables holds 0, and it stays so until the host writes it. By the
+encodings there: no group has any pin, no side-set bit is taken from the instruction word, both
+shift registers are LSB-first, both thresholds are 32, autopull and autopush are off, no pin is
+open drain, no pin is inverted on either side, and every one of the thirteen protocol input bits
+synchronises at depth 2 (`TOP-SYN-003`).
+
+**Acceptance**: from any state, with `clear` = 1 sampled at edge `e`, every field reads 0 at
+edge `e+1`; in particular each of the thirteen input bits behaves as depth 2 before any
+configuration write, which is `TOP-SYN-003`'s reset default, and no group drives a pin, which is
+what `TOP-RST-002` and `TOP-RST-003` require of `uio_oe` and `uio_out` "until a `SEQ-*`
+pin-configuration write enables an output".
+
+**Note**: one requirement for both tables and one value for every field, because the encodings
+were chosen for it: `SDEPTH` is the one field whose safe default is not its natural zero, and it
+is encoded 0 = depth 2 for exactly that reason (`SEQ-PIN-010`). A reader checking reset
+behaviour has one number to remember.
+
+**Note**: the synchroniser chains themselves have no required reset value — `TOP-RST-006` — and
+this requirement does not give them one. It resets the register that *selects* a stage, not the
+stages.
+
+### SEQ-RST-004 — Reset: the pins
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled, every pin of the
+output pin space carries 0 and every `uio` pin's direction is 0 — an input. This is
+`TOP-RST-002`, `TOP-RST-003` and `TOP-RST-007` read at this block's side of
+`TOP-LAT-001`'s output register, and it holds whatever a sequencer was driving when `clear`
+arrived.
+
+**Acceptance**: from any state, with `clear` = 1 sampled at edge `e`, `pin_out` = 0 and
+`pin_oe` = 0 at edge `e+1`; the pad-side check is `TOP-RST-002`, `TOP-RST-003` and `TOP-RST-007`
+and lives there, since those are the ports it constrains.
+
+**Note**: stated here as well as in `top.md` because the register is this block's to clear and
+the top level's to observe, and because `TOP-RST-007`'s Note defers to this file for "whatever
+configuration `SEQ-*` places before it". `SEQ-RST-003` is what makes that composition 0: with no
+invert and no open drain configured, a cleared value register reaches the pads as 0.
+
+### SEQ-RST-005 — Reset: the IRQ flags
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled, `irq_flags` =
+`8'h00`. Reset raises no interrupt and completes no handoff.
+
+**Acceptance**: from any state, with `clear` = 1 sampled at edge `e`, `irq_flags` = 0 at edge
+`e+1`, including from a state in which a sequencer was blocked in an `IRQ set i wait`.
+
+## Observations
+
+Non-normative. Nothing here is a requirement, nothing here is checked, and a reader who needs a
+guarantee should look for an ID above instead.
+
+### Multi-master I2C, with no state and no flag added
+
+Issue #10 settles I2C as **single-master in v1** and forbids a mismatch flag and an
+arbitration-loss path, and asks whether the instruction set as specified happens to make
+multi-master expressible for free. It does — for three extra instructions, two extra ticks per
+bit and no extra state — and `JMP x!=y` is indeed what closes it, though not by the comparison
+`Q-006` and `GAP-I2C-005` describe.
+
+**Why the comparison itself does not close.** `GAP-I2C-005` proposes comparing the sampled bit
+against the transmitted one. The sampled bit arrives through `in pins, 1`, which accumulates it
+into the `ISR` alongside the bits before it, and `mov y, isr` (`SEQ-MOV-002`) yields the whole
+accumulation. The instruction set has no mask, no shift by a runtime amount and no single-bit
+compare, so a one-bit `X` and an accumulating `Y` cannot be compared. Pushing and clearing the
+`ISR` every bit to isolate it would cost more than it saves.
+
+**What closes it** is `JMP pin`, with `JMP x!=y` used as a zero test rather than as the
+comparison. Keep the transmitted bit in `X` by splitting `i2c.md`'s
+`out pindirs, 1 side 1 [4]` into `out x, 1 side 1` and `mov pindirs, x side 1 [3]`: the same five
+ticks, with SDA written one tick later — tick 1 of the bit, inside the three `tVD;DAT` allows —
+and the bit now in `X` as well as on the line. Under open drain `X` holds the complement of the
+data bit (`SEQ-PIN-007`), so `X` = 0 means the master released SDA, and a low SDA at the sampling
+tick then means another master is driving. With `Y` = 0, set once per byte outside the bit loop,
+two instructions after the `in pins, 1` test it:
+
+```
+    jmp x!=y, no_check          ; X != 0: we drove SDA low, there is nothing to check
+    jmp pin SDA, lost           ; pol = 0: SDA low while we released = arbitration lost
+no_check:
+```
+
+`JMP pin` carries no delay (`SEQ-ENC-006`), so both are one tick and the bit grows from 10 ticks
+to 12. The program has to re-balance `tLOW` and `tHIGH` across the longer bit, which costs
+nothing it cannot pay: I2C's timings are minima and maxima rather than a frequency to match, so a
+longer bit is a slower legal bus and not a violation — `i2c.md` says as much about 384 kHz. The
+same-bit release is a `set pindirs, 0` on the `lost` path. Three extra instructions takes
+`i2c_master` from 20 words to 23, inside the 32-word ceiling. SDA has to be one of input pin
+indices 0 to 7 for `jmp pin` to reach it (`SEQ-JMP-004`), which it is: both I2C pins are `uio`.
+
+So no hardware is owed, and per issue #10 none is added: no mismatch flag, no arbitration-loss
+path, no state. A v2 that wanted multi-master inside 10 ticks per bit would want the flag, and
+that is a different instruction set.
+
+### The delay field is wider than any program needs
+
+Issue #10 asks whether any of the five programs uses a delay above 15. None does. Every delay
+written in `spec/workloads/` is in this table, with the `SIDE_WIDTH` the program declares:
+
+| Program | `SIDE_WIDTH` | Delay bits available | Largest delay written |
+|---------|--------------|----------------------|------------------------|
+| `uart_tx` | 0 | 5 | 7 |
+| `uart_rx` | 0 | 5 | 10 |
+| `spi_master` | 1 | 4 | 2 |
+| `i2c_master` | 1 | 4 | 5 |
+| `swd_read` | 1 | 4 | 1 |
+| `usb_ls_tx` | 0 | 5 | 11 |
+| `usb_ls_rx` | 0 | 5 | 6 |
+
+A 4-bit delay/side-set field — `instr[11:8]`, freeing `instr[12]` — carries every row: 11 and 10
+fit in four bits at `SIDE_WIDTH` = 0, and 5, 2 and 1 fit in three bits at `SIDE_WIDTH` = 1. The
+freed bit would give `JMP` a 6-bit address and 64-word programs, which removes the ceiling that
+`Parameters and named constants` calls hard and that SWD's 28 words already touch. It would also
+make `SEQ-ENC-006`'s `{pol, —, i[2:0]}` exactly four bits with no don't-care.
+
+Issue #10 reserves the change to the owner and asks for the evidence to be filed rather than
+acted on, so this file specifies the 32-word, 5-bit version and the table above is the evidence.
+It is not a requirement and nothing is built against it.
+
+## What this file does not specify
+
+Named so that no reader has to infer it from silence:
+
+- **Instruction memory** — its storage, its reset contents, the load path, what a sequencer
+  started with an unwritten memory does, and park-and-reload. `PMM-*`, issue #11. This file
+  assumes only that the read at `pc` is combinational, which is that issue's first requirement
+  and the reason for its storage choice.
+- **The FIFOs** — geometry, the cycle a pushed word becomes visible to the host, the sticky
+  overflow and underflow bits, the `stalled` and `parked` status bits that report `stall` and
+  `run`, and `ATTN`. `FIF-*`, issue #12.
+- **The host register map** — every configuration field's address, the byte order a 16-bit
+  instruction word arrives in, and the `run` control. `HST-*`, issue #9.
+- **The MAC units** — the tick generator behind `tick_en` and its fractional divider and
+  resync, the stuffer's tick stall, the CRC behind `mac_crc`, which condition each of
+  `mac_flags` carries, the five `maccfg` bits, and the deadline timer that forces `PC` to a trap
+  address. `MAC-*`, issue #13.
+- **Sub-tick-aligned sequencer start** — `spi.md`'s 24 MHz split variant needs sequencer B
+  released exactly 4 cycles after A, which `IRQ` hands off but does not align. `Q-005`, recorded
+  by the study and not proposed; no requirement here provides it.
+- **The assembler** — mnemonics, the `.side_set` and `.program` directives, and which encodings
+  it must refuse (`SEQ-ENC-006`'s is the one that matters). The listings in `spec/workloads/`
+  use a notation this file reads but does not define.
