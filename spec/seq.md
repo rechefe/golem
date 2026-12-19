@@ -426,24 +426,36 @@ every sequencer, so out of reset no sequencer is a writer of either port.
 
 ### SEQ-EXE-006 — A program's pin waveform is computable from its source
 
-**Statement**: the sequence of values on `pin_out` and `pin_oe` is a function of every
-sequencer's program in instruction memory and configuration registers, of the per-pin
-configuration, and of `clear`, every sequencer's `run`, `tick_en`, `prot_in`, FIFO interface and
-MAC inputs, and `irq_host_clr`, and of nothing else. Two runs of the block, **each a trace
-`SEQ-RST-006` admits**, that agree on all of those at every edge agree on `pin_out` and `pin_oe`
-at every edge after edge 1. No instruction's timing
+**Statement**: in a trace `SEQ-RST-006` admits, the sequence of values on `pin_out` and `pin_oe`
+**at every edge after edge 1** is a function of every sequencer's program in instruction memory
+and configuration registers, of the per-pin configuration, and of `clear`, every sequencer's
+`run`, `tick_en`, `prot_in`, FIFO interface and MAC inputs, and `irq_host_clr`, and of nothing
+else. Two runs of the block, **each a trace `SEQ-RST-006` admits**, that agree on all of those at
+every edge agree on `pin_out` and `pin_oe` at every edge after edge 1. No instruction's timing
 depends on a value this file does not name, on the history of another sequencer except through
 `irq_flags`, or on arbitration.
 
 **Acceptance**: an executable reference model (PLAN.md) that implements this file's instruction
 semantics and nothing else agrees with the RTL on `pin_out`, `pin_oe`, `pc`, `stall`, `tx_pop`,
-`rx_push`, `rx_data`, `irq_flags` and `maccfg_we` at every edge after edge 1, over a set of
-programs that
+`rx_push`, `irq_flags` and `maccfg_we` at every edge after edge 1, and on `rx_data` at every edge
+after edge 1 at which `rx_push` is 1, over a set of programs that
 between them execute every opcode, every `JMP` condition, every destination and source of the
 tables below and every stall cause, and over randomised programs, configurations and input
 traces, `clear` asserted mid-instruction and mid-stall among them (`SEQ-RST-001` to
 `SEQ-RST-005`). Every trace in that set begins as `SEQ-RST-006` requires, and the model and the
 RTL are compared from edge 2 on.
+
+**Note**: `rx_data` is compared at the edges at which `rx_push` is 1 and not at every edge,
+because no Statement in this file pins it away from such an edge. `SEQ-FIO-002` and
+`SEQ-REG-006` drive it from `ISR` at the tick edge a push is applied and say nothing about any
+other edge, and the Interface calls it "the word the sequencer pushes" against an `rx_push` that
+is "1 at an edge at which the sequencer pushes `rx_data`" — so the value off a push edge is not
+part of what this file hands `FIF-*`. An RTL that leaves `ISR` on the port continuously and a
+model that holds 0 between pushes are both conformant and disagree at every non-push edge, so
+compared at every edge this check would fail a correct design. The other eight signals are
+pinned at every edge, by the reset requirements out of reset and by this file's instruction
+semantics after it, and stay in the every-edge list — `rx_push` among them, which is what makes
+the restricted `rx_data` comparison a check of when a push happens as well as of what it carries.
 
 **Note**: the two runs are restricted to the traces `SEQ-RST-006` admits, and the comparison
 starts at edge 2, because without both this requirement is a counterexample to itself. `clear` is
@@ -1622,7 +1634,13 @@ input invert of `SEQ-PIN-009`. For every cycle `k` in which a pin's synchronised
 from its synchronised value during cycle `k-1`, there is a cycle `j` with
 `j + 1 ≤ k ≤ j + 2` such that the pad's value during cycle `j` differs from its value during
 cycle `j-1` and the synchronised value during cycle `k` equals the pad's value during cycle `j`.
-This holds across a cycle in which that pin's `SDEPTH` changes as well as away from one. Neither
+This holds across a cycle in which that pin's `SDEPTH` changes as well as away from one. The
+condition is **not** required of a cycle `k` where cycle `k` or cycle `k-1` is one of the first
+`d` cycles after an edge at which `clear = 1` was sampled — the window `TOP-RST-006` leaves
+unconstrained, cycles `e` to `e + d - 1` for such an edge `e`, with `d` = 2: the deepest chain
+this file configures (`SEQ-PIN-010`) and the depth `SEQ-RST-003` leaves selected at every `clear`
+edge. The condition therefore reaches every cycle after `e + 2` and none of `e`, `e + 1` and
+`e + 2`. Neither
 flip-flop of a chain is loaded, cleared, held or otherwise disturbed by a write to `SDEPTH`:
 both are clocked at every edge, the first from `prot_in` and the second from the first,
 whatever `SDEPTH` holds.
@@ -1630,8 +1648,11 @@ whatever `SDEPTH` holds.
 **Acceptance**: over a cocotb test that toggles a pad on an arbitrary schedule while writing
 that pin's `SDEPTH` on an arbitrary schedule, with that pin's `IINV` held constant for the
 length of the run and the run repeated at `IINV` = 0 and `IINV` = 1, every transition in the
-value a sequencer reads from that pin satisfies the condition above — against the pad value
-where `IINV` = 0 and against its complement where `IINV` = 1. The read value is observed through
+value a sequencer reads from that pin, at a cycle the Statement requires the condition of,
+satisfies it: against the pad value where `IINV` = 0 and against its complement where
+`IINV` = 1. Those cycles are every cycle after `e + 2` for a `clear` edge `e`, so every cycle
+from cycle 6 on where the harness holds `clear` for `SEQ-RST-006`'s three edges and no longer.
+The read value is observed through
 a `MOV pins, pins` loop with the pin under test at `IN_BASE`, so that it lands in bit 0 of the
 read value (`SEQ-PIN-003`), and with the `OUT` group placed over a pin the harness can observe —
 `MOV pins, pins` writes through the `OUT` group, not the `IN` window (`SEQ-MOV-003`), so a
@@ -1662,15 +1683,37 @@ boundary. A write to `IINV` itself may change the read value with the pad consta
 `SEQ-PIN-009`'s business, not a depth change's: it is a configuration write doing exactly what
 its encoding says.
 
-**Note**: this Statement quantifies over every cycle `k`, including the cycles right after a
-reset that `TOP-RST-006` puts out of contract for `TOP-*` — "the core's view of a protocol input
-pin during the first `d` cycles after an edge at which `clear = 1` was sampled … no requirement
-in this file constrains it". Over that window the condition has no witness inside the trace: with
-`clear` wired to the stages, which `TOP-RST-006` permits, the first transition out of the loaded
-value needs a pad edge that need never have happened. The carve-out is **filed as issue #109**
-and is not taken here, so this requirement reads as written until that issue lands;
-`SEQ-RST-006`'s anchor makes the window part of every presented trace and so makes the question
-one a verifier meets rather than one a harness can avoid.
+**Note**: the carve-out is `TOP-RST-006`'s own, quoted into this file because `SEQ-RST-006`'s
+anchor makes that window part of every presented trace, so the question is one a verifier meets
+rather than one a harness can avoid. Without the carve-out this requirement is false of a legal
+design on every trace the anchor admits. Take a design whose chain stages `clear` does reach —
+`TOP-RST-006` permits it and `SEQ-RST-003`'s second Note confirms this file does not forbid it —
+with `SDEPTH` at depth 2, `IINV` = 0 and the pad held at 1 for the whole run, so the pad never
+transitions and no witness `j` exists anywhere. The anchor's last `clear` edge is edge 3, so both
+stages read 0 during cycles 1 to 3. At edge 4 the first stage captures `prot_in` during cycle 3
+(= 1) while the second captures the first stage's cycle-3 output (= 0), so the synchronised value
+is still 0 during cycle 4 and is 1 during cycle 5: a transition at `k` = 5 = `e + d` with `e` = 3,
+with no pad edge to witness it. The carve-out excludes cycles 3, 4 and 5 and the condition starts
+at cycle 6, whose value is `prot_in` during cycle 4 and whose predecessor's is `prot_in` during
+cycle 3 — both values the trace supplied.
+
+**Note**: the carve-out is stated over the **pair** of cycles the condition compares, `k` and
+`k-1`, and not over the window alone, because each end of the window needs one of the two. The
+transition the window's own cycles produce is the one *out of* it, at `k` = `e + d`, whose
+predecessor `e + d - 1` is the window's last cycle and whose own value is the first the trace
+determined — a carve-out reading only "`k` is not in the window" would leave exactly the
+counterexample above in contract. `d` is fixed at 2 over the window rather than read per cycle
+because a depth write landing inside it cannot move the carve-out's far end: only a stage holding
+the value reset loaded is unwitnessed, the first stage holds it during cycle `e` alone and the
+second during cycles `e` and `e + 1`, so depth 2 bounds every selection a write could make and a
+window measured at depth 1 would be the shorter of the two. The other end is an interior `clear`
+edge: with `clear` wired to the stages the synchronised value transitions *into* the loaded value
+at `k` = `e`, out of a pre-`clear` pad value, which is equally unwitnessed, and only "`k` is not
+in the window" excludes it. Cycles wholly before a `clear` edge stay in contract: both ends of
+such a pair are pad-derived and the witness lies inside the trace, which is why the carve-out is
+the pair and not everything up to the last `clear` edge. Issue **#109** reported this defect and
+is closed by the clause (its trace mis-stated the second stage's cycle-4 value as 1, which puts
+the transition at `k` = 5 and not `k` = 4; the defect it reported is the one fixed here).
 
 **Note**: what a depth write may do is cost the core a pad value (2 → 1 skips one cycle of
 history) or repeat one (1 → 2 stalls for one cycle). What it may not do is show the core a value,
@@ -1724,10 +1767,15 @@ path's own block states", and says "no requirement in this file provides a path,
 assume `N` = 0". This requirement provides one and states its `N`, so a check that names it is
 not assuming anything. `TOP-LAT-002`'s Note reasons that "a sequencer program that samples a pin
 and drives a pin spends at least one cycle doing it" — true of the three-instruction route
-(`IN pins, 1`, `MOV osr, isr`, `OUT pins, 1`, `N` = 2 ticks) and not of `MOV pins, pins`, which
-is one instruction and reads and writes within its own tick. A Note is explanatory and never a
-check (`README.md`), so nothing normative moves; the two paths are both available and a check
-must say which it used.
+(`IN pins, 1`, `MOV osr, isr`, `OUT pins, 1`, which spends 2 ticks on it) and not of
+`MOV pins, pins`, which is one instruction and reads and writes within its own tick. A Note is
+explanatory and never a check (`README.md`), so nothing normative moves and that route's 2 ticks
+are this Note's arithmetic rather than a stated `N`: `MOV pins, pins` is the one path this
+requirement states an `N` for, and it is the one a check may name under `TOP-LAT-002`, whose
+Acceptance asks for "the `N` that path's own block **states**". A check wanting the
+three-instruction route needs `TOP-LAT-002`'s `N`-free form, or an issue against this file asking
+it to state that route's cost in cycles — the 2 above is in ticks, which are cycles only while
+`tick_en` is 1 at every edge (**Definitions**, *Tick edge*; `SEQ-EXE-001`).
 
 **Note**: this is the longest combinational path in the block by construction — pad to chain
 output to invert to rotate to `MOV` to group mux to open drain to output invert to register —
@@ -1895,7 +1943,8 @@ requirement does not admit reports a correct design as failing rather than letti
 pass: with `clear` sampled at edge 1 alone, and on a design whose chain stages `clear` does not
 reach — which `TOP-RST-006` permits and `SEQ-RST-003`'s second Note confirms this file does not
 forbid — an instruction applied at edge 2 reads a second stage whose value came from before
-edge 1, so two runs agreeing on every input of `SEQ-EXE-006` still differ on `pin_out`. The check is therefore on the harness and
+edge 1, so two runs agreeing on every input of `SEQ-EXE-006` still differ on `pin_out`. The check
+is therefore on the harness and
 is read there: a harness whose initial `clear` run is shorter than three edges, or which reads a
 `SEQ-*` check at an edge before that run has ended, fails this requirement whatever the design
 does.
@@ -1926,7 +1975,11 @@ applied instruction would be at edge 3, reading cycle 2, where the second stage 
 for every `SDEPTH`.
 
 **Note**: three edges is the floor under **both** wirings `TOP-RST-006` leaves open, and this
-requirement depends on neither, as that one requires of every requirement in this directory. Where
+requirement depends on neither, as that one requires of every requirement in this directory. The
+one requirement here that the anchor would otherwise have made depend on the wiring is
+`SEQ-PIN-011`, whose witness condition has no witness inside the trace over the window
+`TOP-RST-006` leaves unconstrained; it carries that requirement's carve-out for exactly this
+reason, so no requirement in this file reads a synchronised value that wiring decides. Where
 `clear` does not reach the stages, the arithmetic above applies and the chain outputs are a
 function of `prot_in` within the trace from cycle 3. Where `clear` does reach them, both stages
 read 0 during cycles 1 to 3 and are a function of the trace from cycle 1 — the anchor is longer
