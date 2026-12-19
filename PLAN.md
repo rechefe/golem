@@ -45,7 +45,12 @@ splits the problem:
 
 ### Definition of done (per block)
 
-1. Every requirement ID in the block's spec is covered by at least one property or test.
+1. Every requirement ID in the block's spec is covered by at least one property or test. A
+   trace-anchor requirement (one that states which traces a harness may present, such as a
+   reset sequence, or the absence of an assumption on named ports) has no property of its own:
+   it is covered by the harness assumption, stimulus or absence of an assumption that
+   discharges it, which cites the requirement ID in a comment in `test/` or `formal/`, as
+   `CLAUDE.md` asks of every check.
 2. Properties are proven unbounded, or to a stated depth justified in the spec.
 3. Mutation-kill rate >= 95%; every surviving mutant is explained.
 4. The reviewer agent has grilled it and passed it.
@@ -88,6 +93,23 @@ The project runs fully autonomously; nothing waits for the owner.
 
 Half of a $100 Max plan's weekly usage; the orchestrator paces to ~1/7 of that per day.
 CI runs on free GitHub-hosted runners (public repo).
+
+## Focus (set by the owner on 2026-12-19)
+
+The milestone dates below have passed with only the UART TX built. Until the submission, the
+orchestrator dispatches in this order before anything else:
+
+1. The 48 MHz retarget (designer; #8, or whatever issue step 2 rewrites it into), which #80
+   and the pin-latency work wait on.
+2. #10: the sequencer core and instruction set (spec), then its designer and verifier issues.
+3. #9: the host SPI link (spec), then its designer and verifier issues.
+4. #11 program memory, #12 data path, #13 MAC-assist units, in that order.
+
+Paused, not cancelled: emet notation polish, the traceability matrix and `mcy` mutation-score
+tooling, and citation or wording issues. They run only when a role has no Focus issue ready,
+and emet grows only where a Focus block's properties need it. The Definition of done below
+still holds: a Focus block is done only once items 1 to 5 are met, so the paused tooling comes
+back as soon as a Focus block needs it to be called done.
 
 ## Milestones
 

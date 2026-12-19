@@ -194,47 +194,110 @@ module tt_um_rechefe_golem (
     output [7:0] uio_out;
     output [7:0] uio_oe;
 
-    wire [7:0] _12;
-    wire _21;
-    wire [15:0] _17;
+    wire [7:0] _22;
+    reg [7:0] _23;
+    reg [7:0] _27;
+    wire [7:0] _50;
+    wire _46;
+    wire [15:0] _42;
+    wire _40;
     wire [7:0] _4;
-    wire _16;
+    wire _35;
+    reg _38;
+    reg valid_sync;
     wire [7:0] _6;
+    reg [7:0] _31;
+    reg [7:0] data_sync;
+    wire vdd;
     wire _8;
-    wire _15;
+    reg _17;
+    reg rst_n_sync;
+    wire clear;
     wire _10;
-    wire [1:0] _19;
-    wire _20;
-    wire [1:0] _22;
-    wire [5:0] _14;
-    wire [7:0] _23;
-    assign _12 = 8'b00000000;
-    assign _21 = _19[0:0];
-    assign _17 = 16'b0000000110110001;
+    wire [1:0] _44;
+    wire _45;
+    wire [1:0] _47;
+    wire [5:0] _28;
+    wire [7:0] uo_out_d;
+    reg [7:0] uo_out_0;
+    assign _22 = 8'b00000000;
+    always @(posedge _10) begin
+        if (clear)
+            _23 <= _22;
+        else
+            _23 <= _22;
+    end
+    always @(posedge _10) begin
+        if (clear)
+            _27 <= _22;
+        else
+            _27 <= _22;
+    end
+    assign _50 = 8'b00000011;
+    assign _46 = _44[0:0];
+    assign _42 = 16'b0000000110100001;
+    assign _40 = 1'b0;
     assign _4 = uio_in;
-    assign _16 = _4[0:0];
+    assign _35 = _4[0:0];
+    always @(posedge _10) begin
+        if (clear)
+            _38 <= _40;
+        else
+            _38 <= _35;
+    end
+    always @(posedge _10) begin
+        if (clear)
+            valid_sync <= _40;
+        else
+            valid_sync <= _38;
+    end
     assign _6 = ui_in;
+    always @(posedge _10) begin
+        if (clear)
+            _31 <= _22;
+        else
+            _31 <= _6;
+    end
+    always @(posedge _10) begin
+        if (clear)
+            data_sync <= _22;
+        else
+            data_sync <= _31;
+    end
+    assign vdd = 1'b1;
     assign _8 = rst_n;
-    assign _15 = ~ _8;
+    always @(posedge _10) begin
+        _17 <= _8;
+    end
+    always @(posedge _10) begin
+        rst_n_sync <= _17;
+    end
+    assign clear = ~ rst_n_sync;
     assign _10 = clk;
     golem_uart_tx
         golem_uart_tx
         ( .clock(_10),
-          .clear(_15),
-          .data(_6),
-          .valid(_16),
-          .divisor(_17),
-          .ready(_19[1:1]),
-          .tx(_19[0:0]) );
-    assign _20 = _19[1:1];
-    assign _22 = { _20,
-                   _21 };
-    assign _14 = 6'b000000;
-    assign _23 = { _14,
-                   _22 };
-    assign uo_out = _23;
-    assign uio_out = _12;
-    assign uio_oe = _12;
+          .clear(clear),
+          .data(data_sync),
+          .valid(valid_sync),
+          .divisor(_42),
+          .ready(_44[1:1]),
+          .tx(_44[0:0]) );
+    assign _45 = _44[1:1];
+    assign _47 = { _45,
+                   _46 };
+    assign _28 = 6'b000000;
+    assign uo_out_d = { _28,
+                        _47 };
+    always @(posedge _10) begin
+        if (clear)
+            uo_out_0 <= _50;
+        else
+            uo_out_0 <= uo_out_d;
+    end
+    assign uo_out = uo_out_0;
+    assign uio_out = _27;
+    assign uio_oe = _23;
 
 endmodule
 /* verilator lint_on UNUSEDSIGNAL */

@@ -82,7 +82,8 @@ disagree, that file wins and this one is the bug.
   the same monitor would mean two different things in the two harnesses. emet has no way to
   write one: a property that needs an input constrained puts that constraint in its trigger,
   and a requirement whose check is a constraint on the harness rather than a property of the
-  trace keeps a prose **Acceptance** line instead (see `UTX-FRM-002`).
+  trace keeps a prose **Acceptance** line instead (see `UTX-FRM-002`, and `UTX-RST-002` for the
+  initial-state anchor every harness must establish).
 - The compiler lives in `formal/emet/` — the verifier's lane. This file specifies the
   language; the verifier builds the compiler.
 
@@ -152,10 +153,10 @@ upper-case.
   the check lives. Of two copies of one check, the one further from the signals it constrains
   is the one that goes stale.
 - Where emet cannot express the check — a pin map, a synthesis or flow constraint, a
-  requirement about what the *harness* may not assume (`UTX-FRM-002`), a bound the block's
-  *environment* must respect — the prose **Acceptance** line stays and there is no emet block.
-  That list is illustrative; `README.md`, "Which check a requirement gets" is the exhaustive
-  one.
+  requirement about what the *harness* may not assume (`UTX-FRM-002`), the initial-state anchor
+  it must establish (`UTX-RST-002`), a bound the block's *environment* must respect — the prose
+  **Acceptance** line stays and there is no emet block. That list is illustrative; `README.md`,
+  "Which check a requirement gets" is the exhaustive one.
 
 A requirement with neither, or with both, is a spec bug; the reviewer treats it as one.
 
@@ -1277,7 +1278,8 @@ Named so that no one has to guess whether they exist:
   satisfied by a design that never reaches it, and emet cannot rule that design out. A
   requirement in that position must say in a **Note** where its anchor comes from and that the
   anchor is an obligation on the harness — see `UTX-HSK-004` in `spec/uart_tx.md`, which is
-  the worked example of the hole. The harnesses are the verifier's lane.
+  the worked example of the hole, and `UTX-RST-002` in the same file, which is that obligation
+  written as a requirement so that it has an ID. The harnesses are the verifier's lane.
 - No `$past` and no look-back operators; no `rose`/`fell`.
 - One clock per unit; no clock-domain-crossing properties.
 - No liveness: every pattern is a safety property, and "eventually" is `within` with a
@@ -1329,8 +1331,9 @@ drift from.
 
 `spec/uart_tx.md` is the worked example for `invariant`, `at`, `hold` and `stable`, and for
 `sample`, `$t`, `$n` and `cover`: its unit block sits under the interface table, seven of its
-eight `UTX-*` requirements carry the properties between them, and the eighth (`UTX-FRM-002`) is
-the worked example of a requirement that keeps a prose Acceptance line. Read it alongside this
+nine `UTX-*` requirements carry the properties between them, and the other two are the worked
+examples of a requirement that keeps a prose Acceptance line — `UTX-FRM-002`, a prohibition on
+what a harness may assume, and `UTX-RST-002`, the initial-state anchor. Read it alongside this
 file.
 
 `within` and `onehot`/`mutex` have no use in a block as small as the UART. They first appear in

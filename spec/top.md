@@ -171,10 +171,22 @@ cycle `c` in which the `rst_n` pad carries 0, `clear` carries 1 during cycle `c+
 cycle `c` in which it carries 1, `clear` carries 0 during cycle `c+2`. One `clear` drives every
 block; there is no second, local or asynchronous reset anywhere (`TOP-CLK-003`).
 
-**Acceptance**: with the `rst_n` pad driven low for at least one cycle and then high, `clear`
+**Acceptance**: with the `rst_n` pad driven low for at least two cycles and then high, `clear`
 carries 1 during exactly the cycles two after each cycle in which the pad carried 0, every block
 is in its own reset state at the following edge (for the gate block, `UTX-RST-001`), and no
 block leaves reset earlier.
+
+**Note**: the floor of two pad-low cycles is a floor on this line's own stimulus and not on the
+Statement, whose per-cycle rule holds for a pad-low pulse of any length, one cycle included. Two
+is what this check needs to be a legal check: it reads a `UTX-*` check on the trace it presents,
+so that trace is a trace presented to a checker of the gate block, and `uart_tx.md`'s
+`UTX-RST-002` asks every such trace to carry `clear = 1` at two consecutive sampled edges before
+the first `UTX-*` check read on it. Two pad-low cycles `c` and `c+1` put `clear = 1` during
+cycles `c+2` and `c+3`, which is those two edges; one pad-low cycle puts `clear = 1` during one
+cycle only, so a harness built to the one-cycle floor would read `UTX-RST-001` on a trace
+`UTX-RST-002` leaves unanchored. The anchor needs the second cycle, the gate block's reset
+latency does not (`UTX-RST-001` reaches its reset state from one asserted edge), and this line
+asks for the anchor's floor because it is the larger of the two.
 
 **Note**: `rst_n` is an external input, so `TOP-SYN-001` applies to it and `clear` is `L_in` = 2
 cycles behind the pin on both edges. A requirement elsewhere in this directory that says
