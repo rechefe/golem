@@ -12,8 +12,8 @@ Context comes from the environment (all optional):
   EVAL_PROBE       probe id, for probe runs
   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_REPOSITORY
 
-The record holds counts and numbers only: no prompt, no tool input and no tool output, so
-it is safe to upload as an artifact on this public repository. The one free-text field is a
+The record holds counts and numbers only: no prompt, no tool output, and of tool inputs only
+the name of a skill invoked, so it is safe to upload as an artifact on this public repository. The one free-text field is a
 reviewer's `summary`, which it already posts on the PR, and a probe's answer, which is
 graded later. `show_full_output` stays off for the same reason.
 

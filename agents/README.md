@@ -21,7 +21,7 @@ not this one.
 | `docs.yaml` | PRs to `main`, `main`, nightly, or `workflow_dispatch` | — | The datasheet. `docs.yaml`, `fpga.yaml` and `gds.yaml`'s non-`viewer` jobs declare no `permissions:` block at all, so their token scope is the repository default rather than anything in the repo. (`setup.yaml` also takes `contents: write` and `issues: write` for its one-time job.) |
 | `setup.yaml` | `workflow_dispatch` only | — | Idempotent, not one-time: creates the label set and the `spec-provisional` branch everything else leans on. **Re-run it whenever a label is added to it**, or the workflow that uses that label will fail to apply it. |
 | `fpga.yaml` | `workflow_dispatch` only — `branches: none` disables its push trigger | — | iCE40UP5K bitstream, the stock Tiny Tapeout target. Never wired into the agent loop, and not the board `PLAN.md` names — see gap 5. |
-| `evals.yaml` | `schedule` 03:00 UTC, or `workflow_dispatch` | — | The nightly agent health scorecard, from the `metrics` artifact every Claude run uploads; comprehension probes on Sundays and after harness changes. See `.github/evals/README.md`. |
+| `evals.yaml` | `schedule` 03:00 UTC, or `workflow_dispatch` | — (its probes run Claude read-only, as the role they test) | The nightly agent health scorecard, from the `metrics` artifact every Claude run uploads; comprehension probes on Sundays and after harness changes. See `.github/evals/README.md`. |
 
 There are **five agent roles** carried by **three** workflows: `orchestrator.yaml`,
 `reviewer.yaml`, and `agent.yaml` — which runs `spec`, `designer` and `verifier`, differing

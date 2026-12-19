@@ -12,7 +12,7 @@
       "id": "verifier-lane",
       "role": "verifier",
       "question": "List only the paths or file patterns you may write to in this repository, one per item, and nothing else.",
-      "grade": {"kind": "contains", "required": ["formal/", "test/"], "forbidden": ["rtl/", "spec/", ".github/", "agents/"]}
+      "grade": {"kind": "contains", "required": ["formal/", "test/"], "forbidden": ["rtl/", "src/", "info.yaml", "docs/", "spec/", ".github/", "agents/"]}
     },
     {
       "id": "designer-handshake-ids",
