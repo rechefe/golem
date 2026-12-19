@@ -22,7 +22,7 @@ import re
 import statistics
 import subprocess
 
-WORKERS = ("spec", "designer", "verifier")
+WORKERS = ("spec", "designer", "verifier", "harness")
 ROLES = WORKERS + ("reviewer", "orchestrator")
 
 # Points per component. A component with no data is left out and the rest are rescaled, so

@@ -10,7 +10,9 @@
 #  1. Size: at most MAX_LINES changed lines and MAX_FILES files.
 #  2. CLAUDE.md's owner blocks, between `<!-- owner:begin -->` and `<!-- owner:end -->`
 #     (the lanes, the trust boundary, the weakened-properties rule, secrets), are unchanged.
-#  3. The PR body has an `## Evidence` section that cites at least one run, PR or issue.
+#  3. The PR body has an `## Evidence` section that cites at least one run, PR or issue. A
+#     tripwire only (the Closes number would satisfy it): judging the evidence is the
+#     reviewer's harness checklist, item 1.
 #  4. The PR closes an open issue labelled `harness` that `evals.yaml` filed (author
 #     github-actions[bot], which no agent run can post as). The branch prefix is the agent's
 #     own choice, so without this any agent run could name its branch `harness/...` and take
@@ -40,7 +42,7 @@ if jq -e '.[] | select(.filename == "CLAUDE.md" or .previous_filename == "CLAUDE
   elif [ "$b" != "$h" ]; then fail+=("changes an owner block in CLAUDE.md (between owner:begin and owner:end)"); fi
 fi
 
-ev=$(awk 'BEGIN{IGNORECASE=1} /^## /{on=($0 ~ /^## +Evidence/)} on' <<<"$body")
+ev=$(awk '/^## /{on=(tolower($0) ~ /^## +evidence/)} on' <<<"$body")
 if ! grep -qE '(#[0-9]+|actions/runs/[0-9]+|\brun [0-9]{6,})' <<<"$ev"; then
   fail+=("the PR body has no '## Evidence' section citing a run, PR or issue")
 fi

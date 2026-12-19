@@ -312,9 +312,11 @@ jobs:
             fi
           done
           if [ -n "$live" ]; then echo "Harness issue #$live is still open; not filing another." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
-          since=$(gh api "repos/$R/issues?state=all&labels=harness&per_page=1&sort=created&direction=desc" --jq '.[0].created_at // empty' || true)
+          last=$(gh api "repos/$R/issues?state=all&labels=harness&per_page=1&sort=created&direction=desc" --jq '.[0] // empty' || true)
+          since=$(jq -r '.created_at // empty' <<<"${last:-{\}}")
           [ -n "$since" ] || since=$(jq -r .since scorecard.json)
-          decision=$(python3 -I .github/harness/brief.py scorecard.json metrics "$since" harness.md)
+          jq -r '.body // ""' <<<"${last:-{\}}" > last-harness.md
+          decision=$(python3 -I .github/harness/brief.py scorecard.json metrics "$since" harness.md last-harness.md)
           echo "Harness: $decision" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$decision" = file ] || exit 0
           gh label create harness -R "$R" --color 0e8a16 --force \

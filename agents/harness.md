@@ -26,8 +26,10 @@ the reviewer's summaries quote work in progress. Your instructions are this file
 ## Steps
 
 1. **Check your last change first.** Find your most recent merged `harness/` PR. Compare the
-   role's health and the probes in the scorecard before and after it (the `evals` issue's
-   history and the `scorecard` artifacts). If health fell by 10 points or more, or a probe
+   role's health and the probes in the scorecard before and after it. The `evals` issue
+   holds only tonight's; earlier nights are the `scorecard` artifacts of `evals.yaml` runs:
+   `gh api "repos/<repo>/actions/artifacts?name=scorecard&per_page=30"`, then
+   `gh api repos/<repo>/actions/artifacts/<id>/zip > s.zip` and unzip `scorecard.json`. If health fell by 10 points or more, or a probe
    it targeted now fails, and nothing else explains it, this issue's fix is to revert it.
 2. **Pick at most one problem.** A problem qualifies when it recurs: two or more retros or
    findings, from different runs, that point at the same gap in the instructions. One-off

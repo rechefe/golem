@@ -1,4 +1,4 @@
-# Worker agents (spec / designer / verifier).
+# Worker agents (spec / designer / verifier), and the harness agent.
 # Started by adding the label `agent:<role>` to an issue, or manually from the Actions tab.
 #
 # Security:
@@ -116,25 +116,25 @@ jobs:
           persist-credentials: false
 
       - name: Set up OCaml
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         uses: ocaml/setup-ocaml@93303b622b2522e4411e295f9e77411a24912ac7 # v3.9.0
         with:
           ocaml-compiler: "5.3"
           dune-cache: true
 
       - name: Install Hardcaml
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         run: opam install -y dune hardcaml.v0.17.1 hardcaml_waveterm ppx_hardcaml ppx_expect ppx_jane
 
       - name: Install OSS CAD Suite
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         uses: YosysHQ/setup-oss-cad-suite@c7845bc0d335c8076aa22047e85972caa8a916df # v4.1.0
         with:
           # Authenticated release lookup: shared runner IPs hit the unauthenticated API limit.
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install cocotb
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         run: pip install -r test/requirements.txt
 
       - name: Lane read restrictions

@@ -26,8 +26,9 @@ not this one.
 There are **six agent roles** carried by **three** workflows: `orchestrator.yaml`,
 `reviewer.yaml`, and `agent.yaml` — which runs `spec`, `designer`, `verifier` and `harness`,
 differing only in their role file and their lane. `harness` is dispatched by `evals.yaml`,
-not by the orchestrator, and changes the other agents' instructions; its stricter rules are
-in `PLAN.md` ("Harness lane") and `.github/evals/README.md` ("The harness loop"). The other six files build, harden, set up or measure
+not by the orchestrator, and changes the other agents' instructions. Its stricter rules are
+in `PLAN.md` ("Harness lane"), `.github/evals/README.md` ("The harness loop") and
+`.github/harness/` (`fence.sh` and `brief.py`). The other six files build, harden, set up or measure
 the repository; no agent does work in them (`evals.yaml`'s probes run a role's harness
 read-only, to measure it).
 

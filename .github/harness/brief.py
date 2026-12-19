@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Decide whether tonight needs a harness issue, and write its body.
 
-Usage: brief.py <scorecard.json> <metrics_dir> <since_iso> <out.md>
+Usage: brief.py <scorecard.json> <metrics_dir> <since_iso> <out.md> [previous_issue_body.md]
 Prints `file` or `skip: <reason>` on stdout.
 
 `since` is when the last harness issue was opened (or the scorecard window's start), so each
 issue carries only the retros and reviews that came in after the previous one. An issue is
 filed when there is at least one `act` finding, or at least MIN_RETROS retros that name a
-harness fix: one-off noise is not worth an Opus run.
+harness fix: one-off noise is not worth an Opus run. An `act` finding already listed in the
+previous harness issue does not count again, so a finding that persists for days (a stuck
+issue, a failing probe) files one issue, not one a night.
 """
 import glob
 import json
@@ -19,8 +21,14 @@ MIN_RETROS = 3
 
 def main():
     score_p, mdir, since, out = sys.argv[1:5]
+    prev_body = ""
+    if len(sys.argv) > 5 and os.path.exists(sys.argv[5]):
+        with open(sys.argv[5]) as f:
+            prev_body = f.read()
     with open(score_p) as f:
         sc = json.load(f)
+    # The metrics on hand cover only the scorecard window; say so rather than pretend.
+    since = max(since, sc.get("since") or "")
     recs = []
     for p in glob.glob(os.path.join(mdir, "**", "*.json"), recursive=True):
         try:
@@ -40,10 +48,10 @@ def main():
     retros = [r for r in uniq if r.get("workflow") == "agent" and isinstance(r.get("retro"), dict)
               and (r["retro"].get("harness_fix") or "").strip().lower() not in ("", "none", "none.")]
     reviews = [r for r in uniq if r.get("workflow") == "reviewer" and r.get("verdict") == "request_changes"]
-    acts = [f for f in sc.get("findings", []) if f.get("severity") == 2]
+    acts = [f for f in sc.get("findings", []) if f.get("severity") == 2 and f["text"] not in prev_body]
 
     if not acts and len(retros) < MIN_RETROS:
-        print(f"skip: {len(acts)} act findings and {len(retros)} retros with a harness fix since {since[:16]}")
+        print(f"skip: {len(acts)} new act findings and {len(retros)} retros with a harness fix since {since[:16]}")
         return
 
     L = []
@@ -62,7 +70,7 @@ def main():
     L.append("")
     L.append("## Findings")
     L.append("")
-    for f in sc.get("findings", [])[:40] or []:
+    for f in sc.get("findings", [])[:40]:
         L.append(f"- {'act' if f['severity'] == 2 else 'watch'} · {f['role']}: {f['text']}")
     if not sc.get("findings"):
         L.append("- none")
