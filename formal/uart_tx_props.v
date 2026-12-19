@@ -24,7 +24,7 @@ module uart_tx_formal (
 
   // UTX-RST-002 (spec/uart_tx.md): every trace presented to this harness samples `clear = 1`
   // at edges 1 and 2. past_valid goes high after edge 1, past_valid2 after edge 2; the assume
-  // below holds `clear` through both cycles and frees it from edge 2 onward. past_clear also
+  // below holds `clear` through both cycles and frees it from edge 3 onward. past_clear also
   // gates the UTX-RST-001 check two blocks down.
   reg past_valid  = 1'b0;
   reg past_valid2 = 1'b0;
@@ -105,14 +105,13 @@ module uart_tx_formal (
       if (m_done) UTX_HSK_003: assert (ready);
 
       // UTX-HSK-004 / UTX-HSK-001: no frame in progress => ready, so no frame starts
-      // without an accept edge. This traces directly to UTX-HSK-004's prose Acceptance line
-      // (spec/uart_tx.md:72-73), which is already the *global* form asserted here.
-      // #23: once #21 (open, unmerged) converts spec/uart_tx.md to emet blocks, UTX-HSK-004's
-      // property becomes *local* -- it pins `ready` from an idle edge through the next accept
-      // edge, and on its own is satisfied by a design that holds `ready = 0` until the first
-      // `clear`. This global assert must be carried forward (or an equivalent added) when this
-      // file is retired; it depends on the anchor above, and needs UTX-RST-002 (spec/uart_tx.md)
-      // in place, not just #22, to rule that design out.
+      // without an accept edge. UTX-HSK-004's emet property (spec/uart_tx.md) is *local* -- it
+      // pins `ready` from an idle edge through the next accept edge, and on its own is
+      // satisfied by a design that holds `ready = 0` until the first `clear`. The assert here
+      // is the *global* form, a strengthening of that property rather than a transcription of
+      // it. #23: this global assert must be carried forward (or an equivalent added) when this
+      // file is retired; it depends on the anchor above, and needs UTX-RST-002
+      // (spec/uart_tx.md) in place to rule that design out.
       if (!active && !past_clear) UTX_HSK_004: assert (ready);
     end
   end
