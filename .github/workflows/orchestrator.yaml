@@ -162,7 +162,14 @@ jobs:
           if [ "$(date -u +%u)" = 7 ] || [ "$FORCE" = true ]; then echo "digest=yes" >> "$GITHUB_OUTPUT"
           else echo "digest=no" >> "$GITHUB_OUTPUT"; fi
 
+      # Copied before Claude runs, as in agent.yaml, so the telemetry is main's script whatever
+      # the run does to the workspace.
+      - name: Stash the telemetry script
+        continue-on-error: true
+        run: mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/"
+
       - name: Orchestrate
+        id: claude
         uses: anthropics/claude-code-action@cfc3eb22bfed5c26ef66e3223c982af27e4524de # v1.0.231
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -178,3 +185,29 @@ jobs:
             --model sonnet
             --max-turns 120
             --allowedTools "Read,Glob,Grep,Bash(gh:*),Bash(date:*),Bash(jq:*)"
+
+      # Numbers only; read nightly by `evals.yaml`. The checkout is main's.
+      - name: Record run metrics
+        if: always()
+        continue-on-error: true
+        env:
+          EXEC: ${{ steps.claude.outputs.execution_file }}
+          EVAL_WORKFLOW: orchestrator
+          EVAL_ROLE: orchestrator
+          EVAL_MODEL: sonnet
+          EVAL_CONCLUSION: ${{ steps.claude.outputs.conclusion }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/metrics"
+          python3 -I "$RUNNER_TEMP/golem-evals/extract.py" "${EXEC:-}" "$RUNNER_TEMP/metrics/orchestrator.json" || true
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        # Telemetry never fails the job (in reviewer.yaml a failed job would skip the merge).
+        continue-on-error: true
+        with:
+          name: metrics
+          # The one file, not the directory: nothing else a run leaves there is uploaded.
+          path: ${{ runner.temp }}/metrics/orchestrator.json
+          retention-days: 90
+          if-no-files-found: ignore
+          overwrite: true

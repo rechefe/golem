@@ -255,6 +255,38 @@ jobs:
             -f state="$state" -f context=reviewer -f description="$desc" -f target_url="$RUN_URL"
           echo "reviewer/$SHA -> $state ($desc) on PR #$NUM"
 
+      # Numbers only, plus the verdict summary the reviewer already posts on the PR; read
+      # nightly by `evals.yaml`. Run from the workspace (main's checkout) without a stash
+      # only because the reviewer cannot write it: its tools are Read, Glob, Grep,
+      # Write(/tmp/**) and four gh subcommands. Widen those and stash it as agent.yaml does.
+      - name: Record run metrics
+        if: always() && steps.pr.outputs.skip != 'true' && steps.review.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          EXEC: ${{ steps.review.outputs.execution_file }}
+          EVAL_WORKFLOW: reviewer
+          EVAL_ROLE: reviewer
+          EVAL_PR: ${{ steps.pr.outputs.number }}
+          EVAL_ISSUE: ${{ steps.pr.outputs.issue }}
+          EVAL_MODEL: opus
+          EVAL_CONCLUSION: ${{ steps.review.outputs.conclusion }}
+          EVAL_RESULT: ${{ steps.review.outputs.structured_output }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/metrics"
+          python3 -I .github/evals/extract.py "${EXEC:-}" "$RUNNER_TEMP/metrics/reviewer.json" || true
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && steps.pr.outputs.skip != 'true' && steps.review.outcome != 'skipped'
+        # Telemetry never fails the job (in reviewer.yaml a failed job would skip the merge).
+        continue-on-error: true
+        with:
+          name: metrics
+          # The one file, not the directory: nothing else a run leaves there is uploaded.
+          path: ${{ runner.temp }}/metrics/reviewer.json
+          retention-days: 90
+          if-no-files-found: ignore
+          overwrite: true
+
       # The verdict half of the rework loop. It lives here and not in `rework.yaml` because a
       # reviewer run reaches `workflow_run` with no usable handle on its PR -- a dispatched run
       # points at the default branch, and `workflow_run.pull_requests` is empty on some runs.

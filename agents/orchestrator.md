@@ -25,6 +25,7 @@ pick the smaller change.
 | `status:stuck`    | 3 failed attempts; you decide what happens to it (step 2). |
 | `status:blocked`  | An agent reported the issue cannot be done as written.     |
 | `spec:behaviour`  | Spec PR that changes behaviour; merges on reviewer approval. |
+| `evals`           | The nightly health report from `evals.yaml`. Not a work item: leave it with no status, never close, label or dispatch it, and file nothing from its findings. |
 
 ## Steps (daily run)
 
@@ -117,4 +118,5 @@ Open an issue `Digest YYYY-Www` containing: merged PRs per milestone, milestone 
 section merged this week, open `status:stuck` issues, any failed `ci`, `docs` or `gds` run on `main` (step 9),
 and every `Decision:` you made.
 
-**Done when** every open issue is in exactly one status, and today's dispatches fit the budget.
+**Done when** every open issue except the `evals` report is in exactly one status, and today's
+dispatches fit the budget.

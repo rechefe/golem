@@ -1,0 +1,312 @@
+# Nightly evals: an agent health scorecard, token budgets, and comprehension probes.
+#
+# Two kinds of measurement, very different in cost:
+#  - `score` (every night, no Claude, no secrets): reads the `metrics` artifact every agent,
+#    reviewer and orchestrator run uploads (`.github/evals/extract.py`) plus GitHub state,
+#    and writes a health score per role, token use against `budgets.json`, and findings.
+#  - `probes` (Claude, so it costs plan usage): runs each role's harness on a few fixed
+#    questions with known answers (`probes.json`), to measure whether CLAUDE.md and the role
+#    files get an agent to the right answer and how many tokens that takes. It runs on
+#    Sundays, the night after any change to the harness (CLAUDE.md, agents/, .claude/,
+#    PLAN.md), or on a manual dispatch with `probes: true`.
+#
+# The scorecard goes to the job's Step Summary, a `scorecard` artifact (90 days, the history
+# the next night diffs against) and one open issue labelled `evals`, whose body is rewritten
+# each night. Everything here lives under `.github/`, outside every agent lane, so no agent
+# can edit what it is scored by.
+name: evals
+
+on:
+  schedule:
+    - cron: "0 3 * * *"  # 05:00 Israel time, an hour before the orchestrator
+  workflow_dispatch:
+    inputs:
+      probes:
+        description: Also run the comprehension probes (uses Claude)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    outputs:
+      probes: ${{ steps.p.outputs.probes }}
+      matrix: ${{ steps.p.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 200
+          persist-credentials: false
+      - name: Decide whether the probes run
+        id: p
+        env:
+          FORCE: ${{ inputs.probes }}
+        run: |
+          set -euo pipefail
+          run=no; why=""
+          if [ "${FORCE:-false}" = true ]; then run=yes; why="manual dispatch"
+          elif [ "$(date -u +%u)" = 7 ]; then run=yes; why="weekly (Sunday)"
+          # Not spec/: it changes most nights through the spec batch, and the `ids` keys read
+          # the spec when graded anyway.
+          elif [ -n "$(git log --since='24 hours ago' --format=%h -- CLAUDE.md agents .claude PLAN.md)" ]; then
+            run=yes; why="the harness changed in the last 24 hours"
+          fi
+          echo "probes=$run" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(jq -c '[.probes[] | {id, role}]' .github/evals/probes.json)" >> "$GITHUB_OUTPUT"
+          echo "Probes: $run ${why:+($why)}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  probes:
+    needs: plan
+    if: needs.plan.outputs.probes == 'yes'
+    runs-on: ubuntu-24.04
+    environment: agents
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        probe: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare the probe
+        id: prep
+        env:
+          ID: ${{ matrix.probe.id }}
+          ROLE: ${{ matrix.probe.role }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/" || true
+          q=$(jq -r --arg id "$ID" '.probes[] | select(.id == $id) | .question' .github/evals/probes.json)
+          turns=$(jq -r '.max_turns' .github/evals/probes.json)
+          # The role's own model, as agent.yaml and orchestrator.yaml pick it, so the probe
+          # measures the harness the way the role really uses it.
+          case "$ROLE" in spec) model=opus ;; *) model=sonnet ;; esac
+          # The role's own read fences, a copy of agent.yaml's "Lane read restrictions": keep
+          # the two in step. The answer keys are not fenced; they are not secret.
+          root="/$GITHUB_WORKSPACE"
+          case "$ROLE" in
+            designer) deny="\"Read($root/formal/**)\" \"Read($root/test/**)\"" ;;
+            verifier) deny="\"Read($root/rtl/**)\"" ;;
+            *)        deny='' ;;
+          esac
+          { echo "model=$model"; echo "turns=$turns"; echo "deny=$deny"
+            echo "question<<EOF_Q"; echo "$q"; echo "EOF_Q"; } >> "$GITHUB_OUTPUT"
+
+      - name: Probe
+        id: claude
+        timeout-minutes: 15
+        continue-on-error: true
+        uses: anthropics/claude-code-action@cfc3eb22bfed5c26ef66e3223c982af27e4524de # v1.0.231
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The job's own read-only token: supplying one skips the app-token exchange, and the
+          # probe needs no GitHub access beyond the checkout it already has.
+          github_token: ${{ github.token }}
+          prompt: |
+            You are the ${{ matrix.probe.role }} agent for ${{ github.repository }}, being asked
+            a question before any work, to check that your instructions are clear.
+            Read CLAUDE.md, then agents/${{ matrix.probe.role }}.md, as you would before a task,
+            and anything else you need to answer. Change nothing and run nothing that writes.
+            Question: ${{ steps.prep.outputs.question }}
+            Return the answer as a list of short items.
+          claude_args: >-
+            --model ${{ steps.prep.outputs.model }}
+            --max-turns ${{ steps.prep.outputs.turns }}
+            --allowedTools "Read,Glob,Grep,Bash(git show:*),Bash(git log:*),Bash(git branch:*)"
+            ${{ steps.prep.outputs.deny && format('--disallowedTools {0}', steps.prep.outputs.deny) || '' }}
+            --json-schema '{"type":"object","properties":{"answer":{"type":"array","items":{"type":"string"}}},"required":["answer"]}'
+
+      - name: Record probe metrics
+        if: always()
+        env:
+          EXEC: ${{ steps.claude.outputs.execution_file }}
+          EVAL_WORKFLOW: probe
+          EVAL_ROLE: ${{ matrix.probe.role }}
+          EVAL_PROBE: ${{ matrix.probe.id }}
+          EVAL_MODEL: ${{ steps.prep.outputs.model }}
+          EVAL_CONCLUSION: ${{ steps.claude.outputs.conclusion }}
+          EVAL_RESULT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/metrics"
+          python3 -I "$RUNNER_TEMP/golem-evals/extract.py" "${EXEC:-}" "$RUNNER_TEMP/metrics/probe-${EVAL_PROBE}.json" || true
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        # Telemetry never fails the job (in reviewer.yaml a failed job would skip the merge).
+        continue-on-error: true
+        with:
+          name: metrics-probe-${{ matrix.probe.id }}
+          path: ${{ runner.temp }}/metrics/probe-${{ matrix.probe.id }}.json
+          retention-days: 90
+          if-no-files-found: ignore
+          overwrite: true
+
+  score:
+    needs: [plan, probes]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Fetch spec-provisional (probe answer keys read it)
+        run: git fetch --depth=1 origin spec-provisional:refs/remotes/origin/spec-provisional || true
+
+      - name: Gather metrics and GitHub state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          R="$GITHUB_REPOSITORY"
+          days=$(jq -r '.window_days // 7' .github/evals/budgets.json)
+          since=$(date -u -d "$days days ago" +%FT%TZ)
+          day=$(date -u -d "$days days ago" +%F)
+          mkdir -p metrics prev
+
+          # Every run of the Claude workflows in the window, plus this run (the probes).
+          # Artifacts are fetched by id through the REST API, which also lists those of a
+          # run still in progress.
+          # Capped at 500 runs per workflow: if the date filter ever stopped filtering, the loop
+          # below would otherwise make one call per run ever made.
+          runs=$(for wf in agent.yaml reviewer.yaml orchestrator.yaml evals.yaml; do
+                   gh api "repos/$R/actions/workflows/$wf/runs?created=%3E%3D$day&per_page=100" --paginate \
+                     --jq '.workflow_runs[].id' 2>/dev/null | head -n 500 || true
+                 done; echo "$GITHUB_RUN_ID")
+          # Failed fetches are counted (in a file: the inner loop is a subshell) and reported
+          # on the scorecard with the other gather errors.
+          : > fetch-errors
+          for id in $(echo "$runs" | sort -u); do
+            gh api "repos/$R/actions/runs/$id/artifacts?per_page=100" \
+              --jq '.artifacts[] | select(.name | startswith("metrics")) | select(.expired | not) | "\(.id) \(.name)"' 2>/dev/null \
+              > arts.txt || echo "list $id" >> fetch-errors
+            while read -r aid name; do
+              { gh api "repos/$R/actions/artifacts/$aid/zip" > a.zip 2>/dev/null && unzip -o -q a.zip -d "metrics/$id-$name"; } \
+                || echo "artifact $aid" >> fetch-errors
+              rm -f a.zip
+            done < arts.txt
+          done
+          echo "artifact fetch errors: $(wc -l < fetch-errors)"
+          echo "metrics records: $(find metrics -name '*.json' | wc -l)"
+
+          # Last night's scorecard, for the deltas: the newest `scorecard` artifact of another run.
+          prev_id=$(gh api "repos/$R/actions/artifacts?name=scorecard&per_page=20" \
+            --jq "[.artifacts[] | select(.expired | not) | select(.workflow_run.id != $GITHUB_RUN_ID)][0].id // empty" 2>/dev/null || true)
+          if [ -n "$prev_id" ]; then
+            gh api "repos/$R/actions/artifacts/$prev_id/zip" > p.zip && unzip -o -q p.zip -d prev || true
+            rm -f p.zip
+          fi
+
+          # Merged PRs, with their attempts and review rounds read from GitHub itself, so the
+          # score has history from the first night rather than only from the metrics.
+          #  - attempts: `Attempt N/3` comments on the PR's issue (agent.yaml's own counter);
+          #  - rounds: commits of the PR that carry a reviewer verdict status.
+          # Newest-updated first, page by page, stopping at the first page that reaches back
+          # past the window: a PR merged in the window was updated in it too.
+          errs=0
+          echo '[]' > merged0.json
+          for page in $(seq 1 20); do
+            # One retry: GitHub answers 502/503 now and then, and a lost page is lost PRs.
+            gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" > page.json \
+              || { sleep 5; gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" > page.json; } \
+              || { errs=$((errs + 1)); break; }
+            # A body that is not a JSON list (an error page that came back 200) is an error too.
+            jq -e 'type == "array"' page.json >/dev/null 2>&1 || { errs=$((errs + 1)); break; }
+            jq --arg s "$since" --slurpfile p page.json '. + [$p[0][] | select(.merged_at != null and .merged_at >= $s) | {number, head: .head.ref, body: (.body // ""), merged_at}]' merged0.json > m0.tmp && mv m0.tmp merged0.json
+            [ "$(jq length page.json)" -eq 100 ] || break
+            [ "$(jq -r '.[-1].updated_at' page.json)" \> "$since" ] || break
+          done
+          echo '[]' > merged.json
+          jq -c '.[] | {number, head, merged_at, issue: ((.body | capture("(?i)\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#(?<n>[0-9]+)") | .n | tonumber) // null)}' merged0.json > rows.jsonl
+          while read -r row; do
+            n=$(jq .number <<<"$row"); i=$(jq .issue <<<"$row")
+            att=null
+            if [ "$i" != null ]; then
+              att=$(gh api "repos/$R/issues/$i/comments?per_page=100" --paginate --slurp \
+                | jq '[.[][] | select(.user.login=="github-actions[bot]" and (.body|startswith("Attempt ")))] | length' 2>/dev/null) \
+                || { att=null; errs=$((errs + 1)); }
+            fi
+            rounds=0
+            shas=$(gh api "repos/$R/pulls/$n/commits?per_page=100" --paginate --jq '.[].sha' 2>/dev/null) || errs=$((errs + 1))
+            for sha in $shas; do
+              v=$(gh api "repos/$R/commits/$sha/statuses?per_page=100" \
+                    --jq '[.[] | select(.context=="reviewer" and (.description=="Approved" or .description=="Changes requested"))] | length' 2>/dev/null) \
+                || { v=0; errs=$((errs + 1)); }
+              [ "${v:-0}" -gt 0 ] && rounds=$((rounds + 1))
+            done
+            jq --argjson r "$row" --argjson a "${att:-null}" --argjson k "$rounds" '. + [$r + {attempts: $a, rounds: $k}]' merged.json > m.tmp && mv m.tmp merged.json
+          done < rows.jsonl
+
+          # Stuck and blocked issues, each with the role of the last agent label it carried.
+          role_of() { gh api "repos/$R/issues/$1/timeline?per_page=100" --paginate --slurp \
+              | jq -r '[.[][] | select(.event=="labeled" and (.label.name|startswith("agent:"))) | .label.name] | last // "" | sub("^agent:";"")' 2>/dev/null; }
+          issues() {
+            echo '['; sep=''
+            for i in $(gh api "repos/$R/issues?state=open&labels=$1&per_page=100" --jq '.[] | select(.pull_request | not) | .number' 2>/dev/null); do
+              printf '%s{"number":%s,"role":"%s"}' "$sep" "$i" "$(role_of "$i")"; sep=','
+            done
+            echo ']'
+          }
+          issues status:stuck > stuck.json; issues status:blocked > blocked.json
+          jq -n --arg since "$since" --arg now "$(date -u +%FT%TZ)" \
+            --slurpfile merged merged.json --slurpfile stuck stuck.json --slurpfile blocked blocked.json \
+            --argjson errs "$((errs + $(wc -l < fetch-errors)))" \
+            '{since: $since, now: $now, merged_prs: $merged[0], stuck: $stuck[0], blocked: $blocked[0], gather_errors: $errs}' > facts.json
+          [ "$errs" = 0 ] || echo "::warning::$errs GitHub calls failed while gathering; the scorecard says so"
+
+      - name: Score
+        run: |
+          python3 -I .github/evals/score.py --metrics metrics --facts facts.json \
+            --budgets .github/evals/budgets.json --probes .github/evals/probes.json \
+            --prev prev/scorecard.json --out-json scorecard.json --out-md scorecard.md
+          cat scorecard.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: scorecard
+          path: |
+            scorecard.json
+            scorecard.md
+          retention-days: 90
+          overwrite: true
+
+      - name: Update the health issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          R="$GITHUB_REPOSITORY"
+          gh label create evals -R "$R" --color bfdadc --force \
+            --description "Nightly agent health scorecard" >/dev/null 2>&1 || true
+          { echo "_A nightly report, not a work item: no agent acts on this issue. Rewritten by \`evals.yaml\` each night._"; echo
+            cat scorecard.md; echo; echo "Run: $RUN_URL"; } > body.md
+          n=$(gh api "repos/$R/issues?state=open&labels=evals&per_page=20" \
+                --jq '[.[] | select(.pull_request | not) | select(.user.login == "github-actions[bot]")][0].number // empty' || true)
+          if [ -n "$n" ]; then
+            gh api -X PATCH "repos/$R/issues/$n" -F body=@body.md >/dev/null && echo "updated #$n"
+          else
+            gh api "repos/$R/issues" -f title="Agent health (nightly evals)" -F body=@body.md -f 'labels[]=evals' --jq '"opened #\(.number)"'
+          fi

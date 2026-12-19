@@ -27,6 +27,7 @@ jobs:
           mk status:blocked   d4c5f9 "An agent says the issue cannot be done as written"
           mk spec:behaviour   d93f0b "Spec change that changes behaviour"
           mk status:owner     0e8a16 "Retired 2026-12-13: approved PRs merge themselves"
+          mk evals            bfdadc "Nightly agent health scorecard"
 
       - name: spec-provisional branch
         env:
