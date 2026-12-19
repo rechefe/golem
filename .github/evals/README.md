@@ -95,5 +95,8 @@ files one issue labelled `harness` and dispatches the harness agent (`agents/har
 it, through `agent.yaml`. Only one harness issue is open at a time. The harness agent's PRs
 go through `ci` and the reviewer like any agent PR, with the stricter rules of
 `.github/harness/fence.sh` and the reviewer's harness checklist, and the next night's probes
-and scorecard measure the change. Set the repository variable `HARNESS_AGENT` to `off` to
+and scorecard measure the change. A finding already in the last harness issue is not filed
+again while its text is unchanged, unless that issue went stale; a probe the change failed
+to fix therefore reaches the next harness run through a health drop or another finding,
+whose first step is to check the last change and revert it if it hurt. Set the repository variable `HARNESS_AGENT` to `off` to
 stop filing harness issues.

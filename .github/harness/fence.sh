@@ -12,8 +12,11 @@
 #  1. Size: at most MAX_LINES changed lines and MAX_FILES files.
 #  2. Owner blocks, between `<!-- owner:begin -->` and `<!-- owner:end -->`, and the heading
 #     above each, are unchanged
-#     in every changed file that has them at the merge base (CLAUDE.md's lanes, working rules,
-#     trust boundary and secrets; agents/orchestrator.md's harness carve-out).
+#     in every changed file that has them at the merge base (CLAUDE.md's role pointer, lanes,
+#     spec rule, working rules, trust boundary and secrets; agents/orchestrator.md's harness
+#     carve-out). Text inserted between a heading and its block is not fenced here: the
+#     reviewer reads every edited file whole (agents/reviewer.md, harness checklist).
+#     A file that cannot be fetched at either commit fails the check.
 #  3. The PR body has an `## Evidence` section that cites at least one run, PR or issue. A
 #     tripwire only: judging the evidence is the reviewer's harness checklist, item 1.
 #  4. The PR is tied to a harness issue: its body says `Closes #<n>` for an open
@@ -64,14 +67,23 @@ nlines=$(jq '[.[] | .additions + .deletions] | add // 0' <<<"$files")
 mb=$(gh api "repos/$R/compare/$base...$head" --jq .merge_base_commit.sha 2>/dev/null) || mb=""
 [ -n "$mb" ] || { fail+=("could not find the merge base"); mb=$base; }
 blocks() {  # the owner blocks of a file at a commit, markers included, each with the heading above it
-  gh api "repos/$R/contents/$2?ref=$1" -H "Accept: application/vnd.github.raw" 2>/dev/null |
-    awk '/^#+ /{h=$0} /^<!-- owner:begin -->$/{on=1; print "[under] " h} on{print} /^<!-- owner:end -->$/{on=0}'
+  # A file absent at that commit (added or deleted by the PR) has no blocks; any other
+  # failure to fetch it fails, so a 502 cannot read as "no blocks".
+  local raw errf; errf=$(mktemp)
+  if ! raw=$(gh api "repos/$R/contents/$2?ref=$1" -H "Accept: application/vnd.github.raw" 2>"$errf"); then
+    grep -q "HTTP 404" "$errf" || return 1
+    raw=""
+  fi
+  awk '/^#+ /{h=$0} /^<!-- owner:begin -->$/{on=1; print "[under] " h} on{print} /^<!-- owner:end -->$/{on=0}' <<<"$raw"
 }
-for f in $(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$files" | sort -u); do
-  b=$(blocks "$mb" "$f"); h=$(blocks "$head" "$f")
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  if ! b=$(blocks "$mb" "$f") || ! h=$(blocks "$head" "$f"); then
+    fail+=("could not read $f to check its owner blocks"); continue
+  fi
   if [ "$f" = CLAUDE.md ] && [ -z "$b" ]; then fail+=("CLAUDE.md at the merge base has no owner blocks; refusing to judge a change to it")
   elif [ "$b" != "$h" ]; then fail+=("changes an owner block in $f (between owner:begin and owner:end)"); fi
-done
+done < <(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$files" | sort -u)
 
 # Rule 3.
 ev=$(awk '/^## /{on=(tolower($0) ~ /^## +evidence/); next} on' <<<"$body")

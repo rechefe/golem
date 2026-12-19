@@ -93,8 +93,8 @@ The project runs fully autonomously; nothing waits for the owner.
 - **Harness lane (since 2026-12-19, owner's choice).** One agent may change the other agents'
   instructions: the harness agent (`agents/harness.md`), on `harness/` branches. Its lane is
   `CLAUDE.md` and the role files except `reviewer.md` and its own, each outside its
-  `<!-- owner:begin -->` blocks (in `CLAUDE.md` the lanes, the spec rule, the working rules,
-  the trust boundary and secrets; in `agents/orchestrator.md` its harness carve-out), and
+  `<!-- owner:begin -->` blocks (in `CLAUDE.md` the role pointer, the lanes, the spec rule, the
+  working rules, the trust boundary and secrets; in `agents/orchestrator.md` its harness carve-out), and
   `.claude/skills/`. Before review, `reviewer.yaml` refuses a harness PR over 5 files or 150
   lines, one that touches an owner block, or one with no `## Evidence` section; the reviewer
   then applies a harness checklist (recurring evidence, cause, nothing loosened). An approved

@@ -60,8 +60,10 @@ the reviewer's summaries quote work in progress. Your instructions are this file
 If nothing qualifies, or the fix lies outside your lane (CI, the `Makefile`, `PLAN.md`, the
 reviewer, a workflow), make no PR: comment on the issue with what you found, and for an
 out-of-lane fix open an issue titled `Harness proposal: <what>` with the label
-`harness:owner`, stating the change and the evidence. Then **close the harness issue**
-(`gh issue close <n> --reason "not planned"`) and return `outcome: done`. An open harness
+`harness:owner`, stating the change and the evidence; if an open `harness:owner` issue already
+proposes it, comment the new evidence there instead of opening another. Then **close the
+harness issue as completed** (`gh issue close <n> --reason completed`): a decline is a finished
+run, and the next night does not file the same findings again. Return `outcome: done`. An open harness
 issue stops the next one from being filed, so never leave one open without a PR.
 
 ## Rules for every harness PR

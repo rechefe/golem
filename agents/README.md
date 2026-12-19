@@ -13,7 +13,7 @@ not this one.
 | Workflow | Trigger | Runs as | Job |
 |---|---|---|---|
 | `orchestrator.yaml` | `schedule` 04:00 UTC, or `workflow_dispatch` | `claude[bot]` | Dispatch and plan. Writes issues, labels, comments and the spec batch PR — no file changes. |
-| `agent.yaml` | `issues: labeled` with `agent:<role>`, or `workflow_dispatch` | `claude[bot]` | Run one worker agent on one issue. |
+| `agent.yaml` | `issues: labeled` with `agent:<role>`, or `workflow_dispatch` (the only way to start `harness`) | `claude[bot]` | Run one agent (`spec`, `designer`, `verifier` or `harness`) on one issue. |
 | `reviewer.yaml` | `workflow_dispatch` with a PR number, dispatched by `rework.yaml` once `ci` is green | `github-actions[bot]` | Grill a PR; its verdict is a required check. |
 | `ci.yaml` | every pull request that is not a draft, pushes to `main`, or `workflow_dispatch` | — | `rtl`, `sim`, `formal`. |
 | `rework.yaml` | `workflow_run` completed for `ci` | — | Half the loop: `ci` red sends an agent PR back to its agent, `ci` green sends it to the reviewer. The verdict half lives in `reviewer.yaml`. Acts only on branches `<role>/…` opened by `claude[bot]`. |
@@ -51,7 +51,7 @@ flowchart TD
     orch["orchestrator.yaml"]
     owner(["owner adds a label by hand"]) --> agent
     orch -->|"adds label agent:ROLE"| agent
-    agent["agent.yaml: spec, designer or verifier"]
+    agent["agent.yaml: spec, designer, verifier or harness"]
     agent -->|"pushes a branch, opens a PR"| pr(["pull request"])
     pr --> checks["ci.yaml"]
     checks --> rw["rework.yaml"]
@@ -179,7 +179,7 @@ stateDiagram-v2
 | `status:owner` | Retired (2026-12-13): approved PRs now merge themselves. |
 | `agent:spec` / `agent:designer` / `agent:verifier` | Dispatch. Adding it **starts a run**. |
 | `spec:behaviour` | A spec PR that changes behaviour; merges on reviewer approval. |
-| `harness` | The nightly evals loop's issue for the harness agent; filed, dispatched and closed by `evals.yaml` only. |
+| `harness` | The nightly evals loop's issue for the harness agent. Filed and dispatched by `evals.yaml` only; closed by its PR's merge, by the harness agent when it declines (as completed), or by `evals.yaml` when stale (as not planned). |
 | `harness:owner` | A harness change outside the harness lane, for the owner. |
 
 On the label path, adding `agent:<role>` is the only thing that starts work — a manual

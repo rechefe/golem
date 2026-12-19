@@ -369,7 +369,10 @@ jobs:
           [ -n "$last" ] || last='{}'
           since=$(jq -r '.created_at // empty' <<<"$last")
           [ -n "$since" ] || since=$(jq -r .since scorecard.json)
-          # An issue closed as stale (not planned) fixed nothing: its findings may be filed again.
+          # Only this step closes a harness issue as not planned (stale, stuck or blocked): it
+          # answered nothing, so its findings may be filed again. A decline by the agent and a
+          # merged fix both close it as completed (agents/harness.md), and its findings stay
+          # filed until their text changes. A health drop's text always changes.
           jq -r 'if .state_reason == "not_planned" then "" else (.body // "") end' <<<"$last" > last-harness.md
           if ! decision=$(python3 -I .github/harness/brief.py scorecard.json metrics "$since" harness.md last-harness.md); then
             echo "brief.py failed; no harness issue tonight." | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
