@@ -285,7 +285,9 @@ jobs:
           echo "reviewer/$SHA -> $state ($desc) on PR #$NUM"
 
       # Numbers only, plus the verdict summary the reviewer already posts on the PR; read
-      # nightly by `evals.yaml`. The workspace root is main, so this is main's script.
+      # nightly by `evals.yaml`. Run from the workspace (main's checkout) without a stash
+      # only because the reviewer cannot write it: its tools are Read, Glob, Grep,
+      # Write(/tmp/**) and four gh subcommands. Widen those and stash it as agent.yaml does.
       - name: Record run metrics
         if: always() && steps.pr.outputs.skip != 'true' && steps.review.outcome != 'skipped'
         continue-on-error: true

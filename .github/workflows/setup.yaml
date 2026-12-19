@@ -27,9 +27,9 @@ jobs:
           mk status:blocked   d4c5f9 "An agent says the issue cannot be done as written"
           mk spec:behaviour   d93f0b "Spec change that changes behaviour"
           mk status:owner     0e8a16 "Retired 2026-12-13: approved PRs merge themselves"
-          mk harness          0e8a16 "The nightly evals loop's issue for the harness agent"
-          mk harness:owner    0e8a16 "A harness change outside the harness lane, for the owner"
-          mk evals            0e8a16 "Nightly agent health scorecard"
+          mk harness          7057ff "The nightly evals loop's issue for the harness agent"
+          mk harness:owner    c5def5 "A harness change outside the harness lane, for the owner"
+          mk evals            bfdadc "Nightly agent health scorecard"
 
       - name: spec-provisional branch
         env:
