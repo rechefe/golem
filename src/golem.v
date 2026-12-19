@@ -235,7 +235,7 @@ module tt_um_rechefe_golem (
     end
     assign _50 = 8'b00000011;
     assign _46 = _44[0:0];
-    assign _42 = 16'b0000000110110001;
+    assign _42 = 16'b0000000110100001;
     assign _40 = 1'b0;
     assign _4 = uio_in;
     assign _35 = _4[0:0];
