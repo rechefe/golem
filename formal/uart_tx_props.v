@@ -22,11 +22,10 @@ module uart_tx_formal (
       .ready  (ready)
   );
 
-  // UTX-RST-002 (spec/uart_tx.md, added by #27 -- open, unmerged -- which answers #22): every
-  // trace presented to this harness samples `clear = 1` at edges 1 and 2. past_valid goes high
-  // after edge 1, past_valid2 after edge 2; the assume below holds `clear` through both cycles
-  // and frees it from edge 2 onward. past_clear also gates the UTX-RST-001 check two blocks
-  // down.
+  // UTX-RST-002 (spec/uart_tx.md): every trace presented to this harness samples `clear = 1`
+  // at edges 1 and 2. past_valid goes high after edge 1, past_valid2 after edge 2; the assume
+  // below holds `clear` through both cycles and frees it from edge 2 onward. past_clear also
+  // gates the UTX-RST-001 check two blocks down.
   reg past_valid  = 1'b0;
   reg past_valid2 = 1'b0;
   reg past_clear  = 1'b0;
@@ -112,8 +111,8 @@ module uart_tx_formal (
       // property becomes *local* -- it pins `ready` from an idle edge through the next accept
       // edge, and on its own is satisfied by a design that holds `ready = 0` until the first
       // `clear`. This global assert must be carried forward (or an equivalent added) when this
-      // file is retired; it depends on the anchor above, and needs UTX-RST-002 (#27) in place,
-      // not just #22, to rule that design out.
+      // file is retired; it depends on the anchor above, and needs UTX-RST-002 (spec/uart_tx.md)
+      // in place, not just #22, to rule that design out.
       if (!active && !past_clear) UTX_HSK_004: assert (ready);
     end
   end

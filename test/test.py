@@ -55,9 +55,8 @@ def gate_divisor(dut):
 
 
 async def reset(dut):
-    """Holds rst_n low across five edges: more than UTX-RST-002 (spec/uart_tx.md, added by
-    #27 -- open, unmerged) requires of a harness, which is only edges 1 and 2, but never
-    fewer."""
+    """Holds rst_n low across five edges: more than UTX-RST-002 (spec/uart_tx.md) requires
+    of a harness, which is only edges 1 and 2, but never fewer."""
     cocotb.start_soon(Clock(dut.clk, CLOCK_NS, unit="ns").start())
     dut.ena.value = 1
     dut.ui_in.value = 0
