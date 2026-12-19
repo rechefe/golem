@@ -629,8 +629,8 @@ when the wiring does.
 for "after reset the line idles high and ready is set" (`test/test.py:136`). The reset half of
 `TOP-CLK-001` is `TOP-RST-001`, and that is the ID the test carries as of 2026-12-19: it was
 noted on #25, which closed on 2026-12-16 without landing it, and #89 landed it. The test itself
-is unchanged and the file is the verifier's. `rtl/src/top.ml:77`'s `TOP-CLK-001` on `clock = i.clk` is still
-the right ID.
+is unchanged and the file is the verifier's. `rtl/src/top.ml:77`'s `TOP-CLK-001` on
+`clock = i.clk` is still the right ID.
 
 The wiring may remain in the RTL until the `HST-*`, `SEQ-*` and `FIF-*` blocks are instantiated,
 so that `main` keeps a submittable GDS (`PLAN.md`). While it does, this file's 26 live
@@ -680,8 +680,9 @@ clause that waits is named below. The three buckets are disjoint and cover all 2
 - **Checkable against the transitional top level**, fourteen: `TOP-CLK-001` … `TOP-CLK-003`,
   `TOP-RST-001`, `TOP-RST-002`, `TOP-RST-003`, `TOP-RST-005`, `TOP-RST-006`, `TOP-ENA-001`,
   `TOP-SYN-001`, `TOP-SYN-002`, `TOP-SYN-003`, `TOP-LAT-001` and `TOP-LAT-002`. Four are runnable
-  in part only: `TOP-SYN-003`'s reset default (every protocol pin behaves as depth 2 before any configuration
-  write) is runnable and its depth-1 selection is not; `TOP-LAT-002`'s `N`-free form at `d` = 2 is
+  in part only: `TOP-SYN-003`'s reset default (every protocol pin behaves as depth 2 before any
+  configuration write) is runnable and its depth-1 selection is not; `TOP-LAT-002`'s `N`-free
+  form at `d` = 2 is
   runnable and its `d` = 1 leg is not — both wait on the depth configuration, which is `SEQ-*`;
   `TOP-LAT-001`'s generated-Verilog clause (every output port driven directly by a flip-flop,
   with no invert, open-drain or multiplexer cell after it) is runnable, while its cocotb clause
