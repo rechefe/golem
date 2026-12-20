@@ -257,6 +257,15 @@ class SeqBlock:
         `prot_in` maps an INPUT_PIN_SPACE index (one of the thirteen real ones) to its pad
         value this cycle; any index not present is read as whatever the chain already holds
         (so a test only has to name the pins it is driving this edge).
+
+        The returned dict mixes two edge conventions, both the physically right reading for
+        the signal in question: `stall`, `tx_pop`, `rx_push`, `rx_data` and `maccfg_we`/
+        `maccfg_data` are *this* edge's values (what the instruction logic decided this edge);
+        `pc`, `pin_out`, `pin_oe` and `irq_flags` are the *architectural state after* this edge
+        -- "value at edge e+1" in `top.md`'s terms, since they are registers this call updates
+        and then reports the new contents of. `SEQ-EXE-006` compares all nine at every edge
+        from a single DUT trace, which lines both conventions up automatically; a reader
+        building that comparison by hand has to align this dict's two offsets itself.
         """
         new_chain0 = dict(self.chain0)
         new_chain1 = dict(self.chain1)
@@ -346,7 +355,12 @@ class SeqBlock:
                     break
 
         # SEQ-IRQ-002/SEQ-IRQ-004: a set beats a simultaneous host clear; a clear or a host
-        # clear beat nothing else; otherwise the flag holds.
+        # clear beat nothing else; otherwise the flag holds. Interpretive choice, flagged to
+        # spec (issue filed from this PR): SEQ-IRQ-004 names the set-vs-host-clear priority on
+        # one flag but says nothing about a sequencer's `irq set k` against a *different*
+        # sequencer's `irq clear k` at the same edge. This model lets the set win here too, by
+        # the same reasoning SEQ-IRQ-004's Note gives (a lost set is a lost handoff), but the
+        # spec does not say so.
         new_flags = list(self.irq_flags)
         for k in range(FLAGS):
             if k in irq_sets:
@@ -400,6 +414,9 @@ class SeqBlock:
         opcode = self.opcode(instr)
         operand = instr & 0xFF
 
+        # Each opcode below blocks for its own reason (returning early) or falls through
+        # un-blocked so far; SEQ-REG-006's generic autopush check, after this if-chain, still
+        # gets a chance to block an instruction no opcode-specific test already stopped.
         if opcode == 1:  # WAIT: SEQ-WAI-001/002.
             pol = (operand >> 7) & 1
             src = (operand >> 5) & 0x3
@@ -410,9 +427,10 @@ class SeqBlock:
                 bit = self.irq_flags[idx & 0x7]
             else:  # src == 2: macflag. (src == 3 is reserved, filtered above.)
                 bit = (mac_flags >> (idx & 0x7)) & 1
-            return (bit != pol), STALL_WAIT
+            if bit != pol:
+                return True, STALL_WAIT
 
-        if opcode == 6 and not is_pin_macflag:  # IRQ ... wait (SEQ-IRQ-003).
+        elif opcode == 6 and not is_pin_macflag:  # IRQ ... wait (SEQ-IRQ-003).
             clear_bit, wait_bit = (instr >> 7) & 1, (instr >> 6) & 1
             if clear_bit == 0 and wait_bit == 1:
                 if first_tick:
@@ -425,33 +443,43 @@ class SeqBlock:
                     # block is the fix SEQ-IRQ-003's own Note gives.
                     return True, STALL_WAIT
                 i = (instr >> 3) & 0x7
-                return (self.irq_flags[i] == 1), STALL_WAIT
+                if self.irq_flags[i] == 1:
+                    return True, STALL_WAIT
 
-        if opcode == 4:  # PUSH/PULL: SEQ-FIO-001..004.
+        elif opcode == 4:  # PUSH/PULL: SEQ-FIO-001..004.
             dir_bit, ifx, block = (instr >> 7) & 1, (instr >> 6) & 1, (instr >> 5) & 1
             if dir_bit == 0:  # PUSH
-                if ifx == 1 and st.isc < cfg.push_thresh():
-                    return False, 0  # SEQ-FIO-004: applied, does nothing, never blocks.
-                return (rx_full_s == 1 and block == 1), STALL_FIFO
+                if not (ifx == 1 and st.isc < cfg.push_thresh()):  # else SEQ-FIO-004: applied,
+                    if rx_full_s == 1 and block == 1:              # does nothing, never blocks.
+                        return True, STALL_FIFO
             else:  # PULL
-                if ifx == 1 and st.osc < cfg.pull_thresh():
-                    return False, 0
-                return (tx_empty_s == 1 and block == 1), STALL_FIFO
+                if not (ifx == 1 and st.osc < cfg.pull_thresh()):
+                    if tx_empty_s == 1 and block == 1:
+                        return True, STALL_FIFO
 
-        if opcode == 3:  # OUT: SEQ-OUT-004.
+        elif opcode == 3:  # OUT: SEQ-OUT-004.
             if cfg.AUTOPULL == 1 and st.osc >= cfg.pull_thresh() and tx_empty_s == 1:
                 return True, STALL_FIFO
-            return False, 0
 
-        if opcode == 2:  # IN: SEQ-REG-006's retroactive block, mirrored on the input side.
+        # SEQ-REG-006: autopush is a retroactive block on *any* applied instruction, not only
+        # IN -- the Statement reads `isc` after the instruction's own effect on it, so compute
+        # that per opcode rather than reuse the pre-instruction `isc`. PUSH and `MOV isr, ...`
+        # empty it (to 0) as part of their own effect (SEQ-FIO-002, SEQ-MOV-003); IN raises it
+        # (SEQ-REG-004); every other opcode leaves it where it was.
+        isc_after = st.isc
+        if opcode == 2:  # IN.
             n = operand & 0x1F
             n = 32 if n == 0 else n
             isc_after = min(st.isc + n, 32)
-            if cfg.AUTOPUSH == 1 and isc_after >= cfg.push_thresh() and rx_full_s == 1:
-                return True, STALL_FIFO
-            return False, 0
-
-        return False, 0  # JMP, SET, MOV: no opcode-specific block.
+        elif opcode == 4 and ((instr >> 7) & 1) == 0:  # PUSH, reached only if not itself
+            ifx = (instr >> 6) & 1                      # blocked above.
+            if not (ifx == 1 and st.isc < cfg.push_thresh()):  # SEQ-FIO-004's no-op case
+                isc_after = 0                                   # aside, PUSH always empties isc.
+        elif opcode == 5 and ((operand >> 5) & 0x7) == 4:  # MOV isr, ...
+            isc_after = 0
+        if cfg.AUTOPUSH == 1 and isc_after >= cfg.push_thresh() and rx_full_s == 1:
+            return True, STALL_FIFO
+        return False, 0
 
     # -- apply (the instruction's own effects, plus the two generic FIFO
     #    transfers autopull/autopush make of every applied instruction) ------
@@ -509,10 +537,10 @@ class SeqBlock:
             self._apply_set(s, operand, value_writes_s, dir_writes_s, fx)
 
         # SEQ-REG-006: general autopush, after this instruction's own effect on ISR/isc, for
-        # any applied instruction. Only IN (and nothing else) can raise isc to the threshold,
-        # and IN's own retroactive block (`_blocked`) already keeps this safe when rx_full=1,
-        # so firing unconditionally here (guarded on isc reaching threshold) never collides
-        # with a block IN itself should have taken.
+        # any applied instruction. `_blocked`'s generic retroactive check (mirroring this one)
+        # already turned every case that would reach the threshold with `rx_full` = 1 into a
+        # block before `_apply` was ever called, so by this point either `isc` is below
+        # threshold or `rx_full` is 0, and firing unconditionally here is safe.
         if cfg.AUTOPUSH == 1 and st.isc >= cfg.push_thresh() and rx_full_s == 0 and not fx.rx_push:
             fx.rx_push = True
             fx.rx_data = st.isr
