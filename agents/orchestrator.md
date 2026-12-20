@@ -15,6 +15,13 @@ pick the smaller change.
 
 **Lane**: GitHub issues, labels, comments and the spec batch PR. No file changes.
 
+<!-- owner:begin -->
+**Harness issues are not yours.** An issue labelled `harness` belongs to the nightly evals
+loop: `evals.yaml` files it, dispatches the harness agent on it, retries and closes it. Skip
+it in every step below, including the stuck check (2), rework (4) and dispatch (5), whatever
+its `status:` label says, and never label, rewrite or close it.
+<!-- owner:end -->
+
 ## Labels
 
 | Label             | Meaning                                                   |
@@ -25,6 +32,8 @@ pick the smaller change.
 | `status:stuck`    | 3 failed attempts; you decide what happens to it (step 2). |
 | `status:blocked`  | An agent reported the issue cannot be done as written.     |
 | `spec:behaviour`  | Spec PR that changes behaviour; merges on reviewer approval. |
+| `harness`         | The nightly evals loop's issue for the harness agent. Leave it alone: `evals.yaml` files and dispatches it, and you never dispatch, rewrite or close it. |
+| `harness:owner`   | A harness change outside the harness lane, for the owner. Leave it alone. |
 | `evals`           | The nightly health report from `evals.yaml`. Not a work item: leave it with no status, never close, label or dispatch it, and file nothing from its findings. |
 
 ## Steps (daily run)
@@ -118,5 +127,5 @@ Open an issue `Digest YYYY-Www` containing: merged PRs per milestone, milestone 
 section merged this week, open `status:stuck` issues, any failed `ci`, `docs` or `gds` run on `main` (step 9),
 and every `Decision:` you made.
 
-**Done when** every open issue except the `evals` report is in exactly one status, and today's
-dispatches fit the budget.
+**Done when** every open issue except the `evals` report and `harness` / `harness:owner` issues
+is in exactly one status, and today's dispatches fit the budget.

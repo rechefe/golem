@@ -10,6 +10,10 @@ it, which stops one run from forging another's, not a run from editing its own; 
 review rounds, merges and stuck or blocked issues are read from GitHub, which no agent can
 rewrite, so the components built on them are the trustworthy ones.
 
+What is measured is a third matter: the harness itself (the role files, the editable parts of
+`CLAUDE.md`, the skills) is partly in the harness lane by design, since improving it is the
+point.
+
 ## What is recorded
 
 Every Claude run (`agent.yaml`, `reviewer.yaml`, `orchestrator.yaml`, and the probes) ends
@@ -80,3 +84,19 @@ They cost plan usage: six short read-only runs (one on Opus) each time they run.
 Sundays, the night after any change to `CLAUDE.md`, `agents/`, `.claude/` or `PLAN.md`, and on
 a manual dispatch with `probes: true`. In a week with daily harness changes that is six runs
 a night. The keys are not secret: each restates what the harness or the spec already says.
+
+## The harness loop
+
+Every worker run also returns a `retro` in its structured output: what cost it time, and what
+change to its instructions would have prevented it. `extract.py` keeps it in the run's
+metrics. After scoring, `evals.yaml` runs `.github/harness/brief.py`: when there is at least
+one `act` finding, or at least three retros since the last harness issue that name a fix, it
+files one issue labelled `harness` and dispatches the harness agent (`agents/harness.md`) on
+it, through `agent.yaml`. Only one harness issue is open at a time. The harness agent's PRs
+go through `ci` and the reviewer like any agent PR, with the stricter rules of
+`.github/harness/fence.sh` and the reviewer's harness checklist, and the next night's probes
+and scorecard measure the change. A finding already in the last harness issue is not filed
+again while its text is unchanged, unless that issue went stale; a probe the change failed
+to fix therefore reaches the next harness run through a health drop or another finding,
+whose first step is to check the last change and revert it if it hurt. Set the repository variable `HARNESS_AGENT` to `off` to
+stop filing harness issues.

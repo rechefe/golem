@@ -1,11 +1,14 @@
-# Worker agents (spec / designer / verifier).
+# Worker agents (spec / designer / verifier), and the harness agent.
 # Started by adding the label `agent:<role>` to an issue, or manually from the Actions tab.
 #
 # Security:
 #  - Runs only when the label was added by an allowed actor AND the issue was written by one,
 #    so text from strangers never becomes a prompt. `workflow_dispatch` skips that `if:`, so
-#    for dispatched runs (rework.yaml, reviewer.yaml, as github-actions[bot]) this rests on
-#    the author checks in those two callers. A new dispatcher must check the author too.
+#    for dispatched runs (rework.yaml, reviewer.yaml, evals.yaml, as github-actions[bot]) this
+#    rests on those callers: the first two check the author, and evals.yaml dispatches only on
+#    an issue it filed itself. A new dispatcher must check the author too.
+#  - `Skill` is allowed here only: skills under `.claude/skills/` are in the harness lane, so
+#    the reviewer, the orchestrator and the probes never get the tool that would run one.
 #  - The Claude token lives in the `agents` environment, readable only from `main`.
 #  - claude-code-action re-checks that the actor has write access (bots only via allowed_bots).
 #
@@ -25,7 +28,7 @@ on:
       role:
         description: Agent role
         type: choice
-        options: [spec, designer, verifier]
+        options: [spec, designer, verifier, harness]
       issue:
         description: Issue number
         type: number
@@ -66,7 +69,10 @@ jobs:
         run: |
           if [ "$EVENT" = workflow_dispatch ]; then role="$IN_ROLE"; issue="$IN_ISSUE"
           else role="${LABEL#agent:}"; issue="$EV_ISSUE"; fi
-          case "$role" in spec|designer|verifier) ;; *) echo "unknown role '$role'"; exit 1;; esac
+          case "$role" in spec|designer|verifier|harness) ;; *) echo "unknown role '$role'"; exit 1;; esac
+          # The harness agent starts only from a dispatch (evals.yaml, reviewer.yaml, rework.yaml,
+          # each after checking the issue), never from a label an agent could add.
+          if [ "$role" = harness ] && [ "$EVENT" != workflow_dispatch ]; then echo "harness runs only by dispatch"; exit 1; fi
           echo "role=$role" >> "$GITHUB_OUTPUT"
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
 
@@ -97,8 +103,9 @@ jobs:
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "Attempt $n/3: $ROLE agent. Run: $RUN_URL"
-          # Sonnet for volume; after two red attempts, escalate designer/verifier to Opus.
-          if [ "$ROLE" = spec ] || [ "$n" -ge 3 ]; then model=opus; else model=sonnet; fi
+          # Sonnet for volume; after two red attempts, escalate designer/verifier to Opus. Spec
+          # and harness write rules others build on, so they run on Opus throughout.
+          if [ "$ROLE" = spec ] || [ "$ROLE" = harness ] || [ "$n" -ge 3 ]; then model=opus; else model=sonnet; fi
           echo "n=$n" >> "$GITHUB_OUTPUT"
           echo "model=$model" >> "$GITHUB_OUTPUT"
           echo "go=true" >> "$GITHUB_OUTPUT"
@@ -115,25 +122,25 @@ jobs:
           persist-credentials: false
 
       - name: Set up OCaml
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         uses: ocaml/setup-ocaml@93303b622b2522e4411e295f9e77411a24912ac7 # v3.9.0
         with:
           ocaml-compiler: "5.3"
           dune-cache: true
 
       - name: Install Hardcaml
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         run: opam install -y dune hardcaml.v0.17.1 hardcaml_waveterm ppx_hardcaml ppx_expect ppx_jane
 
       - name: Install OSS CAD Suite
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         uses: YosysHQ/setup-oss-cad-suite@c7845bc0d335c8076aa22047e85972caa8a916df # v4.1.0
         with:
           # Authenticated release lookup: shared runner IPs hit the unauthenticated API limit.
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install cocotb
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         run: pip install -r test/requirements.txt
 
       - name: Lane read restrictions
@@ -190,12 +197,19 @@ jobs:
             and return `outcome: blocked` with that blocker as `reason`. A blocked outcome is
             a result, not a failure: it costs no further attempt and the orchestrator picks it
             up. Returning `outcome: done` on work you could not finish does cost one.
+
+            Before you return, add a `retro` for the harness agent, about this run only:
+            `friction` is what cost you time or caused a mistake (an unclear or missing
+            instruction, a wrong assumption, a tool or check that surprised you), and
+            `harness_fix` is the change to CLAUDE.md, your role file or a skill that would have
+            prevented it. Write "none" for either when nothing applies. Facts, not feelings;
+            one or two sentences each.
           claude_args: >-
             --model ${{ steps.attempt.outputs.model }}
             --max-turns 200
-            --allowedTools "Bash,Read,Edit,Write,Glob,Grep,TodoWrite"
+            --allowedTools "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Skill"
             ${{ steps.lane.outputs.deny && format('--disallowedTools {0}', steps.lane.outputs.deny) || '' }}
-            --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["done","blocked"]},"reason":{"type":"string"},"pr":{"type":"string"}},"required":["outcome","reason"]}'
+            --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["done","blocked"]},"reason":{"type":"string"},"pr":{"type":"string"},"retro":{"type":"object","properties":{"friction":{"type":"string"},"harness_fix":{"type":"string"}},"required":["friction","harness_fix"]}},"required":["outcome","reason"]}'
 
       # A blocked outcome is the agent saying the issue cannot be done as written. It is a
       # result, so it must not look like a failed attempt: the issue goes to `status:blocked`

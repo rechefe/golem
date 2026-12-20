@@ -2,7 +2,7 @@
 
 This file explains the machinery: who starts an agent, what it is allowed to touch, and how
 work moves from an issue to a merged pull request. The agents' own instructions are in
-`spec.md`, `designer.md`, `verifier.md`, `reviewer.md` and `orchestrator.md`; the rules they
+`spec.md`, `designer.md`, `verifier.md`, `reviewer.md`, `orchestrator.md` and `harness.md`; the rules they
 all obey are in `CLAUDE.md`; the decisions they build towards are in `PLAN.md`.
 
 Audience: a human trying to understand or change the system. Agents read their own role file,
@@ -13,7 +13,7 @@ not this one.
 | Workflow | Trigger | Runs as | Job |
 |---|---|---|---|
 | `orchestrator.yaml` | `schedule` 04:00 UTC, or `workflow_dispatch` | `claude[bot]` | Dispatch and plan. Writes issues, labels, comments and the spec batch PR — no file changes. |
-| `agent.yaml` | `issues: labeled` with `agent:<role>`, or `workflow_dispatch` | `claude[bot]` | Run one worker agent on one issue. |
+| `agent.yaml` | `issues: labeled` with `agent:<role>`, or `workflow_dispatch` (the only way to start `harness`) | `claude[bot]` | Run one agent (`spec`, `designer`, `verifier` or `harness`) on one issue. |
 | `reviewer.yaml` | `workflow_dispatch` with a PR number, dispatched by `rework.yaml` once `ci` is green | `github-actions[bot]` | Grill a PR; its verdict is a required check. |
 | `ci.yaml` | every pull request that is not a draft, pushes to `main`, or `workflow_dispatch` | — | `rtl`, `sim`, `formal`. |
 | `rework.yaml` | `workflow_run` completed for `ci` | — | Half the loop: `ci` red sends an agent PR back to its agent, `ci` green sends it to the reviewer. The verdict half lives in `reviewer.yaml`. Acts only on branches `<role>/…` opened by `claude[bot]`. |
@@ -21,12 +21,15 @@ not this one.
 | `docs.yaml` | PRs to `main`, `main`, nightly, or `workflow_dispatch` | — | The datasheet. `docs.yaml`, `fpga.yaml` and `gds.yaml`'s non-`viewer` jobs declare no `permissions:` block at all, so their token scope is the repository default rather than anything in the repo. (`setup.yaml` also takes `contents: write` and `issues: write` for its one-time job.) |
 | `setup.yaml` | `workflow_dispatch` only | — | Idempotent, not one-time: creates the label set and the `spec-provisional` branch everything else leans on. **Re-run it whenever a label is added to it**, or the workflow that uses that label will fail to apply it. |
 | `fpga.yaml` | `workflow_dispatch` only — `branches: none` disables its push trigger | — | iCE40UP5K bitstream, the stock Tiny Tapeout target. Never wired into the agent loop, and not the board `PLAN.md` names — see gap 5. |
-| `evals.yaml` | `schedule` 03:00 UTC, or `workflow_dispatch` | — (its probes run Claude read-only, as the role they test) | The nightly agent health scorecard, from the `metrics` artifact every Claude run uploads; comprehension probes on Sundays and after harness changes. See `.github/evals/README.md`. |
+| `evals.yaml` | `schedule` 03:00 UTC, or `workflow_dispatch` | `github-actions[bot]` (its probes run Claude read-only, as the role they test; it files and dispatches harness issues) | The nightly agent health scorecard, from the `metrics` artifact every Claude run uploads; comprehension probes on Sundays and after harness changes. See `.github/evals/README.md`. |
 
-There are **five agent roles** carried by **three** workflows: `orchestrator.yaml`,
-`reviewer.yaml`, and `agent.yaml` — which runs `spec`, `designer` and `verifier`, differing
-only in their role file and their lane. The other seven files build, harden, set up or measure
-the repository; no agent does work in them (`evals.yaml`'s probes run a role's harness
+There are **six agent roles** carried by **three** workflows: `orchestrator.yaml`,
+`reviewer.yaml`, and `agent.yaml` — which runs `spec`, `designer`, `verifier` and `harness`,
+differing only in their role file and their lane. `harness` is dispatched by `evals.yaml`,
+not by the orchestrator, and changes the other agents' instructions. Its stricter rules are
+in `PLAN.md` ("Harness lane"), `.github/evals/README.md` ("The harness loop") and
+`.github/harness/` (`fence.sh` and `brief.py`). The other seven files build, harden, set up
+or measure the repository; no agent does work in them (`evals.yaml`'s probes run a role's harness
 read-only, to measure it).
 
 ## The whole loop
@@ -48,7 +51,7 @@ flowchart TD
     orch["orchestrator.yaml"]
     owner(["owner adds a label by hand"]) --> agent
     orch -->|"adds label agent:ROLE"| agent
-    agent["agent.yaml: spec, designer or verifier"]
+    agent["agent.yaml: spec, designer, verifier or harness"]
     agent -->|"pushes a branch, opens a PR"| pr(["pull request"])
     pr --> checks["ci.yaml"]
     checks --> rw["rework.yaml"]
@@ -176,6 +179,8 @@ stateDiagram-v2
 | `status:owner` | Retired (2026-12-13): approved PRs now merge themselves. |
 | `agent:spec` / `agent:designer` / `agent:verifier` | Dispatch. Adding it **starts a run**. |
 | `spec:behaviour` | A spec PR that changes behaviour; merges on reviewer approval. |
+| `harness` | The nightly evals loop's issue for the harness agent. Filed and dispatched by `evals.yaml` only; closed by its PR's merge, by the harness agent when it declines (as completed), or by `evals.yaml` when stale (as not planned). |
+| `harness:owner` | A harness change outside the harness lane, for the owner. |
 
 On the label path, adding `agent:<role>` is the only thing that starts work — a manual
 `workflow_dispatch` is the other way in, and bypasses the guard entirely; see the trust
@@ -365,8 +370,10 @@ counts `agent.yaml` runs in the last 24 hours — those not rejected by the work
 against the repository variable `AGENT_RUNS_PER_DAY` (default 6, set under Settings → Secrets
 and variables → Actions → Variables) and stops dispatching once it is reached.
 
-Model choice is automatic: `spec` always runs on Opus; `designer` and `verifier` run on Sonnet
-and escalate to Opus on their third attempt.
+Model choice is automatic: `spec` and `harness` always run on Opus; `designer` and `verifier`
+run on Sonnet and escalate to Opus on their third attempt. A harness run is dispatched by
+`evals.yaml`, not by the orchestrator's step 5, so like rework it bypasses the
+`AGENT_RUNS_PER_DAY` gate while still counting toward it.
 
 CI is paced too. `ci` runs on every pull request that is not a draft — the blocked protocol
 leans on that, and all three role files tell an agent so — and on `main`, but `gds` — hardening plus

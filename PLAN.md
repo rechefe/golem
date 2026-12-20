@@ -65,6 +65,7 @@ splits the problem:
 | verifier     | Sonnet; Opus after 2 red CI runs       | `formal/`, `test/`                     |
 | reviewer     | Opus                                   | PR reviews only                        |
 | orchestrator | Sonnet                                 | issues and labels only                 |
+| harness      | Opus                                   | `CLAUDE.md` and the spec, designer, verifier and orchestrator role files and `agents/README.md` (outside owner blocks), `.claude/skills/` |
 
 Designer and verifier work from the same spec in separate runs and never read each other's
 lane. Mismatches become spec clarifications. Role instructions live in `agents/`.
@@ -80,14 +81,39 @@ The project runs fully autonomously; nothing waits for the owner.
   decided by the orchestrator, which records each one in a `Decision:` comment.
 - Weakened or deleted properties: listed in the weekly digest.
 - An agent PR may change only one role's lane, chosen by its branch prefix (`spec/`,
-  `designer/`, `verifier/`), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/`;
+  `designer/`, `verifier/`, and `harness/` below), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/`;
   designer `rtl/`, `src/*.v`, `src/config.json`, `info.yaml`, `docs/info.md`; verifier
   `formal/`, `test/`; plus `.gitignore` for every role. `reviewer.yaml` refuses a PR with any
-  other path (renames included), so the agents' own rules, the `Makefile` that defines the
-  required checks, and everything else at the repo root stay out of their reach. The prefix
+  other path (renames included), so the `Makefile` that defines the required checks and
+  everything else at the repo root stay out of their reach, and the agents' own rules are
+  open only to the harness lane, under the rules below. The prefix
   is the agent's own choice, so the fence does not prove a designer PR came from a designer
   run; keeping designer and verifier apart rests on `agent.yaml`'s read fences and on the
   reviewer's lane check.
+- **Harness lane (since 2026-12-19, owner's choice).** One agent may change the other agents'
+  instructions: the harness agent (`agents/harness.md`), on `harness/` branches. Its lane is
+  `CLAUDE.md` and the role files except `reviewer.md` and its own, each outside its
+  `<!-- owner:begin -->` blocks (in `CLAUDE.md` the role pointer, the lanes, the spec rule, the
+  working rules, the trust boundary and secrets; in `agents/orchestrator.md` its harness carve-out; in the spec, designer and verifier
+  role files their **Lane** line), and
+  `.claude/skills/`. Before review, `reviewer.yaml` refuses a harness PR over 5 files or 150
+  lines, one that touches an owner block, or one with no `## Evidence` section; the reviewer
+  then applies a harness checklist (recurring evidence, cause, nothing loosened). An approved
+  harness PR merges like any agent PR. `evals.yaml` files its issue from the nightly
+  scorecard and the agents' retros, one open at a time; repository variable
+  `HARNESS_AGENT=off` stops it. `PLAN.md`, `.github/`, the `Makefile` and the reviewer stay
+  the owner's. Since a branch prefix is the agent's own choice, the fence also ties a harness
+  PR to a harness issue: it must close an open issue that `evals.yaml` filed as one (author
+  `github-actions[bot]`, and every `harness` label event by `github-actions[bot]`, neither of
+  which an agent can forge), from the branch `harness/<that issue>-...`. That narrows, but
+  does not close, the gap the other prefixes have: a worker run that read an open harness
+  issue's number could still use it while it is open, and the reviewer's harness checklist
+  stands behind that. Skills under `.claude/skills/` can be run only by worker runs; the
+  reviewer, the orchestrator and the probes never get the `Skill` tool, and the reviewer
+  reads every skill PR as instructions to itself. A harness run counts toward
+  `AGENT_RUNS_PER_DAY` like any agent run: one harness issue at a time, each up to three Opus
+  agent runs and their Opus reviews, and a night that finds nothing worth changing still
+  costs one run.
 
 ### Budget
 

@@ -15,7 +15,8 @@ Context comes from the environment (all optional):
 The record holds counts and numbers only: no prompt, no tool output, and of tool inputs only
 the name of a skill invoked, so it is safe to upload as an artifact on this public repository. The one free-text field is a
 reviewer's `summary`, which it already posts on the PR, and a probe's answer, which is
-graded later. `show_full_output` stays off for the same reason.
+graded later, and a worker's `retro` (two sentences about its instructions), which the
+harness agent reads. `show_full_output` stays off for the same reason.
 
 Never fails the job: a missing or unreadable file yields a record with `"parsed": false`.
 """
@@ -220,6 +221,11 @@ def main():
             rec["summary"] = (res.get("summary") or "")[:2000]
         if rec["workflow"] == "probe":
             rec["answer"] = res.get("answer")
+        retro = res.get("retro")
+        if isinstance(retro, dict):
+            # The run's own retro, for the harness agent: two short free-text fields the
+            # agent writes about its instructions, no tool output.
+            rec["retro"] = {k: str(retro.get(k) or "")[:600] for k in ("friction", "harness_fix")}
     rec["structured_output"] = bool(raw)
     try:
         rec["parsed"] = False   # true only once at least one model call was recognised

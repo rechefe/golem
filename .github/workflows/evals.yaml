@@ -163,9 +163,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      actions: read
+      actions: write   # dispatches the harness agent (agent.yaml)
       issues: write
-      pull-requests: read
+      pull-requests: write  # closes a stale harness issue's PR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -261,7 +261,7 @@ jobs:
 
           # Stuck and blocked issues, each with the role of the last agent label it carried.
           role_of() { gh api "repos/$R/issues/$1/timeline?per_page=100" --paginate --slurp \
-              | jq -r '[.[][] | select(.event=="labeled" and (.label.name|startswith("agent:"))) | .label.name] | last // "" | sub("^agent:";"")' 2>/dev/null; }
+              | jq -r '[.[][] | select(.event=="labeled" and (.label.name|startswith("agent:") or . == "harness")) | .label.name] | last // "" | sub("^agent:";"")' 2>/dev/null; }
           issues() {
             echo '['; sep=''
             for i in $(gh api "repos/$R/issues?state=open&labels=$1&per_page=100" --jq '.[] | select(.pull_request | not) | .number' 2>/dev/null); do
@@ -282,6 +282,9 @@ jobs:
             --budgets .github/evals/budgets.json --probes .github/evals/probes.json \
             --prev prev/scorecard.json --out-json scorecard.json --out-md scorecard.md
           cat scorecard.md >> "$GITHUB_STEP_SUMMARY"
+          # Also in the log, where `gh run view --log` reaches it: a harness PR cites this run
+          # as evidence, and the reviewer can open runs but not artifacts.
+          cat scorecard.md
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -310,3 +313,91 @@ jobs:
           else
             gh api "repos/$R/issues" -f title="Agent health (nightly evals)" -F body=@body.md -f 'labels[]=evals' --jq '"opened #\(.number)"'
           fi
+
+      # The harness loop. When the night's findings or the agents' own retros point at the
+      # harness, file one issue for the harness agent and dispatch it. One open harness issue
+      # at a time, so the harness never stacks changes it has not yet measured. Turn it off
+      # without a code change by setting the repository variable HARNESS_AGENT to `off`.
+      - name: File and dispatch a harness issue
+        if: vars.HARNESS_AGENT != 'off'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          R="$GITHUB_REPOSITORY"
+          # An open harness issue holds the slot only while it is live. One that is stuck, blocked
+          # or older than three days ended without a merged PR (a failed run, a decline the agent
+          # did not close); close it so the loop never wedges on it. The orchestrator leaves
+          # harness issues alone, so nothing else would.
+          stale=$(date -u -d '3 days ago' +%FT%TZ)
+          live=""
+          for row in $(gh api "repos/$R/issues?state=open&labels=harness&per_page=20" \
+                 --jq '.[] | select(.pull_request | not) | "\(.number)|\(.created_at)|\([.labels[].name] | map(select(. == "status:stuck" or . == "status:blocked")) | length)"' || echo "error||"); do
+            IFS='|' read -r num created dead <<<"$row"
+            [ "$num" = error ] && { echo "Could not list harness issues; not filing."; exit 0; }
+            if [ "$dead" != 0 ] || [[ "$created" < "$stale" ]]; then
+              gh issue close "$num" -R "$R" --reason "not planned" \
+                --comment "Closed by the nightly evals: this harness issue ended without a merged PR (stuck, blocked, or open for over three days). A new one is filed when the findings call for it." >/dev/null || true
+              # Its PR could never merge now (the fence wants a live issue): close it too.
+              for p in $(gh api "repos/$R/pulls?state=open&per_page=100" --jq ".[] | select(.head.ref | startswith(\"harness/$num-\")) | .number" 2>/dev/null); do
+                gh pr close "$p" -R "$R" --comment "Closed with its harness issue #$num." >/dev/null || true
+              done
+              echo "Closed stale harness issue #$num."
+            else
+              live="$num"
+            fi
+          done
+          if [ -n "$live" ]; then
+            # A run that failed puts the issue back to `status:ready` and nothing else would
+            # retry it: dispatch it again. agent.yaml's 3-attempt cap bounds this, and a stuck
+            # issue is closed above the next night.
+            ready=$(gh api "repos/$R/issues/$live" --jq '[.labels[].name] | index("status:ready") != null' 2>/dev/null || echo false)
+            # Re-dispatch only an issue this workflow filed (fence.sh's issue check: author and
+            # every harness label event by github-actions[bot]); a label alone proves nothing.
+            # From the checkout, unlike reviewer.yaml, rework.yaml and orchestrator.yaml, which
+            # fetch main's copy: this workflow runs only on main (schedule or owner dispatch).
+            # An issue someone else also labelled `harness` fails this check and holds the slot
+            # until the three-day close above; close it by hand to free it sooner.
+            if [ "$ready" = true ] && bash .github/harness/fence.sh --issue "$live"; then
+              gh issue edit "$live" -R "$R" --remove-label status:ready --add-label status:running >/dev/null || true
+              gh workflow run agent.yaml -R "$R" -f role=harness -f issue="$live"
+              echo "Harness issue #$live: its last run failed; dispatched it again." | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Harness issue #$live is still open; not filing another." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
+          # The previous harness issue sets `since` and the dedupe of act findings. A failed
+          # lookup is not "no previous issue": stop rather than file a duplicate.
+          if ! last=$(gh api "repos/$R/issues?state=all&labels=harness&per_page=10&sort=created&direction=desc" \
+                        --jq '[.[] | select(.pull_request | not)][0] // empty'); then
+            echo "Could not read the previous harness issue; not filing tonight." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          [ -n "$last" ] || last='{}'
+          since=$(jq -r '.created_at // empty' <<<"$last")
+          [ -n "$since" ] || since=$(jq -r .since scorecard.json)
+          # Only this step closes a harness issue as not planned (stale, stuck or blocked): it
+          # answered nothing, so its findings may be filed again. A decline by the agent and a
+          # merged fix both close it as completed (agents/harness.md), and its findings stay
+          # filed until their text changes. A health drop names its size, so its text usually changes.
+          jq -r 'if .state_reason == "not_planned" then "" else (.body // "") end' <<<"$last" > last-harness.md
+          if ! decision=$(python3 -I .github/harness/brief.py scorecard.json metrics "$since" harness.md last-harness.md); then
+            echo "::warning::brief.py failed; no harness issue tonight." ; echo "brief.py failed; no harness issue tonight." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          echo "Harness: $decision" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$decision" in file) ;; skip:*) exit 0 ;; *) echo "brief.py said '$decision'"; exit 1 ;; esac
+          gh label create harness -R "$R" --color 7057ff --force \
+            --description "The nightly evals loop's issue for the harness agent" >/dev/null 2>&1 || true
+          gh label create harness:owner -R "$R" --color c5def5 --force \
+            --description "A harness change outside the harness lane, for the owner" >/dev/null 2>&1 || true
+          n=$(gh api "repos/$R/issues" -f title="Harness: findings of $(date -u +%F)" -F body=@harness.md \
+                --jq .number) || { echo "could not file the issue"; exit 1; }
+          # Both labels in one later call, so the `labeled` event fence.sh reads as the proof this
+          # workflow filed the issue exists by construction, and an issue that ends up unlabelled
+          # is closed here rather than left looking like ordinary work.
+          if ! gh issue edit "$n" -R "$R" --add-label harness,status:running >/dev/null; then
+            gh issue close "$n" -R "$R" --reason "not planned" --comment "Could not label this harness issue; closed." >/dev/null || true
+            echo "could not label #$n"; exit 1
+          fi
+          echo "Filed #$n; dispatching the harness agent."
+          gh workflow run agent.yaml -R "$R" -f role=harness -f issue="$n"

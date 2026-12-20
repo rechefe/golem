@@ -68,7 +68,14 @@ jobs:
             case "$state" in
               none) requeue=true ;;
               pending) [[ "$at" < "$stale" ]] && requeue=true ;;
-              failure) case "$desc" in "Reviewer did not return a verdict"|"Could not dispatch the reviewer"*) requeue=true ;; esac ;;
+              failure) case "$desc" in "Reviewer did not return a verdict"|"Could not dispatch the reviewer"*) requeue=true ;;
+                         # A harness refusal can be cleared by editing the PR body alone, which
+                         # triggers no ci run: review again once the body differs from the one
+                         # refused, whose hash the refusal recorded.
+                         "Harness PR breaks the harness rules (body "*)
+                           now=$(gh api "repos/$R/pulls/$n" --jq '.body // ""' | sha256sum | cut -c1-12) || now=""
+                           [ -n "$now" ] && [ "$desc" != "Harness PR breaks the harness rules (body $now)" ] && requeue=true ;;
+                       esac ;;
             esac
             if [ "$requeue" = true ]; then
               echo "PR #$n: no usable review; queueing one"
@@ -88,6 +95,7 @@ jobs:
                 spec|spec-provisional) lane='^spec/' ;;
                 designer) lane='^(rtl/|src/[^/]+\.v$|src/config\.json$|info\.yaml$|docs/info\.md$)' ;;
                 verifier) lane='^(formal/|test/)' ;;
+                harness) lane='^(CLAUDE\.md$|agents/(spec|designer|verifier|orchestrator|README)\.md$|\.claude/skills/)' ;;
                 *) lane='^$' ;;
               esac
               files=$(gh api "repos/$R/pulls/$n/files?per_page=100" --paginate \
@@ -95,6 +103,12 @@ jobs:
               outside=$(grep -vE "$lane" <<<"$files" | grep -vE '^\.gitignore$' || true)
               if [ -z "$files" ] || [ -n "$outside" ]; then
                 echo "PR #$n: changes files outside its lane; not merging"; continue
+              fi
+              # And a harness PR's stricter rules (reviewer.yaml), with the script from main.
+              if [ "${ref%%/*}" = harness ]; then
+                gh api "repos/$R/contents/.github/harness/fence.sh?ref=${{ github.event.repository.default_branch }}" -H "Accept: application/vnd.github.raw" > /tmp/fence.sh \
+                  || { echo "PR #$n: could not fetch fence.sh; not merging"; continue; }
+                if ! grep -q 'harness fence:' /tmp/fence.sh || ! bash /tmp/fence.sh "$n"; then echo "PR #$n: breaks the harness rules; not merging"; continue; fi
               fi
               echo "PR #$n: approved but still open; retrying the merge"
               if gh api -X PUT "repos/$R/pulls/$n/merge" -f merge_method=squash -f sha="$sha" >/dev/null; then
