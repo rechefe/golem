@@ -885,7 +885,8 @@ words.
 counter `isc` holding 0 to 32. `isc` counts the bits shifted into `ISR` since it was last
 emptied: a `PUSH` that is not suppressed by `iffull` (`SEQ-FIO-002`, `SEQ-FIO-004`), an autopush
 (`SEQ-REG-006`) and a `MOV isr, …` (`SEQ-MOV-003`) set it to 0, and an `IN …, n` sets it to
-`min(isc + n, 32)`. `ISR` shifts in the direction `ISR_DIR` selects.
+`min(isc + n, 32)`. `ISR` shifts in the direction `ISR_DIR` selects, bit for bit as
+`SEQ-IN-001` states.
 
 **Acceptance**: after a sequence of `IN null, n` and a `PUSH`, `rx_data` holds the shifted
 value at both `ISR_DIR` values and `isc` is 0 again; `isc` never exceeds 32.
@@ -1139,14 +1140,33 @@ instruction's. Nothing here times out.
 
 **Statement**: opcode `3'd2`. `src` = `instr[7:5]` selects the source (`SEQ-IN-002`) and `n` =
 `instr[4:0]` is the bit count, encoded 1 to 32 with `5'd0` meaning 32. At the tick edge at which
-the instruction is applied, the low `n` bits of the source value are shifted into `ISR` in the
-direction `ISR_DIR` selects and `isc` becomes `min(isc + n, 32)` (`SEQ-REG-004`), followed by any
-autopush due (`SEQ-REG-006`).
+the instruction is applied, the low `n` bits of the 32-bit source value `S` form the field
+`F` = `S[n-1:0]`, and `ISR` takes `F` in the direction `ISR_DIR` selects:
 
-**Acceptance**: `IN` of every `n` from 1 to 32 shifts exactly that many bits, at both `ISR_DIR`
-values, and leaves the bits above them in `ISR` untouched; sixteen `in pins, 1` instructions
-against a pin whose value changes every tick leave `ISR` holding those sixteen values, in the
-order the ticks sampled them and at the end `ISR_DIR` puts them.
+- with `ISR_DIR` = 0 (right), `ISR` becomes `(ISR >> n) | (F << (32 - n))`;
+- with `ISR_DIR` = 1 (left), `ISR` becomes `(ISR << n) | F`;
+
+both shifts being over 32 bits, with the bits pushed off the end of `ISR` discarded. `isc`
+becomes `min(isc + n, 32)` (`SEQ-REG-004`), followed by any autopush due (`SEQ-REG-006`).
+
+**Acceptance**: for every `n` from 1 to 32 and both `ISR_DIR` values, an `IN y, n` applied with a
+known `ISR` and a known `Y` leaves `ISR` holding exactly the value the expression above for that
+`ISR_DIR` gives — at every `n` above 1 with a `Y` whose low `n` bits differ from their own
+reversal, so that a field entering `ISR` end-for-end fails the check; sixteen `in pins, 1`
+instructions against a pin whose value changes every tick leave `ISR` holding those sixteen
+values, in the order the ticks sampled them and at the end `ISR_DIR` puts them.
+
+**Note**: `F` keeps its own bit order whichever direction the shift took, which is what the two
+expressions say bit by bit: source bit `k`, for `k` from 0 to `n-1`, lands at `ISR` bit
+`32 - n + k` for `ISR_DIR` = 0 and at `ISR` bit `k` for `ISR_DIR` = 1. The field therefore enters
+as a unit: an `IN src, n` is **not** `n` single-bit shifts fed from one end of `F`, which would
+put source bit `n-1` at `ISR` bit 0 for `ISR_DIR` = 1. The two readings disagree for every `n`
+above 1 and none of the five workload programs chooses between them — each uses `IN …, 1`, where
+they coincide — so the expressions above are the whole of the answer. They are the mirror of
+`SEQ-OUT-001`'s "`V` is `n` bits wide and right-aligned whichever direction the shift took": the
+direction moves the register, never the bits of the field relative to one another. A program that
+wants the other order asks for it, with `MOV`'s bit-reverse (`SEQ-MOV-004`), which is this file's
+one reversal and is visible in the listing.
 
 **Note**: shifting into `ISR` in the direction `ISR_DIR` selects means, for `ISR_DIR` = 0
 (right), that the `n` bits enter at the top and the previous contents move down, and for
