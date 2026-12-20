@@ -280,7 +280,9 @@ handful whose signals are shared rather than per-sequencer — those that name o
 `pin_out`, `pin_oe` or a pin map — and those are covered by the shapes below. `SEQ-IRQ-004` is
 the mixed case the whole-rule decides: its host-clear half names shared ports alone and its
 "the sequencer's set wins" half is quantified over the `N` sequencers, so the requirement keeps
-its Acceptance line whole.
+its Acceptance line whole. `SEQ-IRQ-005` is not mixed: its subject is `irq_flags[k]`, a shared
+port, but what it triggers on is a disagreement among the writes of the `N` sequencers, so the
+parameter reason reaches the whole of it and no whole-rule is needed.
 
 **Almost every Statement's subject or trigger is architectural state, and none of it is a port.**
 `PC`, `X`, `Y`, `OSR`, `ISR`, `osc`, `isc` and every configuration field of `seq.md`'s
