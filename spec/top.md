@@ -216,11 +216,12 @@ and it stays so until a sequencer drives a pin or a `SEQ-*` pin-configuration wr
 ### TOP-RST-004 — `ATTN` is low after reset
 
 **Statement**: at every edge after an edge at which `clear = 1` was sampled, `uo_out[0]`
-(`ATTN`) = 0, and it stays so until an event the `FIF-*` block defines raises it. Reset raises
-no attention.
+(`ATTN`) = 0, and it stays so until a cause the host has unmasked holds (`HST-ATN-002`,
+`HST-ATN-003`). Reset raises no attention, and reset leaves every cause masked, so nothing the
+chip does raises one until the host writes `ATTN_MASK`.
 
 **Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[0] = 0` at edge e+1
-and at every edge after it until the first `ATTN` cause fires.
+and at every edge after it at which no unmasked `ATTN` cause held during the preceding cycle.
 
 ### TOP-RST-005 — MISO is low after reset
 
@@ -311,10 +312,20 @@ reads back a known register.
 ### TOP-PIN-003 — `ATTN` pin
 
 **Statement**: `ATTN` is `uo_out[0]`. It is an output at all times and the only pin by which
-Golem signals the host without being asked. What raises and clears it is `FIF-*`.
+Golem signals the host without being asked. What raises and clears it is `HST-*`
+(`HST-ATN-001` … `HST-ATN-003`): the pin carries the masked OR of a cause register, and both
+registers are addresses of the host register map. The conditions behind the causes belong to the
+blocks that own the signals they read — `FIF-*` for the FIFO levels and the sticky errors, `SEQ-*`
+for the IRQ flags.
 
-**Acceptance**: the top level connects the `FIF-*` block's `attn` output to `uo_out[0]` and to
+**Acceptance**: the top level connects the `HST-*` block's `attn` output to `uo_out[0]` and to
 no other pin.
+
+**Note**: this requirement is `TOP-PIN-003` amended. It named `FIF-*` as the owner of the raising
+and the clearing, as issue #12 asks of that block; `hst.md` places the cause register and the mask
+in the register map, because both are registers the host writes over the link and splitting one
+pin's value across two blocks would mean one of them reading the other's flip-flops. No behaviour
+named by the earlier text is dropped: the events are still `FIF-*`'s, as the Statement says.
 
 ### TOP-PIN-004 — `uio[7:0]` are the protocol pin array
 
@@ -682,7 +693,7 @@ clause that waits is named below. The three buckets are disjoint and cover all 2
   of them.
 - **Not yet instantiable**, eight: `TOP-CLK-004`, `TOP-PIN-002`, `TOP-PIN-003`, `TOP-RST-006`,
   `TOP-SYN-004`, `TOP-SYN-005`, `TOP-LAT-003` and `TOP-LAT-004`. `TOP-PIN-003`'s check constrains
-  only where `FIF-*`'s `attn` port goes, which is why it is here and not with `TOP-PIN-004` —
+  only where `HST-*`'s `attn` port goes, which is why it is here and not with `TOP-PIN-004` —
   nothing about it is falsifiable before that block exists, even though `uo_out[0]` carries the
   gate's `tx` (that is `TOP-RST-004`'s contradiction, already listed). `TOP-LAT-003` is here
   rather than met: its prohibition on constraining `t_co` holds today only because there is no

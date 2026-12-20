@@ -10,6 +10,7 @@ checks against it; nothing here is inferred from the RTL.
 | `uart_tx.md`  | UART transmitter (Hardcaml gate block)         |
 | `top.md`      | Tiny Tapeout top level: pin map, clock, reset, synchronisers, pad latency |
 | `seq.md`      | PHY sequencer: the instruction set, the architectural state and the protocol pin array |
+| `hst.md`      | Host SPI link: framing, the register map, program load and `ATTN` |
 | `emet.md`     | emet: the property language checks are written in (not a block) |
 
 ## Conventions
@@ -182,6 +183,7 @@ turns away, inside one requirement instead of across two.
 |-----------|-------------------------------------------------------------------|
 | `top.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 | `seq.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
+| `hst.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 
 **emet is the default.** A block spec with no row here carries an emet block wherever the tests
 above allow one, so a missing row is not an open question; a row is how a **file-wide**
@@ -245,8 +247,8 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
   `at` property anchoring the value, plus a value-triggered `stable` that re-arms while the
   value holds, which is how `UTX-RST-001` and `UTX-HSK-004` cover `ready` between them
   (`emet.md`, "Limitations of v0"). Test 3 is what stops it here, not the shape — the anchor is
-  `clear` and the releases are causes `SEQ-*` and `FIF-*` own, and none of those is a port of
-  `tt_um_rechefe_golem`.
+  `clear` and the releases are causes `SEQ-*`, `FIF-*` and `HST-*` own, and none of those is a
+  port of `tt_um_rechefe_golem`.
 
 So the whole file stays in one check language rather than mixing two. The two emet holes this
 paragraph used to name as open did not decide it either way, and both are now answered, outside
@@ -335,3 +337,48 @@ So `seq.md` stays in one check language, as `top.md` does, and for overlapping r
 different answer needs a change to emet — a parameter or a quantifier, and a way to name a signal
 below a block's own ports — and not a conversion pass over the file. The first candidate if that
 ever arrives is `SEQ-RST-005`, whose only obstacle is the release cause.
+
+### Why `hst.md` is prose
+
+**By decision, not because nobody has converted it yet**, and reached the same way as the two rows
+above: by applying the five tests to the *shapes* an `HST-*` Statement takes, so that an `HST-*`
+requirement written later is decided by the tests too.
+
+One reason is file-wide and would carry the row alone. **Every behaviour in the file is triggered by
+a transition of `sck` or of `csn`.** A *sample cycle* — the block's view of an `SCK` rising edge —
+is defined by `sck` carrying 1 during one cycle and 0 during the one before, and every bit, byte,
+commit edge, register write, strobe and `miso` update is placed relative to one. emet has **no
+`$past` and no `rose`/`fell`** (`emet.md`, "Limitations of v0"), and a trigger names only values at
+its own edge, so "a rising edge of `sck`" is not a trigger any property can carry and the transition
+cannot be reconstructed from a port, there being no registered copy among them. Test 4. It reaches
+`HST-FRM-001` and `HST-FRM-003` … `HST-FRM-008`, all three `HST-RDL-*`, both `HST-PGM-*`, both
+`HST-FIO-*`, `HST-WIN-001` and the write half of every `HST-MAP-*`, `HST-CTL-*`, `HST-STA-*` and
+`HST-ATN-*`.
+
+The remaining shapes, each by its Statement:
+
+- **State internal to the block** — the bit numbering, the byte boundary, the current address, the
+  direction, a window's byte index, the shift registers, and `ATTN_CAUSE`'s latch, which a host
+  reaches only one bit per `SCK` edge over a transfer. None is a port. Test 3.
+- **A bound on the host** — `HST-FRM-002`'s four clauses, of which `top.md`'s own list already
+  carries the first. Test 2: an obligation on the environment, which these proofs take as an
+  assumption and emet cannot write.
+- **A width or an index that is a function of `N`** — `run`, `srst`, the per-sequencer status
+  registers and the eight FIFO windows, exactly as in `seq.md`'s first file-wide reason. Tests 3
+  and 4.
+- **A check whose normative home is another block** — `srst`'s effect on a sequencer (`SEQ-*`), what
+  a push to a full FIFO or a pop of an empty one does (`FIF-*`), what instruction memory does with a
+  loaded word (`PMM-*`), and the set-wins race on a flag or a sticky bit (`SEQ-IRQ-004` and the same
+  obligation asked of `FIF-*`). Test 5, and the reason those Acceptance lines name where the check
+  lives instead of restating it.
+- **A property of the map rather than of a trace** — `HST-MAP-001`'s "the table covers all 128
+  addresses, none missing and none twice" and the assignment of each `seq.md` field to an address.
+  Test 1: a property of this document and of the decode built from it, not of the block's signals
+  over time.
+- **A netlist check** — `HST-RDL-001`'s "exactly one flip-flop between the link state and
+  `uo_out[3]`". Test 1.
+
+So `hst.md` stays in one check language, as its two neighbours do. A different answer needs the same
+change to emet they need, plus a look-back operator; the first candidate if that ever arrives is
+`HST-ATN-003`, whose `attn` is a function of two registers and a mask and would be an `invariant`
+the day both are ports.
