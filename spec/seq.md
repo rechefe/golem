@@ -92,9 +92,11 @@ designer and a verifier need in order to read the same requirement the same way.
 signals are partitioned into Hardcaml modules is the designer's lane.
 
 Signals marked *per sequencer* exist once per sequencer; `s` is the sequencer index, `0` to
-`N-1`. A width in this table is the width of **one sequencer's copy**, so a peer that bundles the
-`N` copies into a single port — `HST-*` does, for `run` and for `srst` (issue #9) — declares that
-port `N` bits wide for a signal of width 1 here, and the two tables agree rather than disagree.
+`N-1`, and for those signals the width in this table is the width of **one sequencer's copy**. A
+signal not so marked is shared by the whole block and carries its whole width here, `pin_out` 14
+bits and `irq_flags` 8. So a peer that bundles the `N` copies of a per-sequencer signal into a
+single port — `HST-*` does, for `run` and for `srst` (issue #9) — declares that port `N` bits wide
+for a signal of width 1 here, and the two tables agree rather than disagree.
 
 | Signal | Dir | Width | Peer | Description |
 |--------|-----|-------|------|-------------|
@@ -376,10 +378,13 @@ far end's.
 **Note**: `srst` sits in both clauses of the Statement exactly where `clear` does, because it is
 the per-sequencer mirror of it (`SEQ-RST-007`): a sequencer held in reset is reset, not stalled.
 Without the conjunct the one-hot clause would be false at an edge at which `srst` = 1 and
-`run` = 1 are both sampled — no row of the table holds there, since `tick_en` may be 1, no delay
-is outstanding (`SEQ-RST-007`) and the presented instruction is whatever sits at address 0 — so
-the table would owe a stall bit for a sequencer that is not stalled, or a fifth cause the first
-sentence of this Statement's last paragraph denies.
+`run` = 1 are both sampled, and one program is enough to show it: with `tick_en` = 1, no delay
+outstanding (`SEQ-RST-007`) and a non-blocking instruction at address 0 — the instruction such an
+edge presents, since that `PC` is 0 — no row of the table holds there, so the table would owe a
+stall bit for a sequencer that is not stalled, or a fifth cause the first sentence of this
+Statement's last paragraph denies. Some programs do satisfy a row at such an edge — a blocking
+FIFO access at address 0 satisfies `stall[3]`'s — and that is beside the point: the clause is
+false of the design as soon as one program falsifies it.
 
 **Note**: the priority order is what makes the one-hot true rather than merely intended. A
 `WAIT` whose condition is false during a gap between ticks satisfies two rows at once, and
@@ -1963,8 +1968,9 @@ flag test alone governs and being applied at it.
 are observable and neither is one of the six registers above. The delay shows on `stall[1]` and
 in the edge at which the next instruction lands; the boundary decides where `SEQ-ENC-005`'s
 side-set write and `SEQ-IRQ-003`'s flag write fall, both of which reach `pin_out` and
-`irq_flags`. `SEQ-EXE-004` puts `stall` at 0 only *at* the edges at which `clear = 1` or
-`run = 0` is sampled, which says nothing about the edges after them, and `SEQ-ENC-005`'s "an
+`irq_flags`. `SEQ-EXE-004` puts `stall` at 0 only *at* the edges at which `clear = 1`,
+`srst = 1` or `run = 0` is sampled, which says nothing about the edges after them, and
+`SEQ-ENC-005`'s "an
 instruction that has no predecessor at this `PC`" is a statement about the trace and not about
 the state the block powered up in. `SEQ-EXE-006` needs every determinant of `pin_out` pinned from
 the anchor of `SEQ-RST-006` onwards, and these two are determinants.
@@ -2102,10 +2108,13 @@ instead is not this file's to choose: `TOP-RST-006` has already decided that no 
 constrains a synchroniser stage, and `SEQ-RST-003`'s second Note records that this file does not
 give them one.
 
-**Note**: the anchor does not weaken `SEQ-RST-001` to `SEQ-RST-005`. Each of those is about an
-*interior* `clear` edge `e` and each Acceptance line says "from any state" — the state the trace
+**Note**: the anchor does not weaken `SEQ-RST-001` to `SEQ-RST-005`, or `SEQ-RST-007`. Each of
+those is about an *interior* edge `e` — a `clear` edge for the first five, an `srst` edge for
+`SEQ-RST-007` — and each Acceptance line says "from any state": the state the trace
 builds for itself between edge 4 and edge `e`, which is every state those requirements need and
-is reachable under this anchor. `SEQ-PIN-010`'s and `SEQ-PIN-011`'s stimuli are interior for the
+is reachable under this anchor. `SEQ-RST-007`'s `clear` = 0 is likewise scoped to the window it
+observes, which begins at that interior edge and not at edge 1. `SEQ-PIN-010`'s and
+`SEQ-PIN-011`'s stimuli are interior for the
 same reason: the cycles they name are relative to a depth write the harness places, not to edge 1.
 
 ### SEQ-RST-007 — `srst`: one sequencer held in reset
@@ -2130,19 +2139,23 @@ block and its register is `HST-*`'s (`HST-CTL-002`, issue #9), which states this
 obligation it places here and leaves the check to this requirement; what that register itself
 holds, and that it reads 0 out of `clear`, is `HST-CTL-002`'s own check.
 
-**Acceptance**: from any state and with `clear` = 0 throughout, a cocotb test that holds sequencer
-`s`'s `run` = 1 and `tick_en` = 1 and raises that sequencer's `srst` mid-instruction and mid-stall
-observes, at the edge at which `srst` = 1 is first sampled and at every edge until one at which
-`srst` = 0 is sampled: its `pc` = 0, its `stall` = `4'b0000`, and its `tx_pop`, `rx_push` and
-`maccfg_we` all 0; `pin_out`, `pin_oe` and `irq_flags` unchanged across those edges, the pins that
-sequencer's groups were driving and a flag it had set included; and every configuration field
-still reading what the host wrote before the reset. At the first edge at which `srst` = 0 is
-sampled, that sequencer applies the instruction at address 0 and writes its side-set there
-(`SEQ-ENC-005`), and `X`, `Y`, `OSR`, `ISR`, `isc` and `osc` are the values above until it changes
-them. The same run with that sequencer's `run` = 0 throughout — the order a host parks and then
-resets in — reads its `pc` = 0 at the same edges and applies nothing until the host sets `run`
-(`SEQ-EXE-005`). Over all of those runs, with the other sequencers running, the reference model of
-`SEQ-EXE-006` agrees with the RTL edge by edge.
+**Acceptance**: from any state, a cocotb test that holds sequencer `s`'s `run` = 1 and
+`tick_en` = 1, holds `clear` = 0 over the window it observes, and raises that sequencer's `srst`
+mid-instruction and mid-stall observes, at the edge at which `srst` = 1 is first sampled and at
+every edge until one at which `srst` = 0 is sampled: its `pc` = 0, its `X`, `Y`, `OSR`, `ISR`,
+`isc` and `osc` the values of the Statement, its `stall` = `4'b0000`, and its `tx_pop`, `rx_push`
+and `maccfg_we` all 0; and every configuration field still reading what the host wrote before the
+reset. For the three shared ports the check is run two ways, as `SEQ-EXE-005`'s Acceptance runs
+its: with every other sequencer's `run` = 0 and `irq_host_clr` = 0, `pin_out`, `pin_oe` and
+`irq_flags` are unchanged across those edges, the pins that sequencer's groups were driving and a
+flag it had set included; and with another sequencer running and `irq_host_clr` driven, every
+change on those three is accounted for by that sequencer's program (`SEQ-PIN-006`, `SEQ-PIN-012`)
+or by `SEQ-IRQ-004`, which the reference model of `SEQ-EXE-006` settles edge by edge. At the first
+edge at which `srst` = 0 is sampled, that sequencer applies the instruction at address 0 and
+writes its side-set there (`SEQ-ENC-005`), and `X`, `Y`, `OSR`, `ISR`, `isc` and `osc` are the
+values above until it changes them. The same run with that sequencer's `run` = 0 throughout — the
+order a host parks and then resets in — reads its `pc` = 0 at the same edges and applies nothing
+until the host sets `run` (`SEQ-EXE-005`).
 
 **Note**: the window is closed at its start and open at its end, and both ends are cycle-exact
 because a designer and a verifier have to agree on them. At the edge at which `srst` = 1 is
@@ -2170,7 +2183,7 @@ exclusion reaches all of them at once, and `clear = 0` is already a conjunct the
 reason.
 
 **Note**: so nothing this requirement needs is restated. "No instruction is applied" follows from
-the definition of *Applied*, which is a tick edge; the two writes `SEQ-EXE-001`'s first Note
+the definition of *Applied*, which is a tick edge; the two writes `SEQ-EXE-001`'s last Note
 places at an instruction's first tick edge fall at no edge of the hold for the same reason; and
 every other state effect of an instruction is at its applied edge, so a held sequencer's
 `tx_pop`, `rx_push` and `maccfg_we` are 0, including the automatic transfers, which happen only
@@ -2186,6 +2199,17 @@ sequencer's pin (`SEQ-PIN-006`) or drop a handoff flag the other was waiting on
 (`SEQ-IRQ-003`) — a cross-sequencer effect no host writing `SRST` for one sequencer asks for.
 A host that wants the pins or the flags cleared has `clear` and the `HST-*` clear path
 (`SEQ-IRQ-004`).
+
+**Note**: the "nothing else" half of the Statement is checked two ways for the same reason
+`SEQ-EXE-005`'s is, and the two ways are not interchangeable. `pin_out`, `pin_oe` and `irq_flags`
+are shared ports of the whole block (**Interface**) with several writers this file specifies, so
+"unchanged across the hold" is false of a correct design as soon as another sequencer applies a
+`SET pins` (`SEQ-PIN-006`, `SEQ-PIN-012`) or an `IRQ set` (`SEQ-IRQ-002`), or the host clears a
+flag through `irq_host_clr` (`SEQ-IRQ-004`), at an edge inside it — all three of which this file
+requires at v1's `N` = 4. Quieting the other writers makes the clause literally checkable and is
+the run that proves `srst` itself writes none of the three; driving them is the run that covers
+the cross-sequencer case this requirement exists for, and there every change has to be accounted
+for by a named writer rather than merely absent. Neither run alone discharges the clause.
 
 **Note**: the mirror of `SEQ-RST-001`'s Note. Nothing this block builds can reset a signal it only
 reads, so `run`'s reset value is stated here and checked in `HST-*`; and nothing `HST-*` builds
