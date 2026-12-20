@@ -207,18 +207,17 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
      simultaneous sequencer-set and host-clear leaves the flag 1 (set wins). -- *)
   let irq_flags =
     List.init 8 ~f:(fun k ->
-      let setters =
-        List.map seqs ~f:(fun s ->
-          { With_valid.valid = s.irq_we &: (s.irq_idx ==:. k); value = s.irq_val })
+      let writes =
+        List.map seqs ~f:(fun s -> s.irq_we &: (s.irq_idx ==:. k), s.irq_val)
       in
-      let any_set = reduce ~f:( |: ) (List.map setters ~f:(fun c -> c.valid &: c.value)) in
-      let any_write = reduce ~f:( |: ) (List.map setters ~f:(fun c -> c.valid)) in
-      let write_value = priority_select_with_default setters ~default:gnd in
+      let any_set = reduce ~f:( |: ) (List.map writes ~f:(fun (we, v) -> we &: v)) in
+      let any_clear = reduce ~f:( |: ) (List.map writes ~f:(fun (we, v) -> we &: ~:v)) in
+      (* Set beats clear whoever the other writer is, so no arbitration by sequencer index
+         enters here: a set from any sequencer leaves the flag 1, a clear from any sequencer
+         (or the host) with no set leaves it 0, and with neither it holds. The
+         sequencer-against-sequencer tie this decides is the open question of #138. *)
       let next =
-        mux2
-          any_set
-          vdd
-          (mux2 any_write write_value (mux2 (bit i.irq_host_clr k) gnd (bit irq_flags_wire k)))
+        mux2 any_set vdd (mux2 (any_clear |: bit i.irq_host_clr k) gnd (bit irq_flags_wire k))
       in
       reg spec next -- sprintf "irq_flag_%d" k)
     |> List.rev

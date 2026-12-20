@@ -343,13 +343,17 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   (* -- OUTs shift (SEQ-OUT-001, SEQ-REG-003), fed from the autopull-refilled OSR where one
      fired this edge (SEQ-OUT-004). -- *)
   let n_out_amt6 = n_field_to_amount n_out in
-  let osr_source_for_out = mux2 autopull_fires i.tx_data osr.value in
+  (* SEQ-REG-005: the OSR as the autopull of this edge, if one fires, leaves it - "before that
+     instruction's own effect". Every reader of OSR at an applied edge takes this and not
+     [osr.value]: OUT's V and shift below (SEQ-OUT-001, SEQ-OUT-004) and MOV's [osr] source
+     (SEQ-MOV-001/002). [osc]'s matching post-refill value is [osc_post_pull] above. *)
+  let osr_post_pull = (mux2 autopull_fires i.tx_data osr.value) -- "osr_post_pull" in
   let mask_n_out = low_bits_mask32 n_out_amt6 in
-  let out_v_right = osr_source_for_out &: mask_n_out in
-  let out_osr_right = log_shift srl osr_source_for_out n_out_amt6 in
+  let out_v_right = osr_post_pull &: mask_n_out in
+  let out_osr_right = log_shift srl osr_post_pull n_out_amt6 in
   let shift_amt_32_minus_n = of_int ~width:6 32 -: n_out_amt6 in
-  let out_v_left = log_shift srl osr_source_for_out shift_amt_32_minus_n in
-  let out_osr_left = log_shift sll osr_source_for_out n_out_amt6 in
+  let out_v_left = log_shift srl osr_post_pull shift_amt_32_minus_n in
+  let out_osr_left = log_shift sll osr_post_pull n_out_amt6 in
   let out_v = mux2 osr_dir out_v_left out_v_right in
   (* SEQ-OUT-002: with AUTOPULL = 0, shifting past the end drives the zeros SEQ-REG-003
      already shifted in - no extra case needed, the shift register does this on its own. *)
@@ -382,11 +386,15 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   let in_new_isr_left = log_shift sll isr.value n_in_amt6 |: in_source_masked in
   let in_new_isr = mux2 isr_dir in_new_isr_left in_new_isr_right in
   (* -- MOV (SEQ-MOV-001..004). -- *)
-  (* SEQ-MOV-002: the MOV source table. *)
+  (* SEQ-MOV-002: the MOV source table. The [osr] entry reads [osr_post_pull], not the register:
+     an autopull due at a MOV's edge is SEQ-REG-005's and fires before the instruction's own
+     effect (SEQ-MOV-001), so a MOV whose dst is anything but [osr] - the one carve-out - sees
+     the refilled word. [isr] is the register, autopush being evaluated *after* the instruction
+     (SEQ-REG-006). *)
   let mov_source =
     mux
       mov_src
-      [ pins_value_32; x.value; y.value; isr.value; osr.value; i.mac_crc; zero 32; zero 32 ]
+      [ pins_value_32; x.value; y.value; isr.value; osr_post_pull; i.mac_crc; zero 32; zero 32 ]
   in
   (* SEQ-MOV-004: none, invert, bit-reverse (over all 32 bits) or reserved. *)
   let mov_result = mux mov_op [ mov_source; ~:mov_source; reverse mov_source; zero 32 ] in
@@ -441,7 +449,8 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
      route). -- *)
   let irq_we_plain = apply_edge &: ~:reserved_total &: (opcode ==:. op_irq) &: (irq_clear |: ~:irq_wait) in
   let irq_we_wait = first_edge_eval &: ~:reserved_total &: (opcode ==:. op_irq) &: ~:irq_clear &: irq_wait in
-  let irq_we = ((opcode ==:. op_irq) &: (irq_we_plain |: irq_we_wait)) -- "irq_we" in
+  (* Both disjuncts already carry [opcode ==:. op_irq]. *)
+  let irq_we = (irq_we_plain |: irq_we_wait) -- "irq_we" in
   let irq_val = ~:irq_clear in
   (* -- Side-set (SEQ-PIN-004, SEQ-ENC-005, SEQ-ENC-006). -- *)
   let side_active =
