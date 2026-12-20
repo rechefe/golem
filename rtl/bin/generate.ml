@@ -17,12 +17,27 @@ let () =
   let scope = Scope.create ~flatten_design:false () in
   let module C = Circuit.With_interface (Golem.Top.I) (Golem.Top.O) in
   let circuit = C.create_exn ~name:Golem.Top.module_name (Golem.Top.create scope) in
+  (* The PHY sequencer core (issue #125) is not wired into the chip top yet - PMM-*, FIF-*,
+     HST-* and MAC-* (issues #11, #12, #9, #13) do not exist - but every SEQ-* requirement it
+     implements still has to reach the generated Verilog (PLAN.md's Definition of done, and the
+     issue's own "Done when"). Generate it as a second top-level circuit in the same file,
+     sharing [scope]'s circuit database so both appear, rather than wiring stub peers into
+     [tt_um_rechefe_golem] and mixing test scaffolding into the chip top. *)
+  let module Seq = Circuit.With_interface (Golem.Seq_array.I) (Golem.Seq_array.O) in
+  let seq_circuit =
+    Seq.create_exn ~name:Golem.Seq_array.module_name (Golem.Seq_array.create scope)
+  in
   let buffer = Buffer.create 65536 in
   Rtl.output
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)
     Verilog
     circuit;
+  Rtl.output
+    ~database:(Scope.circuit_database scope)
+    ~output_mode:(To_buffer buffer)
+    Verilog
+    seq_circuit;
   (* The Tiny Tapeout top has fixed ports, some unused by a given wiring (e.g. [ena]).
      Silence unused-signal lint for that module only; design blocks stay fully linted. *)
   let verilog = Buffer.contents buffer in
