@@ -238,6 +238,95 @@ let%expect_test "SEQ-OUT-001: OUT shifts OSR right, zeros entering (OSR_DIR = 0)
   [%expect {| own_active=true own_domain=false own_data=0xff |}]
 ;;
 
+(* Packed config helpers (Seq_core.Cfg's layout). *)
+let cfg_autopull ~thresh = (1 lsl Seq_core.Cfg.autopull_lo) lor (thresh lsl Seq_core.Cfg.pull_thresh_lo)
+
+let cfg_autopush ~thresh ~in_width =
+  (1 lsl Seq_core.Cfg.autopush_lo)
+  lor (thresh lsl Seq_core.Cfg.push_thresh_lo)
+  lor (in_width lsl Seq_core.Cfg.in_width_lo)
+;;
+
+let%expect_test "SEQ-REG-005/SEQ-MOV-001: MOV pins, osr reads the word the same edge's autopull \
+                  refilled" =
+  let sim = create_sim () in
+  reset sim;
+  (* AUTOPULL = 1, PULL_THRESH = 8. [osc] is 32 out of reset (SEQ-RST-001), so the autopull is
+     due at the first applied edge. *)
+  write_cfg sim (cfg_autopull ~thresh:8);
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  i.tx_empty := Bits.gnd;
+  i.tx_data := b 32 0xDEAD_BEEF;
+  (* MOV pins, osr: dst = pins (3'd0), op = none, src = osr (3'd4). Not the dst = osr carve-out,
+     so the refill fires at this edge and, by SEQ-REG-005, *before* the MOV reads OSR. *)
+  i.instr := b 16 (mov ~dst:0 ~mov_op:0 ~src:4 ());
+  Cyclesim.cycle sim;
+  let o = before_of sim in
+  printf
+    "tx_pop=%b own_active=%b own_data=0x%x\n"
+    (Bits.to_bool !(o.tx_pop))
+    (Bits.to_bool !(o.own_active))
+    (Bits.to_int !(o.own_data));
+  (* own_data is the low 16 bits of R (Interface). Before the fix this read 0x0 - the register's
+     pre-edge value - because mov_source took [osr.value] rather than [osr_post_pull]. *)
+  [%expect {| tx_pop=true own_active=true own_data=0xbeef |}]
+;;
+
+let%expect_test "SEQ-REG-005: autopull carve-out - MOV osr, x neither pops nor is overwritten" =
+  let sim = create_sim () in
+  reset sim;
+  write_cfg sim (cfg_autopull ~thresh:8);
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  i.tx_empty := Bits.gnd;
+  i.tx_data := b 32 0xDEAD_BEEF;
+  (* SET x, 21 (osc is 32, so this edge does carry an autopull), then MOV osr, x: the second
+     edge's dst = osr exempts it (SEQ-MOV-003), so no second pop. *)
+  i.instr := b 16 (set_ ~dst:2 ~imm:21 ());
+  Cyclesim.cycle sim;
+  let pop1 = Bits.to_bool !((before_of sim).tx_pop) in
+  i.instr := b 16 (mov ~dst:5 ~mov_op:0 ~src:1 ());
+  Cyclesim.cycle sim;
+  let pop2 = Bits.to_bool !((before_of sim).tx_pop) in
+  (* OUT pins, 5 now: osc was set to 0 by the MOV (SEQ-MOV-003) and 0 < 8, so no autopull
+     intervenes and V is the moved X, not tx_data. *)
+  i.instr := b 16 (out ~dst:0 ~n:5 ());
+  Cyclesim.cycle sim;
+  printf "pop_at_set=%b pop_at_mov_osr=%b out_v=%d\n" pop1 pop2 (Bits.to_int !((before_of sim).own_data));
+  [%expect {| pop_at_set=true pop_at_mov_osr=false out_v=21 |}]
+;;
+
+let%expect_test "SEQ-REG-006: autopush at the IN that reaches the threshold, blocked while \
+                  rx_full" =
+  let sim = create_sim () in
+  reset sim;
+  (* AUTOPUSH = 1, PUSH_THRESH = 8, IN_WIDTH = 8 (IN_BASE 0, ISR_DIR 0). *)
+  write_cfg sim (cfg_autopush ~thresh:8 ~in_width:8);
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  i.input_space := b 16 0xA5;
+  (* RX FIFO full: the IN that would reach the threshold is not applied at all - pc holds and
+     stall[3] is 1 (SEQ-REG-006's "blocked ... and is not applied"). *)
+  i.rx_full := Bits.vdd;
+  i.instr := b 16 (enc ~op:op_in ~delay:0 ~operand:8 (* IN pins, 8 *));
+  Cyclesim.cycle sim;
+  let blocked = Bits.to_int !((before_of sim).stall) in
+  let pc_blocked = pc sim in
+  i.rx_full := Bits.gnd;
+  i.instr := b 16 (enc ~op:op_in ~delay:0 ~operand:8);
+  Cyclesim.cycle sim;
+  let o = before_of sim in
+  printf
+    "blocked=%d pc_while_blocked=%d rx_push=%b rx_data=0x%x pc=%d\n"
+    blocked
+    pc_blocked
+    (Bits.to_bool !(o.rx_push))
+    (Bits.to_int !(o.rx_data))
+    (pc sim);
+  (* ISR_DIR = 0 shifts right, so the eight bits land at the top (SEQ-IN-001, SEQ-REG-004), and
+     rx_data is driven from the ISR the IN's own effect left (SEQ-REG-006, "after that
+     instruction's own effect"), the bit shifted exactly once. *)
+  [%expect {| blocked=8 pc_while_blocked=0 rx_push=true rx_data=0xa5000000 pc=1 |}]
+;;
+
 let%expect_test "SEQ-IRQ-002/SEQ-IRQ-004: IRQ set (irq_we/irq_idx/irq_val at the applied edge)" =
   let sim = create_sim () in
   reset sim;

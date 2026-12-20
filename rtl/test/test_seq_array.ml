@@ -74,6 +74,48 @@ let irq ~clear ~wait ~i = (6 lsl 13) lor (clear lsl 7) lor (wait lsl 6) lor (i l
 (* Seq_core.Cfg's packed layout: SET_BASE at bit 8 (4 bits), SET_WIDTH at bit 12 (4 bits). *)
 let cfg_set_group ~base ~width = (base lsl 8) lor (width lsl 12)
 
+(* [PULL], SEQ-FIO-001: opcode 3'd4, dir = 1, block = 1. [field58] is instr[12:8], split by
+   SIDE_WIDTH (SEQ-ENC-003). *)
+let pull ~field58 = (4 lsl 13) lor ((field58 land 0x1f) lsl 8) lor (1 lsl 7) lor (1 lsl 5)
+
+(* [OUT dst, n], SEQ-OUT-001: opcode 3'd3. *)
+let out ~field58 ~dst ~n = (3 lsl 13) lor ((field58 land 0x1f) lsl 8) lor (dst lsl 5) lor n
+
+let%expect_test "SEQ-PIN-005: side-set beats the instruction's own OUT group on a shared pin" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_array.I.t = Cyclesim.inputs sim in
+  (* Sequencer 0: OUT group = pins 0..1 (OUT_BASE 0 at bit 0, OUT_WIDTH 2 at bit 4), side-set
+     group = pin 0 alone (SIDE_BASE 0 at bit 24, SIDE_WIDTH 1 at bit 28, SIDE_PINDIRS 0) - so
+     pin 0 is in both groups and pin 1 in the OUT group only. *)
+  i.cfg_we_s0 := Bits.vdd;
+  i.cfg_wdata_s0 := b 46 ((2 lsl 4) lor (1 lsl 28));
+  Cyclesim.cycle sim;
+  i.cfg_we_s0 := Bits.gnd;
+  i.run_s0 := Bits.vdd;
+  (* PULL loads OSR = 0b11 (AUTOPULL = 0, so nothing refills behind it). *)
+  i.tx_empty_s0 := Bits.gnd;
+  i.tx_data_s0 := b 32 0b11;
+  i.instr_s0 := b 16 (pull ~field58:0);
+  Cyclesim.cycle sim;
+  (* out pins, 2 side 0: V = OSR[1:0] = 0b11, so the OUT group writes 1 to both pins, and the
+     side-set writes 0 to pin 0 at the same edge. SEQ-PIN-005: pin 0 takes the side-set's 0
+     "whatever the OSR bit was", pin 1 its own group's 1. *)
+  i.instr_s0 := b 16 (out ~field58:0 ~dst:0 ~n:2);
+  Cyclesim.cycle sim;
+  let o : _ Seq_array.O.t = Cyclesim.outputs ~clock_edge:After sim in
+  let side0 = Bits.to_string (Bits.select !(o.pin_out) 1 0) in
+  (* And the other way round, so neither pin is merely holding: OSR is empty now, so a second
+     out pins, 2 side 1 writes 0 to both pins with the side-set writing 1 to pin 0. *)
+  i.instr_s0 := b 16 (out ~field58:(1 lsl 4) ~dst:0 ~n:2);
+  Cyclesim.cycle sim;
+  let o : _ Seq_array.O.t = Cyclesim.outputs ~clock_edge:After sim in
+  let side1 = Bits.to_string (Bits.select !(o.pin_out) 1 0) in
+  (* Printed MSB-first, so "10" is pin 1 = 1, pin 0 = 0. *)
+  printf "pins10_after_side0=%s pins10_after_side1=%s\n" side0 side1;
+  [%expect {| pins10_after_side0=10 pins10_after_side1=01 |}]
+;;
+
 let%expect_test "SEQ-PIN-006: two sequencers writing one pin, the lower-numbered wins" =
   let sim = create_sim () in
   reset sim;
