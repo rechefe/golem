@@ -587,8 +587,8 @@ at every edge at which `srst[s]` = 1 is sampled, and at every edge after it unti
 after `clear` — `PC` = `5'd0`, `X` = `Y` = `OSR` = `ISR` = 0, `isc` = 0, `osc` = 32, at the start
 of the instruction its `PC` addresses with no delay tick outstanding — and no instruction is
 applied at such an edge whatever `run[s]` carries, so such an edge is not a tick edge for that
-sequencer. `seq.md` has no such input today and the request is filed as an `agent:spec` issue
-against it; until that lands, `srst` is specified at this block's ports and nowhere else.
+sequencer. `seq.md` has no such input today and the request is filed against it as issue #129;
+until that lands, `srst` is specified at this block's ports and nowhere else.
 
 **Note**: a level rather than a self-clearing one-shot, because a one-shot needs a width and a
 sequencer mid-instruction needs the reset held long enough to be seen at an edge it can be seen at,
