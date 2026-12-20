@@ -147,17 +147,33 @@ frequency and any duty cycle, violates this requirement; Golem is not required t
 correctly when it does.
 
 **Acceptance**: a cocotb test drives a host transfer at exactly 4 `clk` cycles per `SCK` level
-and reads back a known register correctly; the `HST-*` properties are proven with `SCK`
-otherwise free under exactly this Statement as the assumption — each level held for at least 4
-`clk` cycles — so the assumption admits every `SCK` waveform this Statement declares legal and
-no other.
+and reads back a known register correctly (`HST-MAP-001`'s `ID`); and no check in this directory
+constrains the host's `SCK` waveform beyond the four clauses `HST-FRM-002` places on it, of which
+this Statement is clause 1 — so nothing checked assumes a longer level, a bounded period or a
+duty cycle.
+
+**Note**: this requirement is `TOP-CLK-004` amended, in its Acceptance only; the Statement, and so
+the bound on the host, is untouched. The clause removed read "the `HST-*` properties are proven
+with `SCK` otherwise free under exactly this Statement as the assumption — each level held for at
+least 4 `clk` cycles — so the assumption admits every `SCK` waveform this Statement declares legal
+and no other", and `hst.md` makes both of its halves wrong. There are no `HST-*` **properties**:
+every check in that file is a prose Acceptance line, by decision (`hst.md`, head, and
+`README.md`, "Why `hst.md` is prose"), so a clause quantifying over them could only pass
+vacuously. And what those checks do assume is `HST-FRM-002`'s four clauses, which are *stricter*
+than this Statement — clause 2 requires `SCK` to carry 0 while `CSn` falls, so a waveform this
+Statement declares legal is left untested rather than admitted. Neither is a weakening: the three
+extra clauses are obligations this file never placed and `hst.md` states for the first time, and
+the one clause this file does place is the one that keeps its teeth here. What the Acceptance now
+says is that no check assumes *more* than the host was told, which is the half that was ever
+falsifiable.
 
 **Note**: the obligation is stated on the level width and not on the period alone because a
 period bound admits an arbitrarily short level. A host at 6 MHz with a 1:7 duty cycle obeys an
 8-cycle period while presenting a one-cycle, 20.833 ns high level, which a depth-2
 synchroniser (`TOP-SYN-002`) may sample once or not at all: Golem would drop bits against a
-host the spec called compliant. 4 cycles per level is the bound the `HST-*` proofs need, so it
-is the bound the Statement places on the host.
+host the spec called compliant. 4 cycles per level is the bound the `HST-*` checks need — it is
+what makes a bit the host presents survive a depth-2 chain and what gives `HST-RDL-001`'s
+turnaround its margin — so it is the bound the Statement places on the host.
 
 **Note**: this is a bound on the host, which owns the link clock, and is the price of
 `TOP-CLK-001`. It bounds only the host link. It is unrelated to the SCK a sequencer *generates*
@@ -216,12 +232,23 @@ and it stays so until a sequencer drives a pin or a `SEQ-*` pin-configuration wr
 ### TOP-RST-004 — `ATTN` is low after reset
 
 **Statement**: at every edge after an edge at which `clear = 1` was sampled, `uo_out[0]`
-(`ATTN`) = 0, and it stays so until a cause the host has unmasked holds (`HST-ATN-002`,
-`HST-ATN-003`). Reset raises no attention, and reset leaves every cause masked, so nothing the
-chip does raises one until the host writes `ATTN_MASK`.
+(`ATTN`) = 0, and it stays so until an unmasked bit of `ATTN_CAUSE` stands — `ATTN_CAUSE &
+ATTN_MASK` ≠ `0x00` (`HST-ATN-001` … `HST-ATN-003`). Reset raises no attention, and reset leaves
+every cause masked, so nothing the chip does raises one until the host writes `ATTN_MASK`.
 
-**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[0] = 0` at edge e+1
-and at every edge after it at which no unmasked `ATTN` cause held during the preceding cycle.
+**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[0] = 0` at edge e+1,
+and after it `uo_out[0]` carries 0 during every cycle `c+1` for which `ATTN_CAUSE & ATTN_MASK` was
+`0x00` during cycle `c` (`HST-ATN-003`).
+
+**Note**: this requirement is `TOP-RST-004` amended. Its release read "until an event the `FIF-*`
+block defines raises it", which `TOP-PIN-003`'s Note replaces with the cause register and the mask
+`hst.md` puts in the register map. The release is stated against `ATTN_CAUSE & ATTN_MASK` and not
+against a cause *holding*, because `HST-ATN-001` **latches**: a condition true for one edge only
+keeps its bit set until the host writes 1 to it, so after one momentary unmasked cause `ATTN` is 1
+at every edge until that write, at none of which this check may require 0. And the condition is
+read one cycle back, in cycles rather than at edges, because the pin is this block's output
+register (`TOP-LAT-001`) and carries the expression's value from the following cycle — the same
+off-by-one `HST-ATN-003`'s Note works through at the `attn` port.
 
 ### TOP-RST-005 — MISO is low after reset
 

@@ -156,8 +156,9 @@ is the designer's lane.
 ## The register map
 
 128 addresses, `0x00` to `0x7F`, every one of them a register of 8 bits (`HST-MAP-001`). The
-**Access** column is one of the four classes `HST-MAP-003` defines: **RO** read-only, **RW**
-read-write, **W1C** read, and write 1 to clear, **WO** write-only (a read returns `0x00`).
+**Access** column is one of the four classes `HST-MAP-003` defines — **RO** read-only, **RW**
+read-write, **W1C** read, and write 1 to clear, **WO** write-only (a read returns `0x00`) — or
+`reserved`, which is not one of the four and which `HST-MAP-002` defines instead.
 `s` is the sequencer index, `0` to `N-1`, and `N` = 4.
 
 | Address | Name | Access | Contents | Requirement |
@@ -245,9 +246,17 @@ A host that violates any of the four violates this requirement, at any frequency
 cycle, and Golem is not required to transfer correctly when it does.
 
 **Acceptance**: an obligation on the host and not on Golem, discharged the way `TOP-CLK-004` is —
-by what the checks assume rather than by a property. The `HST-*` proofs and tests assume exactly
-these four and no more: every cocotb test in `test/` drives a transfer with all four at their
-minimum, and no property or test constrains the host's waveform beyond them.
+by what the checks assume rather than by a property. The `HST-*` checks assume exactly these four
+and no more: every cocotb test in `test/` drives a transfer with all four at their minimum, and no
+property or test constrains the host's waveform beyond them.
+
+**Note**: clause 1 **is** `TOP-CLK-004`'s Statement, cited rather than re-decided, and the other
+three are new here; together they are strictly narrower than clause 1 alone. A waveform clause 1
+admits and clause 2 forbids — `SCK` high as `CSn` falls — is therefore legal under `TOP-CLK-004`
+and left untested by every check in this file, which is a gap this requirement closes by telling
+the host not to present it. `TOP-CLK-004`'s Acceptance is amended to assume these four for that
+reason: its earlier wording claimed an assumption admitting "every `SCK` waveform this Statement
+declares legal and no other", which no check in this file makes.
 
 **Note**: 4 cycles of `CSn` setup, and not 1, because `csn` and `sck` reach this block through
 independent depth-2 synchroniser chains (`TOP-SYN-002`). Two chains fed by edges one cycle apart
@@ -301,8 +310,10 @@ address, and 1 = read because that is the convention the host's own peripheral l
 current address selects, and the write takes effect **at that byte's byte-commit edge**: a register
 this block holds carries the written value during that cycle, and every strobe this file names for
 that write — `cfg_we`, `irq_host_clr`, `fifo_err_clr`, `host_tx_push`, `pmem_we` — is 1 at that
-edge. No earlier bit of the byte changes any state, so a write is atomic: no register in the map
-ever holds a partial byte.
+edge, unless that address is a window address (`HST-WIN-001`), where the two window strobes are 1
+at the byte-commit edge of the word's **last** byte and at no other: `host_tx_push` at byte index 3
+(`HST-FIO-001`) and `pmem_we` at byte index 1 (`HST-PGM-002`). No earlier bit of the byte changes
+any state, so a write is atomic: no register in the map ever holds a partial byte.
 
 **Acceptance**: with the byte's eighth sample cycle at a known cycle `p`, `cfg_we` is 1 at edge
 `p+1` and at no other edge of the transfer, `cfg_addr` and `cfg_wdata` carry the address and the
@@ -431,9 +442,12 @@ host reading back what it clocked out would otherwise see undefined bits. It is 
 
 **Statement**: data byte `j` of a read carries the value the addressed register held **during cycle
 `E`**, where `E` is the byte-commit edge of the byte before it — the command byte's for `j` = 0 and
-data byte `j-1`'s otherwise. The eight bits the host samples for that byte are that one value.
-Changes the register makes while the byte's own bits are being presented do not reach the host and
-are not lost: the next read of that address returns the value at its own capture cycle.
+data byte `j-1`'s otherwise — unless that address is a window address (`HST-WIN-001`), in which
+case the window's own requirement gives the capture: `RXD<s>` captures one 32-bit word at the cycle
+`E` of its byte index 0 and all four of that word's bytes carry that one capture (`HST-FIO-002`).
+The eight bits the host samples for that byte are that one value. Changes the register makes while
+the byte's own bits are being presented do not reach the host and are not lost: the next read of
+that address returns the value at its own capture cycle.
 
 **Acceptance**: a read of `SLVL<s>` during which a sequencer pushes a word, so that the RX level
 changes between the byte's second and third bits, returns the level during cycle `E` in all eight
@@ -448,8 +462,9 @@ snapshots the host can reason about.
 ### HST-MAP-001 — 128 addresses, one byte each
 
 **Statement**: the map has the 128 addresses `0x00` to `0x7F` of **The register map**; the register
-at each is 8 bits wide; and that table gives every one of them a name or marks it reserved, an
-access class (`HST-MAP-003`), the fields in it and their reset values. No field spans two
+at each is 8 bits wide; and that table either gives one a name, an access class (`HST-MAP-003`),
+the fields in it and their reset values, or marks it `reserved` (`HST-MAP-002`), which is not an
+access class and which fixes its read value and its effect on a write instead. No field spans two
 addresses: a value wider than 8 bits — an `N`-wide control, a 13- or 14-wide per-pin vector, a
 32-bit FIFO word, a 16-bit instruction word — is carried either by two or more named registers,
 each written and read independently, or by a window (`HST-WIN-001`). `ID` at `0x00` reads
@@ -485,8 +500,10 @@ nothing downstream sees them at all.
 
 ### HST-MAP-003 — The four access classes
 
-**Statement**: every register in the map is in exactly one of four classes, which the table's
-**Access** column names:
+**Statement**: every register **The register map** gives a **name** is in exactly one of four
+classes, which that table's **Access** column names. An address the column marks `reserved` is in
+**none** of the four: what a read and a write of one do is `HST-MAP-002`'s, as is a bit position a
+named register's row marks reserved. The four:
 
 - **RO** — a read returns the value the register's requirement names; a write changes nothing and
   asserts no strobe.
@@ -515,12 +532,16 @@ block that owns the bit, and a set arriving at the same edge wins (`HST-CTL-003`
 
 ### HST-MAP-004 — The configuration addresses are write-only
 
-**Statement**: every address in the per-sequencer configuration block (`0x20` … `0x3F`), the pin
-configuration block (`0x40` … `0x46`) and the MAC configuration region (`0x50` … `0x6F`) is **WO**.
-A write to one asserts `cfg_we` = 1 at the byte-commit edge with `cfg_addr` carrying that address
-and `cfg_wdata` the byte (`HST-FRM-005`); a read returns `0x00`. This block holds none of those
-registers: they are `SEQ-*`'s and `MAC-*`'s flip-flops (`seq.md`, **Interface**, `cfg_*`), and
-their reset values are `SEQ-RST-003`'s and `MAC-*`'s.
+**Statement**: every address **The register map** names in the per-sequencer configuration block
+(`0x20 + 8s + 0` … `0x20 + 8s + 5`, for every `s` below `N`), the pin configuration block
+(`0x40` … `0x46`) and the MAC configuration region (`0x50` … `0x6F`) is **WO**. A write to one
+asserts `cfg_we` = 1 at the byte-commit edge with `cfg_addr` carrying that address and
+`cfg_wdata` the byte (`HST-FRM-005`); a read returns `0x00`. The two addresses each
+sequencer's block leaves reserved, `0x20 + 8s + 6` and `+ 7`, are **not** among them, exactly as
+`0x47` … `0x4F` are not among the pin block's: they are `HST-MAP-002`'s, and a write to one asserts
+no strobe, `cfg_we` included. This block holds none of those registers: they are `SEQ-*`'s and
+`MAC-*`'s flip-flops (`seq.md`, **Interface**, `cfg_*`), and their reset values are
+`SEQ-RST-003`'s and `MAC-*`'s.
 
 **Acceptance**: a write of `0x21` to `0x20` puts `cfg_we` = 1, `cfg_addr` = `7'h20` and
 `cfg_wdata` = `8'h21` at exactly the byte-commit edge and at no other edge, and sequencer 0's `OUT`
@@ -682,8 +703,9 @@ no window word straddles two transfers.
 **Acceptance**: an 8-byte write burst whose command byte addresses `TXD0` pushes exactly two words
 and leaves the current address at `TXD0`; a 5-byte write burst from `0x73` discards its first byte
 at that reserved address, advances to `TXD0` and pushes exactly one word from the remaining four; a
-3-byte burst to `TXD0` pushes one word and discards the third byte (`HST-FRM-007`); and two
-successive transfers of 2 bytes each to `TXD0` push nothing at all.
+5-byte burst to `TXD0` pushes exactly one word and discards the fifth byte, that byte being byte
+index 0 of a second word the transfer does not complete (`HST-FRM-007`); and two successive
+transfers of 2 bytes each to `TXD0` push nothing at all.
 
 **Note**: a window is what makes a 64-byte program load and a FIFO burst fit a 128-address map at
 all. Program memory is `N` × 32 × 16 bits = 256 bytes for `N` = 4, twice the whole address space,
@@ -849,25 +871,39 @@ to carry.
 `ATTN_CAUSE`. The `attn` port carries the OR of `ATTN_CAUSE & ATTN_MASK` over the eight bit
 positions — a **level**, not a pulse — through this block's output register: the value that
 expression takes during cycle `c` reaches `attn`, and so `uo_out[0]` (`TOP-PIN-003`,
-`TOP-LAT-001`), during cycle `c+1`. At every edge after an edge at which `clear = 1` was sampled,
-`ATTN_MASK` = `0x00`, and with `ATTN_CAUSE` = `0x00` as well (`HST-ATN-001`) `attn` = 0 — which is
+`TOP-LAT-001`), during cycle `c+1`. At every edge after an edge `e` at which `clear = 1` was
+sampled, `ATTN_MASK` = `0x00` and `attn` = 0: the output register takes `clear` as `miso`'s does
+(`HST-RST-001`), so `attn` = 0 from edge `e+1` whatever the expression carried during the cycle
+`clear` was sampled in, and with `ATTN_CAUSE` = `0x00` as well (`HST-ATN-001`) it stays 0 — which is
 `TOP-RST-004` read at this port.
 
-**Acceptance**: from any state with `clear` = 1 sampled at edge `e`, `attn` = 0 at edge `e+1` and at
-every edge after it at which `ATTN_CAUSE & ATTN_MASK` was `0x00` during the preceding cycle; with
-`ATTN_MASK` = `0x01` and cause 0 set during cycle `c`, `attn` = 1 during cycle `c+1` and stays 1
-until the cause is cleared or masked, dropping one cycle after either; and with `ATTN_MASK` = `0x00`
-no cause raises it.
+**Acceptance**: from any state with `clear` = 1 sampled at edge `e`, `attn` = 0 at edge `e+1`, and
+after it `attn` carries 0 during every cycle `c+1` for which `ATTN_CAUSE & ATTN_MASK` was `0x00`
+during cycle `c`; with `ATTN_MASK` = `0x01` and cause 0 set during cycle `c`, `attn` = 1 during
+cycle `c+1` and stays 1 until the cause is cleared or masked, dropping one cycle after either; and
+with `ATTN_MASK` = `0x00` no cause raises it.
+
+**Note**: the first clause is stated **in cycles** and not at edges, because the output register
+puts the pin one cycle behind the expression and "`attn` = 0 at edge `f`" is "`attn` carries 0
+during cycle `f-1`" (`README.md`, *Value at edge e*), which is the expression during cycle `f-2`.
+Read at edges against the preceding cycle it would be one cycle out and falsifiable: an unmasked
+cause holding during cycle `c` and cleared by the host at edge `c+1` makes the expression `0x00`
+during cycle `c+1`, while `attn` is still 1 at edge `c+2`. That is the same cycle the second
+clause's "dropping one cycle after either" names, from the other side.
 
 **Note**: level, because a pulse the host misses is an attention lost and the point of the pin is
 that the host never polls to learn *that* something happened (issue #9, issue #12). A level also
 needs no minimum width stated against the host's own sampling, which a pulse on a pin read by
 software would.
 
-**Note**: the mask resets to 0, so the pin is silent until the host unmasks a cause. A chip that
-asserted `ATTN` before the host had configured anything would be an interrupt into a host with no
-handler, and three of the four causes are true of a freshly reset chip or become true before the
-first program is loaded.
+**Note**: the mask resets to 0, so the pin is silent until the host unmasks a cause. Not because a
+cause stands at reset — none does: `rx_level`, `fifo_err` and `irq_flags` are all 0 after `clear`
+(`SEQ-RST-005`, and `FIF-*`'s reset values), and `TXSTARVE` is gated on `run`, which is the reason
+`HST-ATN-002`'s own Note gives for the gate. What the mask buys is the interval between reset and
+the host's first write: `ATTN_CAUSE` latches (`HST-ATN-001`), so the first cause the chip raises
+once the host starts configuring it would assert the pin at the next edge and hold it there, and a
+mask resetting to `0xFF` would make that an interrupt into a host with no handler installed. The
+host's order is configure, then unmask.
 
 ### HST-RST-001 — Reset: the link
 
@@ -933,11 +969,11 @@ one extra write per sequencer switch and leaves the command byte alone.
 ### What a transfer costs at 6 MHz
 
 Every number a host SDK budgets follows from `HST-FRM-002` and the map, at the 6 MHz ceiling
-`TOP-CLK-004` sets: 1.33 µs per byte, so 2.67 µs to read one status byte, 4 µs to read a 32-bit RX
-word (command plus four bytes), 88 µs to load one 32-word program and 344 µs to load four. The
-first two sit inside the 10 µs deadline budget `PLAN.md` draws the host/chip line at and the last
-two do not, which is the line's own justification: configuration crosses the link and nothing with
-a deadline does.
+`TOP-CLK-004` sets: 1.33 µs per byte, so 2.67 µs to read one status byte, 6.67 µs to read a 32-bit
+RX word (command plus four bytes, five in all), 88 µs to load one 32-word program and 344 µs to
+load four. The first two sit inside the 10 µs deadline budget `PLAN.md` draws the host/chip line
+at and the last two do not, which is the line's own justification: configuration crosses the link
+and nothing with a deadline does.
 
 ## What this file does not specify
 

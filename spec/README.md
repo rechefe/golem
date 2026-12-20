@@ -156,7 +156,8 @@ A requirement's check is an **emet block** when all five of these hold, and a pr
    fails on a legal trace of a non-compliant environment, which is exactly the trace the
    requirement declares out of contract. A property that merely *needs* an input constrained
    puts that constraint in its own trigger and passes this test; a check that **is** the
-   constraint keeps its Acceptance line, and names the proofs that take it as an assumption.
+   constraint keeps its Acceptance line, and names the checks that take it as an assumption —
+   proofs where the file carries properties, tests where it does not (`HST-FRM-002`).
 3. **Every signal it names is a port of the block's Verilog module.** A property names that
    module's ports, the `let`s and `sample`s derived from them, `$t`, `$n` and literals, and
    nothing else; the compiled monitor is wired to those nets and no others (`emet.md`, "The
@@ -237,8 +238,9 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
   core path moving later by exactly `L_in + L_out` once the synchronisers and output registers
   land. Test 1: it compares two traces of two designs, so it is a property of neither.
 - **A bound on the host** — each `SCK` level held for at least 4 `clk` cycles. Test 2: an
-  obligation on the environment, which the `HST-*` proofs take as an assumption and emet cannot
-  write.
+  obligation on the environment, which the `HST-*` checks take as an assumption and emet cannot
+  write. (`HST-*` carries no properties at all — "Why `hst.md` is prose" below — which is why
+  `TOP-CLK-004`'s Acceptance names those checks and not a proof.)
 - **Anything stated at a signal the top level does not expose** — `clear`; a synchroniser
   stage; "the value the core reads during cycle `c+d`"; a core path's own cost `N`, which the
   block providing the path states. Test 3: none of these is a port of `tt_um_rechefe_golem`.
@@ -360,9 +362,11 @@ The remaining shapes, each by its Statement:
 - **State internal to the block** — the bit numbering, the byte boundary, the current address, the
   direction, a window's byte index, the shift registers, and `ATTN_CAUSE`'s latch, which a host
   reaches only one bit per `SCK` edge over a transfer. None is a port. Test 3.
-- **A bound on the host** — `HST-FRM-002`'s four clauses, of which `top.md`'s own list already
-  carries the first. Test 2: an obligation on the environment, which these proofs take as an
-  assumption and emet cannot write.
+- **A bound on the host** — `HST-FRM-002`'s four clauses, of which `top.md` carries the first as
+  `TOP-CLK-004`'s Statement, the other three being new here. Test 2: an obligation on the
+  environment, which these checks take as an assumption and emet cannot write. `TOP-CLK-004`'s
+  Acceptance is amended to name those four clauses as the assumption, since the four are stricter
+  than its own Statement and there is no `HST-*` property for its earlier wording to quantify over.
 - **A width or an index that is a function of `N`** — `run`, `srst`, the per-sequencer status
   registers and the eight FIFO windows, exactly as in `seq.md`'s first file-wide reason. Tests 3
   and 4.

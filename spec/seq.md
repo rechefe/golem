@@ -2166,10 +2166,13 @@ Named so that no reader has to infer it from silence:
   assumes only that the read at `pc` is combinational, which is that issue's first requirement
   and the reason for its storage choice.
 - **The FIFOs** — geometry, the cycle a pushed word becomes visible to the host, the sticky
-  overflow and underflow bits, the `stalled` and `parked` status bits that report `stall` and
-  `run`, and `ATTN`. `FIF-*`, issue #12.
+  overflow and underflow bits, and the `stalled` and `parked` status bits that report `stall` and
+  `run`. `FIF-*`, issue #12.
 - **The host register map** — every configuration field's address, the byte order a 16-bit
-  instruction word arrives in, and the `run` control. `HST-*`, issue #9.
+  instruction word arrives in, the `run` control, and `ATTN`: the cause register, the mask and the
+  pin's value are `HST-ATN-001` … `HST-ATN-003`, while the conditions behind the causes stay with
+  the blocks that own the signals they read — this file's `irq_flags` and `FIF-*`'s levels and
+  sticky bits (`TOP-PIN-003`). `HST-*`, issue #9.
 - **The MAC units** — the tick generator behind `tick_en` and its fractional divider and
   resync, the stuffer's tick stall, the CRC behind `mac_crc`, which condition each of
   `mac_flags` carries, the five `maccfg` bits, and the deadline timer that forces `PC` to a trap
