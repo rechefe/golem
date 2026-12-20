@@ -251,12 +251,25 @@ class SeqBlock:
 
     def step(self, clear: int, run: list[int], tick_en: list[int], prot_in: dict,
               tx_data: list[int], tx_empty: list[int], rx_full: list[int],
-              mac_flags: int, mac_crc: int, irq_host_clr: int) -> dict:
+              mac_flags: int, mac_crc: int, irq_host_clr: int, cfg_write=None) -> dict:
         """Advances every sequencer and the shared pin array / IRQ flags by one clock edge.
 
-        `prot_in` maps an INPUT_PIN_SPACE index (one of the thirteen real ones) to its pad
-        value this cycle; any index not present is read as whatever the chain already holds
-        (so a test only has to name the pins it is driving this edge).
+        `prot_in` maps an INPUT_PIN_SPACE index (one of the thirteen real ones) to the pad
+        value the chain's first stage **captures at this edge**: the value the pad carried
+        during the cycle ending here, which is "the pad's value during cycle `e-1`" for this
+        call's edge `e` in the terms of `SEQ-IN-003` and `TOP-LAT-002`. Any index not present
+        is read as whatever the chain already holds (so a test only has to name the pins it is
+        driving this edge). The arithmetic that convention gives -- an instruction applied at
+        edge `e` reads the pad's value during cycle `e-1-d` for the depth `d` that pin's
+        `SDEPTH` selects -- is `SEQ-IN-003`'s Note exactly.
+
+        `cfg_write`, if given, is a callable taking this block; it is invoked **after** every
+        read of this edge and after the chains advance, which is how this model carries
+        `SEQ-PIN-010`'s "a write to `SDEPTH` that the configuration register captures at edge
+        `e` selects the new stage from cycle `e` onwards: the first reader to see the new depth
+        is an instruction applied at edge `e + 1`". A host write landing at an edge at which
+        `clear` = 1 is sampled is not a case `SEQ-RST-003` settles, so this model refuses it
+        rather than choosing a winner.
 
         The returned dict mixes two edge conventions, both the physically right reading for
         the signal in question: `stall`, `tx_pop`, `rx_push`, `rx_data` and `maccfg_we`/
@@ -267,6 +280,8 @@ class SeqBlock:
         from a single DUT trace, which lines both conventions up automatically; a reader
         building that comparison by hand has to align this dict's two offsets itself.
         """
+        assert not (clear and cfg_write is not None), (
+            "a configuration write at a `clear` edge is not a case SEQ-RST-003 settles")
         new_chain0 = dict(self.chain0)
         new_chain1 = dict(self.chain1)
         for i in SYNC_INDICES:
@@ -369,6 +384,8 @@ class SeqBlock:
                 new_flags[k] = 0
         self.irq_flags = new_flags
         self.chain0, self.chain1 = new_chain0, new_chain1
+        if cfg_write is not None:
+            cfg_write(self)  # SEQ-PIN-010: captured at this edge, selected from here on.
 
         return self._outputs(
             [self.state[s].pc for s in range(N)], stall,
