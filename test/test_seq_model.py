@@ -215,7 +215,8 @@ def test_seq_exe_004_one_hot_over_a_randomised_run():
     whenever `run` is 0; `stall[0]` is the cause at every edge at which `tick_en` is 0 and the
     sequencer runs; and at every edge at which any bit of `stall` is 1 the sequencer retires
     nothing -- `PC`, `X`, `Y`, `OSR`, `ISR` and both shift counters hold and `tx_pop`,
-    `rx_push` and `maccfg_we` are 0. All four causes and the applied case are reached.
+    `rx_push` and `maccfg_we` are 0. All four causes and the applied case are reached. Edges
+    at which `srst` = 1 is sampled are also driven, and checked against SEQ-RST-007 instead.
 
     `irq_flags` and the pins are the two documented exceptions to "retires nothing" and are not
     asserted here: SEQ-IRQ-003 lands `irq set i wait`'s flag write at the first tick edge of an
@@ -238,13 +239,23 @@ def test_seq_exe_004_one_hot_over_a_randomised_run():
             st = b.state[0]
             before = (st.pc, st.x, st.y, st.osr, st.osc, st.isr, st.isc)
             run0, tick0 = rnd.randint(0, 1), rnd.randint(0, 1)
+            srst0 = 1 if rnd.random() < 0.05 else 0
             o = step1(b, run=[run0] + [0] * (N - 1), tick_en=[tick0] * N,
+                      srst=[srst0] + [0] * (N - 1),
                       prot_in={i: rnd.randint(0, 1) for i in range(13)},
                       tx_data=[rnd.randrange(1 << 32)] * N, tx_empty=[rnd.randint(0, 1)] * N,
                       rx_full=[rnd.randint(0, 1)] * N, mac_flags=rnd.randrange(256),
                       mac_crc=rnd.randrange(1 << 32), irq_host_clr=rnd.randrange(256))
             stall = o["stall"][0]
             assert stall in (0, STALL_TICK, STALL_DELAY, STALL_WAIT, STALL_FIFO), stall
+            if srst0:
+                # SEQ-RST-007/SEQ-EXE-004: stall = 0 at every edge srst = 1 is sampled, and the
+                # state reads its reset values there whatever run and tick_en carry.
+                st = b.state[0]
+                assert stall == 0 and o["pc"][0] == 0
+                assert (st.x, st.y, st.osr, st.isr, st.isc, st.osc) == (0, 0, 0, 0, 0, 32)
+                assert (o["tx_pop"][0], o["rx_push"][0], o["maccfg_we"][0]) == (0, 0, 0)
+                continue
             if run0 == 0:
                 assert stall == 0
             elif tick0 == 0:
@@ -591,7 +602,45 @@ def test_seq_enc_007_overrides_reached():
     assert out1["pc"][0] == 1 and out1["stall"][0] == 0 and out1["tx_pop"][0] == 0
     assert b.state[0].osc == 1  # no autopull happened.
 
+    # The same two, with the FIFO the *right* way round for a transfer to be due, which is
+    # what makes overrides 1 and 2 -- "no autopull happens at its edge", "no autopush happens
+    # at its edge" -- able to fail at all. The cases above and below hold tx_empty = 1 /
+    # rx_full = 1, so no transfer was due there under any reading and what they check is the
+    # *block* escape (override 3 and SEQ-REG-006's block), not the effect suppression.
+    b1a = new_block({0: [out(6, 1)] + [jmp(0, 0)] * (WORDS - 1)},  # reserved dst, autopull due
+                     cfgs={0: {"AUTOPULL": 1, "PULL_THRESH": 1}})
+    b1a.state[0].osc, b1a.state[0].osr = 1, 0x1234
+    o1a = step1(b1a, tx_empty=[0] * N, tx_data=[0xFFFFFFFF] * N)
+    assert o1a["pc"][0] == 1 and o1a["stall"][0] == 0
+    assert o1a["tx_pop"][0] == 0  # override 1: no autopull, though one was due.
+    assert b1a.state[0].osr == 0x1234 and b1a.state[0].osc == 1
+
+    b2a = new_block({0: [wait(0, 3, 0)] + [jmp(0, 0)] * (WORDS - 1)},  # reserved WAIT src
+                     cfgs={0: {"AUTOPUSH": 1, "PUSH_THRESH": 1}})
+    b2a.state[0].isc, b2a.state[0].isr = 1, 0x5678
+    o2a = step1(b2a, rx_full=[0] * N)
+    assert o2a["pc"][0] == 1 and o2a["stall"][0] == 0
+    assert o2a["rx_push"][0] == 0  # override 2: no autopush, though one was due.
+    assert b2a.state[0].isr == 0x5678 and b2a.state[0].isc == 1
+
+    # The same pair over the SIDE_WIDTH = 6 route, with every instruction field legal.
+    b1b = new_block({0: [out(0, 1)] + [jmp(0, 0)] * (WORDS - 1)},
+                     cfgs={0: {"SIDE_WIDTH": 6, "AUTOPULL": 1, "PULL_THRESH": 1}})
+    b1b.state[0].osc, b1b.state[0].osr = 1, 0x1234
+    o1b = step1(b1b, tx_empty=[0] * N, tx_data=[0xFFFFFFFF] * N)
+    assert o1b["tx_pop"][0] == 0 and o1b["stall"][0] == 0
+    assert b1b.state[0].osr == 0x1234 and b1b.state[0].osc == 1
+
+    b2b = new_block({0: [ins(0, 1)] + [jmp(0, 0)] * (WORDS - 1)},
+                     cfgs={0: {"SIDE_WIDTH": 6, "AUTOPUSH": 1, "PUSH_THRESH": 1}})
+    b2b.state[0].isc, b2b.state[0].isr = 1, 0x5678
+    o2b = step1(b2b, rx_full=[0] * N)
+    assert o2b["rx_push"][0] == 0 and o2b["stall"][0] == 0
+    assert b2b.state[0].isr == 0x5678 and b2b.state[0].isc == 1
+
     # MOV osr, x with op=reserved(3) under the same AUTOPULL conditions: OSR/osc untouched.
+    # (SEQ-REG-005's own MOV-to-osr carve-out already suppresses the autopull here, so this
+    # case checks that the reserved `op` writes no register, not the override.)
     b2 = new_block({0: [mov(5, 3, 2)] + [jmp(0, 0)] * (WORDS - 1)},
                     cfgs={0: {"AUTOPULL": 1, "PULL_THRESH": 1}})
     b2.state[0].osc, b2.state[0].osr = 1, 0xAAAA
@@ -955,21 +1004,26 @@ def test_seq_in_001_every_n_at_both_isr_dir_values():
     """SEQ-IN-001/SEQ-REG-004: `IN` of every `n` from 1 to 32 -- including the `5'd0` encoding
     of 32 -- shifts exactly that many bits at **both** `ISR_DIR` values and leaves the bits
     above them in `ISR` where the Note's direction puts them, with `isc` = min(isc + n, 32)."""
+    y = 0xFFFFFFFE  # see the assertion below: asymmetric at every n above 1.
     for isr_dir in (0, 1):
         for nd in range(1, 33):
             n_field = 0 if nd == 32 else nd  # SEQ-IN-001: `5'd0` means 32.
-            b = new_block({0: [ins(1, n_field)] + [jmp(0, 0)] * (WORDS - 1)},  # in x, n
+            b = new_block({0: [ins(2, n_field)] + [jmp(0, 0)] * (WORDS - 1)},  # in y, n
                            cfgs={0: {"ISR_DIR": isr_dir}})
-            b.state[0].x = 0xFFFFFFFF
+            b.state[0].y = y
             b.state[0].isr, b.state[0].isc = 0xA5A5A5A5, 0
             step1(b)
-            low = (1 << nd) - 1  # the low n bits of X, all ones.
-            if isr_dir == 0:  # right: the n bits enter at the top, the rest move down.
-                expect = ((0xA5A5A5A5 >> nd) | (low << (32 - nd))) & MASK32
-            else:             # left: they enter at the bottom.
-                expect = ((0xA5A5A5A5 << nd) | low) & MASK32
+            f = y & ((1 << nd) - 1)  # F = S[n-1:0], keeping its own bit order.
+            if nd > 1:
+                # The Acceptance's own condition: F differs from its own n-bit reversal, so a
+                # field entering ISR end-for-end (the reading the Note excludes) fails below.
+                assert f != sum(((f >> k) & 1) << (nd - 1 - k) for k in range(nd)), nd
+            if isr_dir == 0:
+                expect = ((0xA5A5A5A5 >> nd) | (f << (32 - nd))) & MASK32
+            else:
+                expect = ((0xA5A5A5A5 << nd) | f) & MASK32
             assert b.state[0].isr == expect, (isr_dir, nd)
-            assert b.state[0].isc == nd and b.state[0].x == 0xFFFFFFFF
+            assert b.state[0].isc == nd and b.state[0].y == y
 
 
 def test_seq_in_001_sixteen_in_pins_1_keep_the_order_the_ticks_sampled():
@@ -1219,12 +1273,14 @@ def test_seq_mov_002_and_003_the_rows_the_other_mov_tests_skip():
     step1(b2)
     assert b2.state[0].y == bit_reverse32(0x0000000F) and b2.state[0].x == 0x0000000F
 
-    # mov pindirs, x over an OUT group disjoint from the SET group: only the OUT group moves.
-    b3 = new_block({0: [mov(1, 0, 1)] + [jmp(0, 0)] * (WORDS - 1)},
-                    cfgs={0: {"OUT_BASE": 0, "OUT_WIDTH": 4, "SET_BASE": 4, "SET_WIDTH": 4}})
-    b3.state[0].x = 0b0101
-    out = step1(b3)
-    assert out["pin_oe"] == 0b0101 and out["pin_out"] == 0
+    # mov pins/pindirs, x over an OUT group disjoint from the SET group: only the OUT group
+    # moves, for the value route and the direction route alike (SEQ-MOV-003's last clause).
+    for dst, port, other in ((0, "pin_out", "pin_oe"), (1, "pin_oe", "pin_out")):
+        b3 = new_block({0: [mov(dst, 0, 1)] + [jmp(0, 0)] * (WORDS - 1)},
+                       cfgs={0: {"OUT_BASE": 0, "OUT_WIDTH": 4, "SET_BASE": 4, "SET_WIDTH": 4}})
+        b3.state[0].x = 0b0101
+        res = step1(b3)
+        assert res[port] == 0b0101 and res[other] == 0, dst
 
 
 def test_seq_mov_004_operations():
@@ -1296,13 +1352,16 @@ def test_seq_irq_003_wait_sets_at_first_tick_blocks_until_cleared():
     b.irq_flags[3] = 0  # another sequencer / the host clears it.
     out3 = step1(b)
     assert out3["pc"][0] == 1 and out3["stall"][0] == 0  # applied; delay runs from here.
+    assert out3["irq_flags"][3] == 0  # the write does not repeat at the applied edge.
     out4 = step1(b)
     assert out4["stall"][0] == 0b0010
+    assert out4["irq_flags"][3] == 0  # nor at any later edge.
 
 
 def test_seq_irq_004_host_clear_and_set_wins():
     """SEQ-IRQ-004: a host clear drops a flag; a simultaneous set and host-clear leaves it
-    1 (set wins)."""
+    1 (set wins), and so does a host clear of `k` at the first tick edge of an
+    `irq set k wait`, where the flag write of SEQ-IRQ-003 lands."""
     b = new_block({0: [jmp(0, 0)] * WORDS})
     b.irq_flags[5] = 1
     out = step1(b, irq_host_clr=(1 << 5))
@@ -1311,6 +1370,52 @@ def test_seq_irq_004_host_clear_and_set_wins():
     b2 = new_block({0: [irq(0, 0, 5)] + [jmp(0, 0)] * (WORDS - 1)})
     out2 = step1(b2, irq_host_clr=(1 << 5))
     assert out2["irq_flags"][5] == 1
+
+    b3 = new_block({0: [irq(0, 1, 5)] + [jmp(0, 0)] * (WORDS - 1)})  # irq set 5 wait
+    out3 = step1(b3, irq_host_clr=(1 << 5))
+    assert out3["irq_flags"][5] == 1  # the first-tick-edge set beats the host clear ...
+    assert out3["stall"][0] == STALL_WAIT and out3["pc"][0] == 0  # ... and still blocks.
+
+
+def test_seq_irq_005_set_beats_another_sequencers_clear():
+    """SEQ-IRQ-005: where two sequencers write one flag at one edge and the writes disagree,
+    the flag becomes 1 -- for every `k`, with the clearing sequencer both the lower- and the
+    higher-numbered of the two, and with the clearing sequencer's PC advancing at that edge as
+    it would have with no conflict. The outcome is by write value alone, never by index."""
+    for k in range(FLAGS):
+        for setter, clearer in ((0, 1), (1, 0)):
+            b = new_block({setter: [irq(0, 0, k)] + [jmp(0, 0)] * (WORDS - 1),
+                           clearer: [irq(1, 0, k)] + [jmp(0, 0)] * (WORDS - 1)})
+            o = b.step(clear=0, run=[1, 1, 0, 0], tick_en=[1] * N, prot_in={}, **IDLE)
+            assert o["irq_flags"][k] == 1 and sum(o["irq_flags"]) == 1, (k, setter)
+            assert o["pc"][clearer] == 1 and o["stall"][clearer] == 0, (k, setter)
+            assert o["pc"][setter] == 1 and o["stall"][setter] == 0, (k, setter)
+
+    # The `irq set k wait` variant, with a third sequencer clearing k at the same edge: the
+    # flag still becomes 1, and the waiting sequencer's pc instead holds with stall[2] = 1.
+    k = 3
+    b2 = new_block({0: [irq(0, 1, k)] + [jmp(0, 0)] * (WORDS - 1),
+                    1: [irq(1, 0, k)] + [jmp(0, 0)] * (WORDS - 1),
+                    2: [irq(1, 0, k)] + [jmp(0, 0)] * (WORDS - 1)})
+    o2 = b2.step(clear=0, run=[1, 1, 1, 0], tick_en=[1] * N, prot_in={}, **IDLE)
+    assert o2["irq_flags"][k] == 1 and sum(o2["irq_flags"]) == 1
+    assert o2["stall"][0] == STALL_WAIT and o2["pc"][0] == 0
+    assert o2["pc"][1] == 1 and o2["pc"][2] == 1  # both clears were applied.
+
+    # Three-way, with a host clear of the same flag at the same edge: SEQ-IRQ-004 and
+    # SEQ-IRQ-005 give the same answer, 1, so no third rule is needed.
+    b3 = new_block({0: [irq(0, 0, k)] + [jmp(0, 0)] * (WORDS - 1),
+                    1: [irq(1, 0, k)] + [jmp(0, 0)] * (WORDS - 1)})
+    o3 = b3.step(clear=0, run=[1, 1, 0, 0], tick_en=[1] * N, prot_in={},
+                 **{**IDLE, "irq_host_clr": 1 << k})
+    assert o3["irq_flags"][k] == 1
+
+    # And with no disagreement, a clear alone still clears: the rule is on disagreement, not
+    # on "any sequencer wrote".
+    b4 = new_block({1: [irq(1, 0, k)] + [jmp(0, 0)] * (WORDS - 1)})
+    b4.irq_flags[k] = 1
+    o4 = b4.step(clear=0, run=[0, 1, 0, 0], tick_en=[1] * N, prot_in={}, **IDLE)
+    assert o4["irq_flags"][k] == 0
 
 
 # =====================================================================
@@ -1352,19 +1457,29 @@ def test_seq_pin_001_no_pin_indices_read_0():
 
 
 def test_seq_pin_002_every_group_base_and_width():
-    """SEQ-PIN-002: for every `base` 0..15 and every `width` 0..15, the group is the `width`
-    pins from `base` wrapping mod 16, the write reaches no pin outside it, `width` = 0 is an
-    empty group that writes nothing, and the two no-pin output indices discard theirs."""
-    for base in range(PINS):
-        for width in range(PINS):
-            b = new_block({0: [setop(0, 0x1F)] + [jmp(0, 0)] * (WORDS - 1)},
-                           cfgs={0: {"SET_BASE": base, "SET_WIDTH": width}})
-            expect = 0
-            for k in range(width):
-                pin = (base + k) % PINS
-                if pin < 14:  # SEQ-PIN-001: output indices 14 and 15 are no pin.
-                    expect |= ((0x1F >> k) & 1) << pin  # imm zero-extended above bit 4.
-            assert step1(b)["pin_out"] == expect, (base, width)
+    """SEQ-PIN-002, "for each group, a write with every base and every width": all 256
+    `(base, width)` pairs through the `SET` group with `SET pins, imm` and through the `OUT`
+    group with `OUT pins, 5`, so the group is the `width` pins from `base` wrapping mod 16, the
+    write reaches no pin outside it, `width` = 0 is an empty group that writes nothing, and the
+    two no-pin output indices discard theirs. (The `IN` group is SEQ-PIN-003's and the side-set
+    group is SEQ-PIN-004's, each checked there.)"""
+    word = 0b10110
+    groups = [
+        ([setop(0, word)], "SET_BASE", "SET_WIDTH"),
+        ([out(0, 5)], "OUT_BASE", "OUT_WIDTH"),
+    ]
+    for prog, base_key, width_key in groups:
+        for base in range(PINS):
+            for width in range(PINS):
+                b = new_block({0: prog + [jmp(0, 0)] * (WORDS - 1)},
+                               cfgs={0: {base_key: base, width_key: width}})
+                b.state[0].osr, b.state[0].osc = word, 0  # for the OUT route.
+                expect = 0
+                for k in range(width):
+                    pin = (base + k) % PINS
+                    if pin < 14:  # SEQ-PIN-001: output indices 14 and 15 are no pin.
+                        expect |= ((word >> k) & 1) << pin  # zero-extended above bit 4.
+                assert step1(b)["pin_out"] == expect, (base_key, base, width)
 
 
 def test_seq_pin_002_group_base_width_wrap_and_zero_width():
@@ -1387,6 +1502,26 @@ def test_seq_pin_003_input_rotate_and_mask():
     step1(b, prot_in={1: 1, 2: 1})  # prime the chain.
     step1(b, prot_in={1: 1, 2: 1})  # rotated right by 1: bit0 <- pin1, bit1 <- pin2.
     assert b.state[0].x == 0b11
+
+
+def test_seq_pin_003_every_in_base_and_in_width():
+    """SEQ-PIN-003, "for every `IN_BASE` and every `IN_WIDTH`": all 256 pairs against one fixed
+    pad pattern, compared with the rotate-and-mask computed from the Statement. The three
+    *no pin* input indices read 0 (SEQ-PIN-001), so the pattern below is the full 16-bit input
+    pin space and the rotation carries its zeros through like any other bit."""
+    pads = {i: (0b1011001110100101 >> i) & 1 for i in range(13)}
+    space = sum(pads[i] << i for i in range(13))  # indices 13..15 are no pin: 0.
+    for base in range(PINS):
+        for width in range(PINS):
+            b = new_block({0: [mov(2, 0, 0)] * WORDS},
+                           cfgs={0: {"IN_BASE": base, "IN_WIDTH": width}})
+            for i in range(13):
+                b.pin_cfg.SDEPTH[i] = 1  # depth 1: one priming edge is enough.
+            step1(b, run=[0] * N, prot_in=pads)  # prime the chain, retire nothing.
+            step1(b, prot_in=pads)
+            rotated = sum(((space >> ((base + k) % PINS)) & 1) << k for k in range(PINS))
+            expect = 0 if width == 0 else rotated & ((1 << width) - 1)
+            assert b.state[0].x == expect, (base, width)
 
 
 def test_seq_pin_004_side_set_bit_order_values_and_directions():
@@ -1519,9 +1654,11 @@ def test_seq_pin_011_no_phantom_value_under_arbitrary_depth_writes():
     and whose value the read equals -- so the core is never shown a value the pad never carried.
     Run at `IINV` = 0 and `IINV` = 1, where the read value is the pad's complement, as the
     Acceptance requires. In the edge numbering of `test_seq_pin_010_...` the Statement's
-    witness window is `j` in {k-1, k-2} for a read at edge `k`, and its excluded window -- the
-    first `d` = 2 cycles after the `clear` edge, here `new_block`'s last -- makes the condition
-    required of every read from edge 5 on."""
+    witness window is `j` in {k-1, k-2} for a read at edge `k`. Its excluded window -- the
+    first `d` = 2 cycles after the `clear` edge, `new_block`'s last being edge 3 of the whole
+    trace -- puts the Statement's first required cycle at 6, which is edge 7 in this harness;
+    the check below starts at edge 5, which is stricter than required and passes for the reason
+    SEQ-PIN-011's Statement gives, that no write to `SDEPTH` disturbs either flip-flop."""
     for iinv in (0, 1):
         rnd = random.Random(126 + iinv)
         b = new_block({0: [mov(2, 0, 0)] * WORDS}, cfgs={0: {"IN_BASE": 0, "IN_WIDTH": 1}})
@@ -1585,10 +1722,12 @@ def test_seq_pin_014_six_output_only_pins_have_no_direction():
 
     # The value half: the same group written with `SET pins` drives all six, through OINV.
     b2 = new_block({0: [setop(0, 0b10101)] + [jmp(0, 0)] * (WORDS - 1)},
-                    cfgs={0: {"SET_BASE": 8, "SET_WIDTH": 5}})
+                    cfgs={0: {"SET_BASE": 8, "SET_WIDTH": 6}})  # all six: indices 8..13.
     b2.pin_cfg.OINV[9] = 1
+    b2.pin_cfg.OINV[13] = 1
     out2 = step1(b2)
-    expect = sum(((0b10101 >> k) & 1) << (8 + k) for k in range(5)) ^ (1 << 9)
+    # imm bit k reaches output index 8+k, zero-extended above bit 4; OINV flips 9 and 13.
+    expect = sum(((0b10101 >> k) & 1) << (8 + k) for k in range(6)) ^ (1 << 9) ^ (1 << 13)
     assert out2["pin_out"] == expect and out2["pin_oe"] == 0
 
 
@@ -1631,15 +1770,109 @@ def test_seq_rst_001_002_003_004_005_reset_values():
     assert out["irq_flags"] == [0] * FLAGS  # SEQ-RST-005
 
 
-def test_seq_rst_002_mid_delay_and_mid_wait_boundary():
-    """SEQ-RST-002: reset clears an outstanding delay and the instruction boundary; the
-    first tick edge after reset is a true "first tick edge" for side-set/IRQ-wait purposes."""
+def test_seq_rst_002_mid_delay_boundary():
+    """SEQ-RST-002's delay leg: reset clears an outstanding delay, so the instruction at pc=0
+    is presented fresh at the next tick edge rather than finishing a stale delay."""
     b = new_block({0: [mov(3, 0, 2, delay=5)] + [jmp(0, 0)] * (WORDS - 1)})
     step1(b)  # enters the 5-tick delay.
     b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, **IDLE)
     assert b.state[0].delay_left == 0  # the outstanding delay is cleared by reset.
     out = step1(b)  # the instruction at pc=0 is presented fresh: applied, not a stale delay.
     assert out["pc"][0] == 1 and out["stall"][0] == 0
+
+
+def test_seq_rst_002_instruction_boundary_is_a_true_first_tick_edge():
+    """SEQ-RST-002's instruction-boundary leg, which the delay leg above does not reach: from a
+    state in which the instruction at address 0 had already had a tick edge before `clear`, the
+    first tick edge after reset is a true *first tick edge* in SEQ-IRQ-003's sense -- an
+    `irq set i wait` there is blocked whatever the flag holds and writes `irq_flags[i]` at that
+    edge, rather than being treated as a later edge at which the flag test alone governs."""
+    b = new_block({0: [irq(0, 1, 2)] + [jmp(0, 0)] * (WORDS - 1)})  # irq set 2 wait
+    out1 = step1(b)  # its first tick edge: blocked, flag written here.
+    assert out1["stall"][0] == STALL_WAIT and out1["irq_flags"][2] == 1 and out1["pc"][0] == 0
+    out2 = step1(b)  # a later tick edge of the same stall: still blocked, no second write.
+    assert out2["stall"][0] == STALL_WAIT
+
+    b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, **IDLE)
+    assert b.irq_flags[2] == 0  # SEQ-RST-005 clears the flags, so the flag test alone would
+    #                             let the instruction through at the next edge.
+    out3 = step1(b)
+    assert out3["stall"][0] == STALL_WAIT and out3["pc"][0] == 0  # blocked: a first tick edge.
+    assert out3["irq_flags"][2] == 1  # and the flag write lands there again.
+
+
+def test_seq_rst_007_srst_holds_one_sequencer_in_reset():
+    """SEQ-RST-007: with `clear` = 0, `run` = 1 and `tick_en` = 1 held over the window, raising
+    sequencer 0's `srst` mid-stall reads, at the edge `srst` = 1 is first sampled and at every
+    edge until one at which it is 0: `pc` = 0, the reset values of X/Y/OSR/ISR/isc/osc,
+    `stall` = `4'b0000` and `tx_pop`/`rx_push`/`maccfg_we` all 0 -- while every configuration
+    field still reads what the host wrote, and the pins its groups were driving and the flag it
+    had set are unchanged (the first of the Acceptance's two shared-port runs: every other
+    sequencer's `run` = 0 and `irq_host_clr` = 0). At the first edge at which `srst` = 0 is
+    sampled the instruction at address 0 is applied **at that edge**, not one later, and writes
+    its side-set there: that edge is its first tick edge in SEQ-ENC-005's sense."""
+    prog = [setop(2, 7, side=1, side_width=1), irq(0, 0, 4), pull(block=1)] \
+        + [jmp(0, 2)] * (WORDS - 3)
+    b = new_block({0: prog}, cfgs={0: {"SIDE_BASE": 2, "SIDE_WIDTH": 1, "SET_BASE": 5,
+                                       "SET_WIDTH": 3, "PULL_THRESH": 9, "ISR_DIR": 1}})
+    assert step1(b)["pin_out"] & (1 << 2) == (1 << 2)  # set x,7 side 1: x = 7, pin 2 driven.
+    assert b.state[0].x == 7
+    step1(b)  # irq set 4.
+    out_stall = step1(b, tx_empty=[1] * N)  # pull block on a dry FIFO: mid-stall.
+    assert out_stall["stall"][0] == STALL_FIFO and out_stall["pc"][0] == 2
+    pins_before, oe_before = out_stall["pin_out"], out_stall["pin_oe"]
+    assert out_stall["irq_flags"][4] == 1
+
+    for edge in range(3):  # the srst edge itself and two more.
+        if edge == 1:
+            # A test-only poke, as `test_seq_enc_005_...` makes: with the pins untouched by
+            # `srst` there is otherwise nothing for the release edge's side-set write to
+            # change, so clearing it here is what makes that write observable.
+            b.pin_value[2] = 0
+        o = step1(b, srst=[1, 0, 0, 0], tx_empty=[1] * N)
+        st = b.state[0]
+        assert (st.pc, st.x, st.y, st.osr, st.isr, st.isc, st.osc) == (0, 0, 0, 0, 0, 0, 32)
+        assert o["pc"][0] == 0 and o["stall"][0] == 0
+        assert (o["tx_pop"][0], o["rx_push"][0], o["maccfg_we"][0]) == (0, 0, 0)
+        assert o["irq_flags"][4] == 1  # srst writes no bit of irq_flags.
+        if edge == 0:
+            assert (o["pin_out"], o["pin_oe"]) == (pins_before, oe_before)  # nor any pin.
+        # ... and no configuration field (SEQ-RST-003 is `clear`'s, not srst's).
+        assert (b.cfg[0].SIDE_BASE, b.cfg[0].SIDE_WIDTH, b.cfg[0].SET_BASE,
+                b.cfg[0].SET_WIDTH, b.cfg[0].PULL_THRESH, b.cfg[0].ISR_DIR) == (2, 1, 5, 3, 9, 1)
+
+    rel = step1(b, srst=[0] * N, tx_empty=[1] * N)  # the first edge srst = 0 is sampled.
+    assert rel["pc"][0] == 1 and rel["stall"][0] == 0  # address 0 applied at this edge.
+    assert b.state[0].x == 7
+    assert rel["pin_out"] & (1 << 2) == (1 << 2)  # its side-set landed at its first tick edge.
+
+
+def test_seq_rst_007_srst_shared_ports_and_the_parked_order():
+    """SEQ-RST-007's second shared-port run and its last Acceptance clause: with another
+    sequencer running and `irq_host_clr` driven while sequencer 0 is held in reset, every
+    change on `pin_out`, `pin_oe` and `irq_flags` is accounted for by that sequencer's program
+    or by SEQ-IRQ-004; and the same hold with `run` = 0 throughout -- the order a host parks
+    and then resets in -- reads `pc` = 0 at the same edges and applies nothing."""
+    b = new_block({0: [setop(0, 1), irq(0, 0, 6)] + [jmp(0, 0)] * (WORDS - 2),
+                   1: [setop(0, 1), setop(1, 1)] + [jmp(0, 1)] * (WORDS - 2)},
+                   cfgs={0: {"SET_BASE": 0, "SET_WIDTH": 1}, 1: {"SET_BASE": 3, "SET_WIDTH": 1}})
+    b.irq_flags[6] = 1  # a flag sequencer 0 had set before being reset.
+    o1 = b.step(clear=0, run=[1, 1, 0, 0], tick_en=[1] * N, prot_in={}, srst=[1, 0, 0, 0],
+                **{**IDLE, "irq_host_clr": 1 << 6})
+    assert o1["pc"][0] == 0 and o1["stall"][0] == 0  # held in reset.
+    assert o1["pin_out"] == (1 << 3)  # sequencer 1's `set pins, 1` only; pin 0 never driven.
+    assert o1["irq_flags"][6] == 0  # the host's clear, which SEQ-IRQ-004 accounts for.
+    o2 = b.step(clear=0, run=[1, 1, 0, 0], tick_en=[1] * N, prot_in={}, srst=[1, 0, 0, 0],
+                **IDLE)
+    assert o2["pin_oe"] == (1 << 3) and o2["pin_out"] == (1 << 3)  # sequencer 1's pindirs.
+    assert o2["pc"][0] == 0 and b.state[0].x == 0
+
+    # Parked first, then reset: pc = 0 at the same edges, nothing applied until run rises.
+    b2 = new_block({0: [setop(2, 9)] + [jmp(0, 0)] * (WORDS - 1)})
+    for srst0 in (1, 1, 0):
+        o = step1(b2, run=[0] * N, srst=[srst0, 0, 0, 0])
+        assert o["pc"][0] == 0 and o["stall"][0] == 0 and b2.state[0].x == 0
+    assert step1(b2)["pc"][0] == 1 and b2.state[0].x == 9  # the host sets run.
 
 
 def test_seq_rst_006_three_edge_anchor_used_by_every_test():

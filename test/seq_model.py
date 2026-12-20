@@ -20,8 +20,10 @@ Scope and stubs, by the Interface table's peers (spec/seq.md, "Scope" and "Inter
 - `FIF-*` (issue #12): the FIFOs. Stubbed as the four signals the Interface table already
   gives this block: `tx_data`, `tx_empty`, `tx_pop`, `rx_data`, `rx_full`, `rx_push`.
 - `HST-*` (issue #9): the host register map. Stubbed as direct writes to the configuration
-  registers (`SeqConfig`, `PinConfig`) and to `run`/`irq_host_clr`, which this file owns the
-  value and reset of regardless of which block owns an address.
+  registers (`SeqConfig`, `PinConfig`) and as the `run`, `srst` and `irq_host_clr` inputs the
+  Interface table names, whose architectural effect this file owns (`SEQ-EXE-005`,
+  `SEQ-RST-007`, `SEQ-IRQ-004`) while `HST-CTL-002` owns the registers behind them. A
+  configuration write that has to land at a known edge goes through `step`'s `cfg_write`.
 - `MAC-*` (issue #13): stubbed as the `tick_en`, `mac_flags`, `mac_crc` inputs and the
   `maccfg_data`/`maccfg_we` outputs the Interface table names.
 
@@ -251,8 +253,13 @@ class SeqBlock:
 
     def step(self, clear: int, run: list[int], tick_en: list[int], prot_in: dict,
               tx_data: list[int], tx_empty: list[int], rx_full: list[int],
-              mac_flags: int, mac_crc: int, irq_host_clr: int, cfg_write=None) -> dict:
+              mac_flags: int, mac_crc: int, irq_host_clr: int, cfg_write=None,
+              srst: list[int] | None = None) -> dict:
         """Advances every sequencer and the shared pin array / IRQ flags by one clock edge.
+
+        `srst` is the per-sequencer reset input of `SEQ-RST-007`, defaulting to all zeros --
+        `HST-CTL-002` resets its register to 0, so a caller that does not drive it gets the
+        un-reset behaviour. It is sampled, like every other input here, at this edge.
 
         `prot_in` maps an INPUT_PIN_SPACE index (one of the thirteen real ones) to the pad
         value the chain's first stage **captures at this edge**: the value the pad carried
@@ -282,6 +289,7 @@ class SeqBlock:
         """
         assert not (clear and cfg_write is not None), (
             "a configuration write at a `clear` edge is not a case SEQ-RST-003 settles")
+        srst = [0] * N if srst is None else srst
         new_chain0 = dict(self.chain0)
         new_chain1 = dict(self.chain1)
         for i in SYNC_INDICES:
@@ -311,6 +319,20 @@ class SeqBlock:
 
         for s in range(N):
             st = self.state[s]
+
+            if srst[s]:
+                # SEQ-RST-007: at the edge `srst` = 1 is sampled and every edge until one at
+                # which it is 0, this sequencer holds the state SEQ-RST-001/SEQ-RST-002 give
+                # it after `clear` -- a synchronous reset of its state flip-flops with no cycle
+                # of latency, which `SeqState()`'s own defaults are. Such an edge is not a tick
+                # edge (Definitions), so nothing is applied whatever `run` carries, and
+                # `stall` = 0 (SEQ-EXE-004). `srst` writes nothing else: no configuration
+                # field (SEQ-RST-003), no pin value or direction (SEQ-RST-004, SEQ-PIN-012),
+                # no bit of `irq_flags` (SEQ-RST-005, SEQ-IRQ-004) -- hence the bare `continue`
+                # before any of this edge's writers, rather than the `clear` branch's resets.
+                self.state[s] = SeqState()
+                stall[s] = 0
+                continue
 
             if run[s] == 0:
                 stall[s] = 0  # SEQ-EXE-005: retires nothing, writes nothing, while run = 0.
@@ -369,13 +391,16 @@ class SeqBlock:
                         self.pin_dir[port[1]] = dir_writes[s][pin]
                     break
 
-        # SEQ-IRQ-002/SEQ-IRQ-004: a set beats a simultaneous host clear; a clear or a host
-        # clear beat nothing else; otherwise the flag holds. Interpretive choice, flagged to
-        # spec (issue filed from this PR): SEQ-IRQ-004 names the set-vs-host-clear priority on
-        # one flag but says nothing about a sequencer's `irq set k` against a *different*
-        # sequencer's `irq clear k` at the same edge. This model lets the set win here too, by
-        # the same reasoning SEQ-IRQ-004's Note gives (a lost set is a lost handoff), but the
-        # spec does not say so.
+        # SEQ-IRQ-002: an applied IRQ drives flag i to 1 (`clear` = 0) or 0 (`clear` = 1) and
+        # no other flag changes; otherwise the flag holds.
+        # SEQ-IRQ-004: a set beats a simultaneous host clear, the first-tick-edge write of an
+        # `irq set k wait` (SEQ-IRQ-003, folded into `irq_sets` above) included.
+        # SEQ-IRQ-005: a set beats a *different sequencer's* `irq clear k` at the same edge,
+        # by write value alone and never by sequencer index -- which is why `irq_sets` is
+        # tested before `irq_clears` here and neither set is ordered. (This rule was an
+        # interpretive choice when this file was written and is now the spec's: issue #133,
+        # closed by #137.) Where a host clear falls at the same edge as both, SEQ-IRQ-004 and
+        # SEQ-IRQ-005 give the same answer, 1, so one branch covers the three-way case.
         new_flags = list(self.irq_flags)
         for k in range(FLAGS):
             if k in irq_sets:
