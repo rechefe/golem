@@ -92,7 +92,7 @@ jobs:
               fi
               # And the lane fence again, as it applies to the commit being merged.
               case "${ref%%/*}" in
-                spec|spec-provisional) lane='^spec/' ;;
+                spec|spec-provisional) lane='^(spec/|formal/emet/generated/)' ;;
                 designer) lane='^(rtl/|src/[^/]+\.v$|src/config\.json$|info\.yaml$|docs/info\.md$)' ;;
                 verifier) lane='^(formal/|test/)' ;;
                 harness) lane='^(CLAUDE\.md$|agents/(spec|designer|verifier|orchestrator|README)\.md$|\.claude/skills/)' ;;
