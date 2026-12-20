@@ -22,7 +22,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from seq_model import FLAGS, MASK32, N, WORDS, SeqBlock, bit_reverse32  # noqa: E402
+from seq_model import (  # noqa: E402
+    FLAGS, MASK32, N, STALL_DELAY, STALL_FIFO, STALL_TICK, STALL_WAIT, WORDS, SeqBlock,
+    bit_reverse32,
+)
 
 # -- opcode encoders, matching SEQ-ENC-002's table -------------------------
 
@@ -214,13 +217,18 @@ def test_seq_exe_006_reference_model_is_the_subject_of_this_file():
 
 def test_seq_enc_001_and_002_opcode_map_decodes():
     """SEQ-ENC-001/SEQ-ENC-002: every instr[15:13] selects the mnemonic the table names, and
-    no word decodes to anything but one of the eight behaviours or the four SEQ-EXE-004
-    causes."""
+    decoding and applying any word produces a legal stall/pc -- never an exception, never a pc
+    outside 0..31 -- with the word actually read and its effect actually observed, not skipped
+    by run=0."""
     b = new_block({0: [0] * WORDS})
     for word in range(0, 1 << 16, 997):  # a sampled sweep of the 65 536 words (SEQ-ENC-001).
         b.programs[0][0] = word
-        out = step1(b, run=[0] * N)  # don't actually apply; just confirm decode doesn't throw.
-        assert out["stall"][0] == 0
+        b.state[0].pc = 0  # a branch on a previous word must not skip the next one.
+        out = step1(b, run=[1] + [0] * (N - 1), prot_in={i: 1 for i in range(13)},
+                    tx_empty=[0] * N, rx_full=[0] * N, mac_flags=0xFF)  # generous resources,
+        # so the word is actually applied rather than stalled for an unrelated FIFO/pin reason.
+        assert out["stall"][0] in (0, STALL_TICK, STALL_DELAY, STALL_WAIT, STALL_FIFO)
+        assert 0 <= out["pc"][0] <= WORDS - 1
 
 
 def test_seq_enc_003_delay_side_set_split():
@@ -266,12 +274,16 @@ def test_seq_enc_005_side_set_written_once_at_first_tick_even_if_blocked():
 
 def test_seq_enc_006_jmp_pin_no_delay_no_side_set():
     """SEQ-ENC-006: JMP pin/macflag carries neither delay nor side-set; the field is
-    {pol, -, i}, and the branch taken is the one that reading selects."""
-    b = new_block({0: [jmp_pin(pol=1, i=3)] + [jmp(0, 0)] * (WORDS - 1)},
+    {pol, -, i}, and the branch taken is the one that reading pol/i selects, not the one a
+    delay or side-set reading of the same bits would give."""
+    b = new_block({0: [jmp_pin(pol=1, i=3, addr=31)] + [jmp(0, 1)] * (WORDS - 1)},
                    cfgs={0: {"SIDE_WIDTH": 1, "SIDE_BASE": 0, "IN_BASE": 0, "IN_WIDTH": 8}})
+    b.pin_cfg.SDEPTH[3] = 1  # depth 1.
+    step1(b, run=[0] * N, prot_in={3: 1})  # prime the chain without running the sequencer.
     out = step1(b, prot_in={3: 1})  # uio_in[3] reads 1, pol=1 -> taken, addr computed below.
     assert out["pin_out"] & 1 == 0  # no side-set write at all.
     assert out["stall"][0] == 0  # occupies exactly one tick edge (no delay).
+    assert out["pc"][0] == 31  # the branch taken is addr, driven by pol/i, not a misread field.
 
 
 def test_seq_enc_007_reserved_fields_are_no_ops():
@@ -309,6 +321,84 @@ def test_seq_enc_007_reserved_side_width_makes_every_instruction_a_no_op():
     assert out["pc"][0] == 2 and b.state[0].x == 0  # no decrement.
     out = step1(b, prot_in={0: 0})  # wait 1, pin 0: condition false, would normally block.
     assert out["pc"][0] == 3 and out["stall"][0] == 0  # runs straight through.
+
+
+def test_seq_enc_007_overrides_reached():
+    """SEQ-ENC-007's seven overrides (the configuration/FIFO/IRQ effects a reserved field or
+    SIDE_WIDTH suppresses, not just the instruction's own decoded semantics) are each actually
+    reached, not just handed configuration at its reset default: an OUT with a reserved dst
+    still escapes SEQ-OUT-004's autopull block, a MOV osr with a reserved op still takes no
+    autopull, a reserved-field instruction still escapes SEQ-REG-006's autopush block, a WAIT
+    with a reserved src still never blocks, and at SIDE_WIDTH=6 a PUSH/PULL/`irq ... wait`
+    still never blocks either -- each checked with the triggering configuration actually set,
+    per this requirement's own Acceptance list."""
+    # OUT dst=6 (reserved) at AUTOPULL=1, osc >= PULL_THRESH, tx_empty=1: applied, no block.
+    b = new_block({0: [out(6, 1)] + [jmp(0, 0)] * (WORDS - 1)},
+                   cfgs={0: {"AUTOPULL": 1, "PULL_THRESH": 1}})
+    b.state[0].osc = 1
+    out1 = b.step(clear=0, run=[1, 0, 0, 0], tick_en=[1] * N, prot_in={},
+                  **{**IDLE, "tx_empty": [1] * N})
+    assert out1["pc"][0] == 1 and out1["stall"][0] == 0 and out1["tx_pop"][0] == 0
+    assert b.state[0].osc == 1  # no autopull happened.
+
+    # MOV osr, x with op=reserved(3) under the same AUTOPULL conditions: OSR/osc untouched.
+    b2 = new_block({0: [mov(5, 3, 2)] + [jmp(0, 0)] * (WORDS - 1)},
+                    cfgs={0: {"AUTOPULL": 1, "PULL_THRESH": 1}})
+    b2.state[0].osc, b2.state[0].osr = 1, 0xAAAA
+    out2 = b2.step(clear=0, run=[1, 0, 0, 0], tick_en=[1] * N, prot_in={},
+                   **{**IDLE, "tx_empty": [1] * N})
+    assert out2["pc"][0] == 1 and out2["tx_pop"][0] == 0
+    assert b2.state[0].osc == 1 and b2.state[0].osr == 0xAAAA
+
+    # Any reserved-instruction-field instruction at AUTOPUSH=1, isc >= PUSH_THRESH, rx_full=1:
+    # applied, no block, no push (WAIT src=3, reserved).
+    b3 = new_block({0: [wait(0, 3, 0)] + [jmp(0, 0)] * (WORDS - 1)},
+                    cfgs={0: {"AUTOPUSH": 1, "PUSH_THRESH": 1}})
+    b3.state[0].isc = 1
+    out3 = step1(b3, rx_full=[1] * N)
+    assert out3["pc"][0] == 1 and out3["stall"][0] == 0 and out3["rx_push"][0] == 0
+    assert b3.state[0].isc == 1  # no autopush happened.
+
+    # A WAIT with src=3 (reserved) never blocks, at every legal SIDE_WIDTH.
+    for side_width in range(6):
+        b4 = new_block({0: [wait(1, 3, 0, side_width=side_width)] + [jmp(0, 0)] * (WORDS - 1)},
+                        cfgs={0: {"SIDE_WIDTH": side_width}})
+        out4 = step1(b4, prot_in={0: 0})
+        assert out4["pc"][0] == 1 and out4["stall"][0] == 0
+
+    # SIDE_WIDTH=6: a WAIT whose condition is false, a PUSH at rx_full=1, a PULL at
+    # tx_empty=1, and an `irq set i wait` are each applied, stall 0, PC advanced.
+    cases6 = [wait(1, 0, 0), push(block=1), pull(block=1), irq(0, 1, 3)]
+    for instr in cases6:
+        b5 = new_block({0: [instr] + [jmp(0, 0)] * (WORDS - 1)}, cfgs={0: {"SIDE_WIDTH": 6}})
+        out5 = step1(b5, prot_in={0: 0}, rx_full=[1] * N, tx_empty=[1] * N)
+        assert out5["pc"][0] == 1 and out5["stall"][0] == 0
+
+    # SIDE_WIDTH=6 reaches the four either-route overrides too, over instructions whose every
+    # field is legal: an OUT with dst=0 (pins, legal) still escapes SEQ-OUT-004's block, an IN
+    # with src=0 (pins, legal) still escapes SEQ-REG-006's block.
+    b6 = new_block({0: [out(0, 1)] + [jmp(0, 0)] * (WORDS - 1)},
+                    cfgs={0: {"SIDE_WIDTH": 6, "AUTOPULL": 1, "PULL_THRESH": 1}})
+    b6.state[0].osc = 1
+    out6 = step1(b6, tx_empty=[1] * N)
+    assert out6["pc"][0] == 1 and out6["stall"][0] == 0 and out6["tx_pop"][0] == 0
+    assert b6.state[0].osc == 1
+
+    b7 = new_block({0: [ins(0, 1)] + [jmp(0, 0)] * (WORDS - 1)},
+                    cfgs={0: {"SIDE_WIDTH": 6, "AUTOPUSH": 1, "PUSH_THRESH": 1}})
+    b7.state[0].isc = 1
+    out7 = step1(b7, rx_full=[1] * N)
+    assert out7["pc"][0] == 1 and out7["stall"][0] == 0 and out7["rx_push"][0] == 0
+    assert b7.state[0].isc == 1
+
+    # SIDE_WIDTH=6 suppresses the branch target too: `jmp cond, 0` at pc=1 advances to pc=2
+    # for every cond, whichever side of the predicate it is driven to.
+    for cond in range(8):
+        prog = [jmp(0, 2)] + [jmp(cond, 0)] + [jmp(0, 2)] * (WORDS - 2)
+        b8 = new_block({0: prog}, cfgs={0: {"SIDE_WIDTH": 6}})
+        step1(b8)  # pc 0 -> 1 (also reserved, harmless: another jmp always).
+        out8 = step1(b8, prot_in={0: 1}, mac_flags=0xFF)  # drive every condition's predicate
+        assert out8["pc"][0] == 2                           # true; still falls through to pc+1.
 
 
 def test_seq_enc_008_dont_care_bits_do_not_change_decode():
@@ -415,6 +505,25 @@ def test_seq_reg_006_autopush_after_instruction_effect_and_blocks_on_full():
     assert isc_before == 7  # the blocked eighth IN had not shifted yet.
 
 
+def test_seq_reg_006_blocks_an_instruction_that_did_not_itself_raise_isc():
+    """SEQ-REG-006: the block is on *any* applied instruction whose isc is at or above
+    PUSH_THRESH when AUTOPUSH=1 and rx_full=1, not only the IN that happens to raise isc there
+    -- isc can already be at or above threshold when a later, unrelated instruction (here,
+    SET x,1) is presented, and that instruction is blocked exactly as an IN would be."""
+    prog = [ins(3, 1)] * 8 + [setop(2, 1)] + [jmp(0, 9)] * (WORDS - 9)
+    b = new_block({0: prog})  # AUTOPUSH off while isc climbs to 8.
+    for _ in range(8):
+        step1(b, rx_full=[0] * N)
+    assert b.state[0].isc == 8 and b.state[0].pc == 8
+    b.cfg[0].AUTOPUSH = 1  # the host enables autopush only after isc is already at threshold.
+    b.cfg[0].PUSH_THRESH = 8
+    out = step1(b, rx_full=[1] * N)  # the ninth word is SET x,1, not IN.
+    assert out["pc"][0] == 8 and out["stall"][0] == 0b1000  # blocked, not applied.
+    assert b.state[0].x == 0 and b.state[0].isc == 8  # neither SET nor a push happened.
+    out2 = step1(b, rx_full=[0] * N)  # released: applies, pushes, then the same edge's SET.
+    assert out2["rx_push"][0] == 1 and out2["pc"][0] == 9 and b.state[0].x == 1
+
+
 def test_seq_reg_007_osre_predicate():
     """SEQ-REG-007: `!osre` is true exactly when osc < PULL_THRESH, reading osc after any
     same-edge autopull."""
@@ -434,19 +543,57 @@ def test_seq_reg_007_osre_predicate():
 
 
 def test_seq_jmp_001_and_002_all_eight_conditions():
-    """SEQ-JMP-001/SEQ-JMP-002: each condition branches when true, falls through when
-    false, at the applied edge; addr 0 and 31 both reached."""
-    def branches(cond, setup):
-        b = new_block({0: [jmp(cond, 31)] + [jmp(0, 1)] * (WORDS - 1)})
-        setup(b)
-        return step1(b)["pc"][0] == 31
+    """SEQ-JMP-001/SEQ-JMP-002: each of the eight conditions branches to `addr` when true and
+    falls through to `PC + 1` when false, at the applied edge; `addr` 0 and 31 both reached."""
 
-    assert branches(0, lambda b: None)
-    assert not branches(1, lambda b: setattr(b.state[0], "x", 5))
-    assert branches(1, lambda b: setattr(b.state[0], "x", 0))
-    assert branches(3, lambda b: setattr(b.state[0], "y", 0))
-    assert branches(4, lambda b: (setattr(b.state[0], "x", 1), setattr(b.state[0], "y", 2)))
-    assert not branches(4, lambda b: (setattr(b.state[0], "x", 1), setattr(b.state[0], "y", 1)))
+    def taken_pc(cond, addr, setup, **kw):
+        b = new_block({0: [jmp(cond, addr)] + [jmp(0, 1)] * (WORDS - 1)})
+        setup(b)
+        return step1(b, **kw)["pc"][0]
+
+    # cond 0: always.
+    assert taken_pc(0, 31, lambda b: None) == 31
+
+    # cond 1: !x (X == 0).
+    assert taken_pc(1, 31, lambda b: setattr(b.state[0], "x", 5)) == 1  # false -> PC+1.
+    assert taken_pc(1, 0, lambda b: setattr(b.state[0], "x", 0)) == 0  # true -> addr.
+
+    # cond 2: x-- (branches when X != 0, read before the post-decrement, SEQ-JMP-003).
+    assert taken_pc(2, 31, lambda b: setattr(b.state[0], "x", 0)) == 1
+    assert taken_pc(2, 0, lambda b: setattr(b.state[0], "x", 7)) == 0
+
+    # cond 3: !y (Y == 0).
+    assert taken_pc(3, 31, lambda b: setattr(b.state[0], "y", 5)) == 1
+    assert taken_pc(3, 0, lambda b: setattr(b.state[0], "y", 0)) == 0
+
+    # cond 4: x != y.
+    assert taken_pc(4, 31, lambda b: (setattr(b.state[0], "x", 1), setattr(b.state[0], "y", 1))) == 1
+    assert taken_pc(4, 0, lambda b: (setattr(b.state[0], "x", 1), setattr(b.state[0], "y", 2))) == 0
+
+    # cond 5: !osre (osc < PULL_THRESH, SEQ-REG-007).
+    def osre_cfg(osc):
+        def setup(b):
+            b.cfg[0].PULL_THRESH = 8
+            b.state[0].osc = osc
+        return setup
+    assert taken_pc(5, 31, osre_cfg(8)) == 1  # 8 >= 8: osre true, !osre false.
+    assert taken_pc(5, 0, osre_cfg(7)) == 0  # 7 < 8: !osre true.
+
+    # cond 6: pin i reads pol (SEQ-JMP-004).
+    def pin_jmp(addr, pad):
+        b = new_block({0: [jmp_pin(pol=1, i=4, addr=addr)] + [jmp(0, 1)] * (WORDS - 1)})
+        b.pin_cfg.SDEPTH[4] = 1  # depth 1.
+        step1(b, run=[0] * N, prot_in={4: pad})  # prime the chain.
+        return step1(b, prot_in={4: pad})["pc"][0]
+    assert pin_jmp(31, 0) == 1  # pad reads 0 != pol(1): not taken.
+    assert pin_jmp(0, 1) == 0  # pad reads 1 == pol(1): taken.
+
+    # cond 7: macflag i is pol (SEQ-JMP-005).
+    def macflag_jmp(addr, mac_bit):
+        b = new_block({0: [jmp_pin(pol=1, i=2, cond=7, addr=addr)] + [jmp(0, 1)] * (WORDS - 1)})
+        return step1(b, mac_flags=(mac_bit << 2))["pc"][0]
+    assert macflag_jmp(31, 0) == 1  # not taken.
+    assert macflag_jmp(0, 1) == 0  # taken.
 
 
 def test_seq_jmp_003_x_dec_post_decrements_regardless():
@@ -473,10 +620,15 @@ def test_seq_jmp_004_jmp_pin_absolute_index():
 
 
 def test_seq_jmp_005_macflag_both_polarities():
-    """SEQ-JMP-005: JMP macflag branches on mac_flags[i] at both polarities."""
-    b = new_block({0: [jmp_pin(pol=1, i=2, cond=7)] + [jmp(0, 0)] * (WORDS - 1)})
-    out = step1(b, mac_flags=0b100)
-    assert out["stall"][0] == 0  # branch decided, one tick, no delay regardless of outcome.
+    """SEQ-JMP-005: JMP macflag branches to `addr` when mac_flags[i] == pol and falls through
+    otherwise, at both polarities, one tick, no delay regardless of outcome."""
+    for pol in (0, 1):
+        for mac_bit in (0, 1):
+            b = new_block({0: [jmp_pin(pol=pol, i=2, cond=7, addr=31)] + [jmp(0, 1)] * (WORDS - 1)})
+            out = step1(b, mac_flags=(mac_bit << 2))
+            assert out["stall"][0] == 0  # one tick, no delay, regardless of outcome.
+            taken = (mac_bit == pol)
+            assert out["pc"][0] == (31 if taken else 1)
 
 
 # =====================================================================
@@ -707,6 +859,12 @@ def test_seq_pin_002_group_base_width_wrap_and_zero_width():
     out = step1(b)
     assert out["pin_out"] & 0b1 == 1  # pin 0 got bit 1 of imm.
 
+    # SET_WIDTH=0: an empty group, so the instruction writes no pin at all.
+    b2 = new_block({0: [setop(0, 0b11)] + [jmp(0, 0)] * (WORDS - 1)},
+                   cfgs={0: {"SET_BASE": 0, "SET_WIDTH": 0}})
+    out2 = step1(b2)
+    assert out2["pin_out"] == 0
+
 
 def test_seq_pin_003_input_rotate_and_mask():
     b = new_block({0: [mov(2, 0, 0)] * WORDS}, cfgs={0: {"IN_BASE": 1, "IN_WIDTH": 2}})
@@ -770,29 +928,44 @@ def test_seq_pin_009_input_invert_after_synchroniser():
 
 
 def test_seq_pin_010_and_011_depth_write_and_phantom_free():
-    """SEQ-PIN-010: a depth write at edge e selects the new stage from cycle e onwards,
-    first seen by an instruction applied at edge e+1. SEQ-PIN-011: no transition appears
-    that the pad never produced (toggle the pad, read via MOV pins,pins through loopback)."""
-    b = new_block({0: [mov(0, 0, 0)] + [jmp(0, 0)] * (WORDS - 1)},
-                   cfgs={0: {"IN_BASE": 0, "IN_WIDTH": 1, "OUT_BASE": 0, "OUT_WIDTH": 1}})
-    pad = 0
-    seen = []
-    for cyc in range(8):
-        pad ^= 1
-        if cyc == 4:
-            b.pin_cfg.SDEPTH[0] = 1  # switch to depth 1 at this edge.
-        out = step1(b, prot_in={0: pad})
-        seen.append(out["pin_out"] & 1)
-    # every observed transition must be a value the pad actually carried (SEQ-PIN-011's
-    # phantom-free guarantee); a trivial sufficient check here is that the read sequence is
-    # exactly a shifted copy of the pad sequence, never a value the pad skipped.
-    pad_seq = []
-    p = 0
-    for _ in range(8):
-        p ^= 1
-        pad_seq.append(p)
-    assert all(v in (0, 1) for v in seen)
-    assert set(seen[-3:]) <= set(pad_seq)  # depth-1 steady state: every recent value is a real pad value.
+    """SEQ-PIN-010: a depth write takes effect for the step1 call it immediately precedes (this
+    file's convention for every host-register stub, per the module docstring): the edge right
+    before the write still reads the old depth, and the edge of the write itself is the first to
+    read the new one, checked on both legs, 2->1 and 1->2. SEQ-PIN-011: every value the model
+    reads is one the pad actually carried at one of the two legal lags (depth 1 or 2), at both
+    edges around a depth switch and in the steady state after it -- never a value the pad never
+    produced."""
+
+    def run_leg(start_depth, switch_cyc, edges=8):
+        b = new_block({0: [mov(0, 0, 0)] * WORDS},  # every word the same mov: re-read every edge.
+                       cfgs={0: {"IN_BASE": 0, "IN_WIDTH": 1, "OUT_BASE": 0, "OUT_WIDTH": 1}})
+        b.pin_cfg.SDEPTH[0] = start_depth
+        pad, pads, seen = 0, [], []
+        for cyc in range(edges):
+            pad ^= 1  # toggled every cycle, the stimulus SEQ-PIN-010's Note requires.
+            if cyc == switch_cyc:
+                b.pin_cfg.SDEPTH[0] = 1 - start_depth
+            out = step1(b, prot_in={0: pad})
+            pads.append(pad)
+            seen.append(out["pin_out"] & 1)
+        return pads, seen
+
+    def lag(depth):
+        return 1 if depth == 1 else 2  # depth 1 reads cycle e-1, depth 2 reads cycle e-2.
+
+    for start_depth in (0, 1):  # depth 2 -> 1 and depth 1 -> 2: "both legs are checked".
+        new_depth = 1 - start_depth
+        switch_cyc = 4
+        e = switch_cyc - 1  # the edge just before the write still reads the old depth.
+        pads, seen = run_leg(start_depth, switch_cyc)
+        assert seen[e] == pads[e - lag(start_depth)]          # old depth, one edge before.
+        assert seen[e + 1] == pads[e + 1 - lag(new_depth)]    # new depth, at the write's edge.
+        assert seen[e + 2] == pads[e + 2 - lag(new_depth)]    # steady state under the new depth.
+
+        # SEQ-PIN-011: every value ever read is the pad's value at one of the two legal lags
+        # (never a third value a correct two-stage chain could not have produced).
+        for k in range(2, len(seen)):
+            assert seen[k] in (pads[k - 1], pads[k - 2])
 
 
 def test_seq_pin_012_holds_between_writes():
@@ -824,13 +997,22 @@ def test_seq_pin_014_six_output_only_pins_have_no_direction():
 
 
 def test_seq_pin_015_no_trace_output():
-    """SEQ-PIN-015: nothing in this model drives a pin by a route other than the output pin
-    space -- there is no second driver to test against, so this is a structural check that
-    `_outputs` builds pin_out/pin_oe from `pin_value`/`pin_dir` alone."""
-    import inspect
-    from seq_model import SeqBlock as SB
-    src = inspect.getsource(SB._outputs)
-    assert "pin_value" in src and "pin_dir" in src
+    """SEQ-PIN-015: pin_out/pin_oe carry nothing but the output pin space's pin_value/pin_dir
+    -- there is no second, untested driver. Checked behaviourally: with no OD/OINV in play and
+    no instruction applied, an arbitrary bit-for-bit pattern written straight into pin_value/
+    pin_dir reproduces exactly, bit for bit, in pin_out/pin_oe, including 0 at the two no-pin
+    output indices (14, 15, SEQ-PIN-001) that no write can reach."""
+    b = new_block()
+    for idx in range(14):
+        b.pin_value[idx] = (idx * 7) % 2  # an arbitrary pattern, not all-0 or all-1.
+    for idx in range(8):
+        b.pin_dir[idx] = (idx * 3) % 2
+    out = b._outputs([0] * N, [0] * N, [0] * N, [0] * N, [0] * N, [0] * N, [0] * N)
+    for idx in range(14):
+        assert (out["pin_out"] >> idx) & 1 == b.pin_value[idx]
+    assert out["pin_out"] >> 14 == 0  # indices 14/15: no pin, no write ever reaches them.
+    for idx in range(8):
+        assert (out["pin_oe"] >> idx) & 1 == b.pin_dir[idx]
 
 
 # =====================================================================
