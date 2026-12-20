@@ -17,14 +17,15 @@ IDs it covers, as `CLAUDE.md` asks of every check.
 
 from __future__ import annotations
 
+import random
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from seq_model import (  # noqa: E402
-    FLAGS, MASK32, N, STALL_DELAY, STALL_FIFO, STALL_TICK, STALL_WAIT, WORDS, SeqBlock,
-    bit_reverse32,
+    FLAGS, MASK32, N, PINS, STALL_DELAY, STALL_FIFO, STALL_TICK, STALL_WAIT, WORDS, SeqBlock,
+    SeqState, bit_reverse32,
 )
 
 # -- opcode encoders, matching SEQ-ENC-002's table -------------------------
@@ -184,6 +185,101 @@ def test_seq_exe_004_stall_priority_one_hot():
     assert out2["stall"][0] == 0  # condition now true, applied.
 
 
+def test_seq_exe_004_delay_beats_wait_and_wait_beats_fifo():
+    """SEQ-EXE-004's priority at the two compositions `test_seq_exe_004_stall_priority_one_hot`
+    does not reach. Delay over wait: while a predecessor's delay is outstanding the cause is
+    `stall[1]`, though the `WAIT` behind it would block too. Wait over fifo: a `WAIT` whose
+    condition is false satisfies row 3, and SEQ-REG-006's autopush block -- which row 4 names --
+    holds at the same edge; the first row in the table wins, so the cause is `stall[2]`. The
+    same composition over `irq set i wait`, which SEQ-EXE-004's third Note classifies as a wait."""
+    b = new_block({0: [mov(3, 0, 2, delay=2), wait(1, 0, 0)] + [jmp(0, 1)] * (WORDS - 2)})
+    assert step1(b, prot_in={0: 0})["stall"][0] == 0           # the MOV applies.
+    assert step1(b, prot_in={0: 0})["stall"][0] == STALL_DELAY  # delay tick 1 ...
+    assert step1(b, prot_in={0: 0})["stall"][0] == STALL_DELAY  # ... and 2, not the WAIT.
+    assert step1(b, prot_in={0: 0})["stall"][0] == STALL_WAIT   # now the WAIT is presented.
+
+    for instr in (wait(1, 0, 0), irq(0, 1, 4)):
+        b2 = new_block({0: [instr] + [jmp(0, 0)] * (WORDS - 1)},
+                        cfgs={0: {"AUTOPUSH": 1, "PUSH_THRESH": 4}})
+        b2.state[0].isc = 4  # an autopush is due and rx_full is 1: row 4 holds as well.
+        assert step1(b2, prot_in={0: 0}, rx_full=[1] * N)["stall"][0] == STALL_WAIT
+
+    # And row 4 on its own, to show the fifo cause is reachable at all under this stimulus.
+    b3 = new_block({0: [push(block=1)] + [jmp(0, 0)] * (WORDS - 1)})
+    assert step1(b3, rx_full=[1] * N)["stall"][0] == STALL_FIFO
+
+
+def test_seq_exe_004_one_hot_over_a_randomised_run():
+    """SEQ-EXE-004's randomised Acceptance half: over a random program under a random
+    `tick_en`/`run`/FIFO/pad/`mac_flags` stimulus, `stall` is one-hot at every edge and 0
+    whenever `run` is 0; `stall[0]` is the cause at every edge at which `tick_en` is 0 and the
+    sequencer runs; and at every edge at which any bit of `stall` is 1 the sequencer retires
+    nothing -- `PC`, `X`, `Y`, `OSR`, `ISR` and both shift counters hold and `tx_pop`,
+    `rx_push` and `maccfg_we` are 0. All four causes and the applied case are reached.
+
+    `irq_flags` and the pins are the two documented exceptions to "retires nothing" and are not
+    asserted here: SEQ-IRQ-003 lands `irq set i wait`'s flag write at the first tick edge of an
+    instruction that blocks there, and SEQ-ENC-005 lands the side-set write at that same edge."""
+    causes = set()
+    for seed in range(8):
+        rnd = random.Random(1264 + seed)
+        prog = [rnd.randrange(1 << 16) for _ in range(WORDS)]
+        # A random program reaches the tick, delay and wait causes on its own, but roams only
+        # as far as its own branch targets reach; a blocking PUSH and PULL are planted at the
+        # two addresses every program starts from so that row 4 is reachable too.
+        prog[0], prog[1] = push(block=1), pull(block=1)
+        b = new_block({0: prog},
+                      cfgs={0: {"OUT_BASE": 2, "OUT_WIDTH": 4, "SET_BASE": 6, "SET_WIDTH": 3,
+                                "IN_BASE": 1, "IN_WIDTH": 5, "SIDE_BASE": 0, "SIDE_WIDTH": 2,
+                                "SIDE_PINDIRS": 1, "OSR_DIR": 1, "ISR_DIR": 1,
+                                "PULL_THRESH": 8, "PUSH_THRESH": 8,
+                                "AUTOPULL": 1, "AUTOPUSH": 1}})
+        for _ in range(300):
+            st = b.state[0]
+            before = (st.pc, st.x, st.y, st.osr, st.osc, st.isr, st.isc)
+            run0, tick0 = rnd.randint(0, 1), rnd.randint(0, 1)
+            o = step1(b, run=[run0] + [0] * (N - 1), tick_en=[tick0] * N,
+                      prot_in={i: rnd.randint(0, 1) for i in range(13)},
+                      tx_data=[rnd.randrange(1 << 32)] * N, tx_empty=[rnd.randint(0, 1)] * N,
+                      rx_full=[rnd.randint(0, 1)] * N, mac_flags=rnd.randrange(256),
+                      mac_crc=rnd.randrange(1 << 32), irq_host_clr=rnd.randrange(256))
+            stall = o["stall"][0]
+            assert stall in (0, STALL_TICK, STALL_DELAY, STALL_WAIT, STALL_FIFO), stall
+            if run0 == 0:
+                assert stall == 0
+            elif tick0 == 0:
+                assert stall == STALL_TICK
+            if stall:
+                st = b.state[0]
+                assert (st.pc, st.x, st.y, st.osr, st.osc, st.isr, st.isc) == before
+                assert (o["tx_pop"][0], o["rx_push"][0], o["maccfg_we"][0]) == (0, 0, 0)
+            if run0:
+                causes.add(stall)
+    assert causes == {0, STALL_TICK, STALL_DELAY, STALL_WAIT, STALL_FIFO}, causes
+
+
+def test_seq_exe_005_shared_ports_with_another_sequencer_running():
+    """SEQ-EXE-005's second Acceptance clause, the two-way half: with sequencer 0's `run` = 0
+    while sequencer 1 runs and `irq_host_clr` is driven, every change on the three shared ports
+    is accounted for by sequencer 1's program (SEQ-PIN-006, SEQ-PIN-012) or by SEQ-IRQ-004 --
+    sequencer 0's own program, which writes the same pin, the same direction and the same flag
+    the other way, takes no part at any of them."""
+    b = new_block({0: [setop(0, 0), irq(1, 0, 2), setop(1, 0)] + [jmp(0, 0)] * (WORDS - 3),
+                   1: [setop(0, 1), irq(0, 0, 2), setop(1, 1)] + [jmp(0, 0)] * (WORDS - 3)},
+                   cfgs={0: {"SET_BASE": 0, "SET_WIDTH": 1},
+                         1: {"SET_BASE": 0, "SET_WIDTH": 1}})
+    running = dict(run=[0, 1, 0, 0], tick_en=[1] * N)
+    o1 = b.step(clear=0, prot_in={}, **running, **IDLE)
+    assert o1["pin_out"] & 1 == 1  # sequencer 1's `set pins, 1`, not sequencer 0's `set pins, 0`.
+    assert o1["pc"][0] == 0 and (o1["tx_pop"][0], o1["rx_push"][0], o1["maccfg_we"][0]) == (0, 0, 0)
+    o2 = b.step(clear=0, prot_in={}, **running, **IDLE)
+    assert o2["irq_flags"][2] == 1  # sequencer 1's `irq set 2`, not sequencer 0's `irq clear 2`.
+    o3 = b.step(clear=0, prot_in={}, **running, **{**IDLE, "irq_host_clr": 1 << 2})
+    assert o3["pin_oe"] & 1 == 1  # sequencer 1's `set pindirs, 1`.
+    assert o3["irq_flags"][2] == 0  # and the host's clear, which SEQ-IRQ-004 accounts for.
+    assert o3["pc"][0] == 0  # sequencer 0 retired nothing across all three edges.
+
+
 def test_seq_exe_005_run_zero_retires_nothing():
     """SEQ-EXE-005: with run=0 a sequencer's pc, tx_pop, rx_push, maccfg_we never change,
     whatever instr/tick_en/prot_in do."""
@@ -196,8 +292,10 @@ def test_seq_exe_005_run_zero_retires_nothing():
     assert out["pc"][0] == 1  # first instruction applied is the one at address 0.
 
 
-def test_seq_exe_006_reference_model_is_the_subject_of_this_file():
-    """SEQ-EXE-006: covered structurally -- every other test in this file *is* an exercise of
+def test_seq_exe_006_output_signal_set_pending_the_rtl_comparison():
+    """SEQ-EXE-006: a placeholder, not a check of the requirement -- it asserts only that
+    `step` reports the ten signals the Acceptance compares. The requirement is covered
+    structurally: every other test in this file *is* an exercise of
     the reference model this requirement's Acceptance names; once issue #125 lands a
     sequencer module, a cocotb test compares this model's outputs against the RTL's trace by
     trace, from edge 2 on (SEQ-RST-006), which is the comparison this requirement's Acceptance
@@ -215,20 +313,166 @@ def test_seq_exe_006_reference_model_is_the_subject_of_this_file():
 # =====================================================================
 
 
-def test_seq_enc_001_and_002_opcode_map_decodes():
-    """SEQ-ENC-001/SEQ-ENC-002: every instr[15:13] selects the mnemonic the table names, and
-    decoding and applying any word produces a legal stall/pc -- never an exception, never a pc
-    outside 0..31 -- with the word actually read and its effect actually observed, not skipped
-    by run=0."""
+# The sweep of SEQ-ENC-001 below drives one fixed stimulus and starts every word from one
+# fixed architectural state, so that what each of the 65 536 words does is a function of the
+# word alone and can be derived independently from SEQ-ENC-002's table.
+_SWEEP_SEED = {"x": 0, "y": 1, "osr": 0xF0F0F0F0, "osc": 0, "isr": 0, "isc": 0}
+_SWEEP_TX, _SWEEP_CRC = 0x12345678, 0x89ABCDEF
+
+
+def _seed_seq0(b):
+    """Sequencer 0 at pc = 0 in `_SWEEP_SEED`'s state, with no outstanding delay and its next
+    instruction not yet presented, and the shared pins/flags clear. Without the last two a word
+    carrying a delay turns the following words into delay stalls at which no instruction memory
+    is read at all, and an `IRQ` word leaves a flag set that changes the next word's WAIT."""
+    b.state[0] = SeqState(pc=0, **_SWEEP_SEED)
+    b.irq_flags = [0] * FLAGS
+    b.pin_value = [0] * PINS
+    b.pin_dir = [0] * 8
+
+
+def _sweep_expectation(word):
+    """An independent decode of one instruction word: what SEQ-ENC-002's table and the
+    requirement each of its rows names say happens at the edge at which `_seed_seq0`'s state
+    meets the sweep's stimulus. Returns (post-state, per-edge outputs, IRQ flags). Written from
+    the spec's tables, deliberately not from `seq_model.py`'s structure, so that agreement is
+    evidence about the decode rather than about a shared helper.
+
+    Under this stimulus every input source reads 0 (pads 0, IRQ flags 0, `mac_flags` 0), the TX
+    FIFO is non-empty and the RX FIFO is not full, `AUTOPULL`/`AUTOPUSH` are 0 and every group
+    width -- `OUT`, `SET`, side-set -- is 0, which is what keeps the three configuration-fired
+    effects and every pin write out of the sweep and leaves the word itself the only variable.
+    """
+    st = dict(_SWEEP_SEED, pc=0)
+    out = {"stall": 0, "tx_pop": 0, "rx_push": 0, "rx_data": 0, "maccfg_we": 0,
+           "maccfg_data": 0}
+    flags = [0] * FLAGS
+    opcode, operand = (word >> 13) & 0x7, word & 0xFF
+    f75, f20 = (operand >> 5) & 0x7, operand & 0x7
+    n = operand & 0x1F
+    nd = 32 if n == 0 else n  # SEQ-IN-001/SEQ-OUT-001: `5'd0` means 32.
+    pin_macflag = opcode == 0 and f75 in (6, 7)  # SEQ-ENC-006.
+
+    # SEQ-ENC-007's table, by instruction field (SIDE_WIDTH = 0 is legal, SEQ-ENC-008).
+    reserved = (
+        (opcode == 1 and ((operand >> 5) & 0x3) == 3)
+        or (opcode == 2 and f75 >= 4)
+        or (opcode in (3, 7) and f75 in (6, 7))
+        or (opcode == 5 and (f75 in (6, 7) or ((operand >> 3) & 0x3) == 3 or f20 == 7))
+    )
+    if reserved:
+        st["pc"] = 1  # SEQ-ENC-007: PC + 1, its side-set, and nothing else.
+        return st, out, flags
+
+    if opcode == 0:  # JMP (SEQ-JMP-001/002)
+        addr = operand & 0x1F
+        if pin_macflag:
+            # SEQ-JMP-004/005: pin i reads 0 and mac_flags[i] is 0, so either branches
+            # exactly when pol (instr[12]) is 0.
+            taken = ((word >> 12) & 1) == 0
+        else:
+            taken = [True, st["x"] == 0, st["x"] != 0, st["y"] == 0,
+                     st["x"] != st["y"], st["osc"] < 32][f75]
+            if f75 == 2:  # SEQ-JMP-003: post-decrements whether or not it branches.
+                st["x"] = (st["x"] - 1) & MASK32
+        st["pc"] = addr if taken else 1
+    elif opcode == 1:  # WAIT (SEQ-WAI-001/002): every source reads 0 here.
+        if ((operand >> 7) & 1) == 1:
+            out["stall"] = STALL_WAIT  # blocked: PC holds.
+        else:
+            st["pc"] = 1
+    elif opcode == 2:  # IN (SEQ-IN-001/002), ISR_DIR = 0: the n bits enter at the top.
+        val = {0: 0, 1: st["x"], 2: st["y"], 3: 0}[f75]
+        st["isr"] = ((val & ((1 << nd) - 1)) << (32 - nd)) & MASK32
+        st["isc"] = min(st["isc"] + nd, 32)
+        st["pc"] = 1
+    elif opcode == 3:  # OUT (SEQ-OUT-001/003), OSR_DIR = 0: V = OSR[n-1:0].
+        w = st["osr"] & ((1 << nd) - 1)
+        st["osr"] = st["osr"] >> nd
+        st["osc"] = min(st["osc"] + nd, 32)
+        if f75 == 2:
+            st["x"] = w
+        elif f75 == 3:
+            st["y"] = w
+        elif f75 == 5:
+            out["maccfg_we"], out["maccfg_data"] = 1, w & 0x1F
+        st["pc"] = 1  # f75 in (0, 1): the OUT group is empty here; f75 = 4: null.
+    elif opcode == 4:  # PUSH/PULL (SEQ-FIO-001..004)
+        dir_bit, ifx = (operand >> 7) & 1, (operand >> 6) & 1
+        if dir_bit == 0:
+            # `push iffull` below PUSH_THRESH (= 32 here, isc = 0) is applied and does
+            # nothing (SEQ-FIO-004); otherwise rx_full = 0, so it pushes and empties ISR.
+            if ifx == 0:
+                out["rx_push"], out["rx_data"] = 1, st["isr"]
+                st["isr"], st["isc"] = 0, 0
+        else:
+            if ifx == 0:  # likewise `pull ifempty` below PULL_THRESH; tx_empty = 0 here.
+                out["tx_pop"] = 1
+                st["osr"], st["osc"] = _SWEEP_TX, 0
+        st["pc"] = 1
+    elif opcode == 5:  # MOV (SEQ-MOV-001..004)
+        s_val = {0: 0, 1: st["x"], 2: st["y"], 3: st["isr"], 4: st["osr"], 5: _SWEEP_CRC,
+                 6: 0}[f20]
+        op = (operand >> 3) & 0x3
+        r = s_val if op == 0 else ((~s_val) & MASK32 if op == 1 else bit_reverse32(s_val))
+        if f75 == 2:
+            st["x"] = r
+        elif f75 == 3:
+            st["y"] = r
+        elif f75 == 4:
+            st["isr"], st["isc"] = r, 0
+        elif f75 == 5:
+            st["osr"], st["osc"] = r, 0
+        st["pc"] = 1  # f75 in (0, 1): the OUT group is empty here.
+    elif opcode == 6:  # IRQ (SEQ-IRQ-001..003)
+        clear_bit, wait_bit, i = (operand >> 7) & 1, (operand >> 6) & 1, (operand >> 3) & 0x7
+        if clear_bit == 0:
+            flags[i] = 1  # set, at this edge, whether or not `wait` then blocks.
+            if wait_bit == 1:
+                out["stall"] = STALL_WAIT  # SEQ-IRQ-003: blocked at its first tick edge.
+            else:
+                st["pc"] = 1
+        else:
+            st["pc"] = 1  # clear: flag i was already 0.
+    else:  # opcode 7: SET (SEQ-SET-001), destinations by SEQ-OUT-003's table.
+        imm = operand & 0x1F
+        if f75 == 2:
+            st["x"] = imm
+        elif f75 == 3:
+            st["y"] = imm
+        elif f75 == 5:
+            out["maccfg_we"], out["maccfg_data"] = 1, imm
+        st["pc"] = 1
+    return st, out, flags
+
+
+def test_seq_enc_001_and_002_every_word_decodes_and_applies():
+    """SEQ-ENC-001/SEQ-ENC-002: every one of the 65 536 words is read out of instruction memory
+    and applied -- or blocked for one of SEQ-EXE-004's causes -- at a known edge from a known
+    state, and the model's stall cause, PC, every architectural register and every per-edge
+    output signal match an independent decode of SEQ-ENC-002's table: the behaviour
+    instr[15:13] selects, and none of the other seven. No word raises an exception, lands a PC
+    outside 0..31, drives a pin (every group width is 0 here) or stalls for a fifth cause."""
     b = new_block({0: [0] * WORDS})
-    for word in range(0, 1 << 16, 997):  # a sampled sweep of the 65 536 words (SEQ-ENC-001).
+    for word in range(1 << 16):
         b.programs[0][0] = word
-        b.state[0].pc = 0  # a branch on a previous word must not skip the next one.
-        out = step1(b, run=[1] + [0] * (N - 1), prot_in={i: 1 for i in range(13)},
-                    tx_empty=[0] * N, rx_full=[0] * N, mac_flags=0xFF)  # generous resources,
-        # so the word is actually applied rather than stalled for an unrelated FIFO/pin reason.
-        assert out["stall"][0] in (0, STALL_TICK, STALL_DELAY, STALL_WAIT, STALL_FIFO)
-        assert 0 <= out["pc"][0] <= WORDS - 1
+        _seed_seq0(b)
+        st, exp, flags = _sweep_expectation(word)
+        out = b.step(clear=0, run=[1] + [0] * (N - 1), tick_en=[1] * N, prot_in={},
+                     tx_data=[_SWEEP_TX] * N, tx_empty=[0] * N, rx_full=[0] * N,
+                     mac_flags=0, mac_crc=_SWEEP_CRC, irq_host_clr=0)
+        got, why = b.state[0], f"word {word:#06x}"
+        assert out["stall"][0] == exp["stall"], why
+        assert out["stall"][0] in (0, STALL_TICK, STALL_DELAY, STALL_WAIT, STALL_FIFO), why
+        assert out["pc"][0] == st["pc"] and 0 <= out["pc"][0] <= WORDS - 1, why
+        assert (got.x, got.y, got.osr, got.osc, got.isr, got.isc) == (
+            st["x"], st["y"], st["osr"], st["osc"], st["isr"], st["isc"]), why
+        assert (out["tx_pop"][0], out["rx_push"][0], out["rx_data"][0],
+                out["maccfg_we"][0], out["maccfg_data"][0]) == (
+            exp["tx_pop"], exp["rx_push"], exp["rx_data"], exp["maccfg_we"],
+            exp["maccfg_data"]), why
+        assert out["irq_flags"] == flags, why
+        assert out["pin_out"] == 0 and out["pin_oe"] == 0, why
 
 
 def test_seq_enc_003_delay_side_set_split():
@@ -402,13 +646,47 @@ def test_seq_enc_007_overrides_reached():
 
 
 def test_seq_enc_008_dont_care_bits_do_not_change_decode():
-    """SEQ-ENC-008: the named don't-care bits produce identical traces at both values."""
-    a = enc(4, 0b00000101)  # PUSH/PULL, instr[4:0] = 0b00101.
-    c = enc(4, 0b00000000)  # instr[4:0] = 0, don't-care per the table.
-    for instr in (a, c):
-        b = new_block({0: [instr] + [jmp(0, 0)] * (WORDS - 1)})
-        out = step1(b, rx_full=[0] * N)
-        assert out["pc"][0] == 1 and out["rx_push"][0] == 1
+    """SEQ-ENC-008: for each row of the table but the last, the two values of the named bit
+    produce identical traces of `pin_out`, `pin_oe`, `pc`, `stall`, `tx_pop`, `rx_push`,
+    `rx_data`, `irq_flags` and `maccfg_we` -- all five rows, not only `PUSH`'s `instr[4:0]`."""
+    keys = ("pin_out", "pin_oe", "pc", "stall", "tx_pop", "rx_push", "rx_data", "irq_flags",
+            "maccfg_we")
+
+    def trace(instr, edges=5):
+        """`instr` at address 0 of an otherwise `JMP 0` program, under a stimulus that lets
+        every condition the rows below turn on come true: every pad reads 1 at depth 1, IRQ
+        flag 5 and `mac_flags[5]` are set, and both FIFOs are ready."""
+        b = new_block({0: [instr] + [jmp(0, 0)] * (WORDS - 1)},
+                       cfgs={0: {"SIDE_BASE": 0, "SIDE_WIDTH": 2, "OUT_BASE": 2,
+                                 "OUT_WIDTH": 4, "SET_BASE": 6, "SET_WIDTH": 3,
+                                 "IN_BASE": 0, "IN_WIDTH": 4}})
+        for i in range(13):
+            b.pin_cfg.SDEPTH[i] = 1  # depth 1, so one priming edge is enough.
+        b.irq_flags[5] = 1
+        b.state[0].osr = 0xA5A5A5A5
+        outs = []
+        for _ in range(edges):
+            o = step1(b, prot_in={i: 1 for i in range(13)}, mac_flags=1 << 5,
+                      tx_empty=[0] * N, rx_full=[0] * N, tx_data=[0x1234] * N)
+            outs.append(tuple(str(o[k]) for k in keys))
+        return outs
+
+    pairs = [
+        (enc(4, 0b00000000), enc(4, 0b00011111)),      # instr[4:0], opcode 4 (PUSH)
+        (enc(4, 0b10000000), enc(4, 0b10011111)),      # instr[4:0], opcode 4 (PULL)
+        (irq(0, 0, 5), irq(0, 0, 5) | 0b111),          # instr[2:0], opcode 6
+        (jmp_pin(1, 3, addr=9), jmp_pin(1, 3, addr=9) | (1 << 11)),  # instr[11], JMP pin
+        (jmp_pin(1, 5, cond=7, addr=9),                              # instr[11], JMP macflag
+         jmp_pin(1, 5, cond=7, addr=9) | (1 << 11)),
+        (wait(1, 0, 0b00011), wait(1, 0, 0b10011)),    # idx[4], WAIT src = pin
+        (wait(1, 1, 0b00101), wait(1, 1, 0b11101)),    # idx[4:3], WAIT src = irq
+        (wait(1, 2, 0b00101), wait(1, 2, 0b11101)),    # idx[4:3], WAIT src = macflag
+    ]
+    for a, c in pairs:
+        assert a != c
+        assert trace(a) == trace(c), (hex(a), hex(c))
+    # The traces must not be the same trace for every word, or the comparison proves nothing.
+    assert len({tuple(trace(a)) for a, _ in pairs}) > 1
 
 
 # =====================================================================
@@ -667,6 +945,58 @@ def test_seq_in_001_and_002_sources_and_shift_count():
     assert b.state[0].isr == (0xFFFFFFFF >> 5)  # zeros entered at the top (ISR_DIR=0).
 
 
+def test_seq_in_001_every_n_at_both_isr_dir_values():
+    """SEQ-IN-001/SEQ-REG-004: `IN` of every `n` from 1 to 32 -- including the `5'd0` encoding
+    of 32 -- shifts exactly that many bits at **both** `ISR_DIR` values and leaves the bits
+    above them in `ISR` where the Note's direction puts them, with `isc` = min(isc + n, 32)."""
+    for isr_dir in (0, 1):
+        for nd in range(1, 33):
+            n_field = 0 if nd == 32 else nd  # SEQ-IN-001: `5'd0` means 32.
+            b = new_block({0: [ins(1, n_field)] + [jmp(0, 0)] * (WORDS - 1)},  # in x, n
+                           cfgs={0: {"ISR_DIR": isr_dir}})
+            b.state[0].x = 0xFFFFFFFF
+            b.state[0].isr, b.state[0].isc = 0xA5A5A5A5, 0
+            step1(b)
+            low = (1 << nd) - 1  # the low n bits of X, all ones.
+            if isr_dir == 0:  # right: the n bits enter at the top, the rest move down.
+                expect = ((0xA5A5A5A5 >> nd) | (low << (32 - nd))) & MASK32
+            else:             # left: they enter at the bottom.
+                expect = ((0xA5A5A5A5 << nd) | low) & MASK32
+            assert b.state[0].isr == expect, (isr_dir, nd)
+            assert b.state[0].isc == nd and b.state[0].x == 0xFFFFFFFF
+
+
+def test_seq_in_001_sixteen_in_pins_1_keep_the_order_the_ticks_sampled():
+    """SEQ-IN-001's second Acceptance clause, at both `ISR_DIR` values: sixteen `in pins, 1`
+    against a pin whose value changes every tick leave `ISR` holding those sixteen values, in
+    the order the ticks sampled them and at the end `ISR_DIR` puts them."""
+    for isr_dir in (0, 1):
+        b = new_block({0: [ins(0, 1)] * WORDS},  # every word the same IN: re-read every edge.
+                       cfgs={0: {"IN_BASE": 0, "IN_WIDTH": 1, "ISR_DIR": isr_dir}})
+        b.pin_cfg.SDEPTH[0] = 1  # depth 1: a read at edge k is the pad passed at edge k-1.
+        pad = {k: k % 2 for k in range(17)}  # a value that changes every tick.
+        step1(b, run=[0] * N, prot_in={0: pad[0]})  # prime the chain, retire nothing.
+        for k in range(1, 17):
+            step1(b, prot_in={0: pad[k]})
+        isr = 0
+        for bit in [pad[k - 1] for k in range(1, 17)]:  # folded by the Note, not by the model.
+            isr = (((isr >> 1) | (bit << 31)) if isr_dir == 0 else ((isr << 1) | bit)) & MASK32
+        assert b.state[0].isr == isr and b.state[0].isc == 16
+
+
+def test_seq_in_002_x_and_y_sources():
+    """SEQ-IN-002's two remaining live sources: `IN x, n` and `IN y, n` shift the named
+    register's low `n` bits and no other source's value, and leave that register unchanged."""
+    for src, reg in ((1, "x"), (2, "y")):
+        other = "y" if reg == "x" else "x"
+        b = new_block({0: [ins(src, 4)] + [jmp(0, 0)] * (WORDS - 1)})
+        setattr(b.state[0], reg, 0xFFFFFFF5)
+        setattr(b.state[0], other, 0xFFFFFFFA)  # the source not named must not be read.
+        step1(b)
+        assert b.state[0].isr == (0x5 << 28)  # ISR_DIR = 0: the four bits enter at the top.
+        assert getattr(b.state[0], reg) == 0xFFFFFFF5 and b.state[0].isc == 4
+
+
 def test_seq_in_003_no_added_latency():
     """SEQ-IN-003: an IN applied at edge e reads the value available during cycle e-1 (no
     extra flip-flop); here checked against the model's own synchroniser-chain arithmetic at
@@ -696,6 +1026,62 @@ def test_seq_out_001_through_004_destinations_and_autopull_block():
     assert out2["stall"][0] == 0b1000  # blocked: autopull due, FIFO dry.
     out3 = step1(b2, tx_empty=[0] * N, tx_data=[1] * N)
     assert out3["stall"][0] == 0  # released, applied with the refilled word.
+
+
+def test_seq_out_001_every_n_at_both_osr_dir_values():
+    """SEQ-OUT-001/SEQ-REG-003: for every `n` from 1 to 32 -- including the `5'd0` encoding of
+    32 -- and **both** `OSR_DIR` values, `OUT x, n` leaves `X` holding the `n` bits the
+    Statement names, right-aligned whichever direction the shift took, and `OSR` the remainder
+    with zeros shifted in; `osc` becomes min(osc + n, 32)."""
+    for osr_dir in (0, 1):
+        for nd in range(1, 33):
+            n_field = 0 if nd == 32 else nd
+            b = new_block({0: [out(2, n_field)] + [jmp(0, 0)] * (WORDS - 1)},  # out x, n
+                           cfgs={0: {"OSR_DIR": osr_dir}})
+            b.state[0].osr, b.state[0].osc = 0xA5A5A5A5, 0
+            step1(b)
+            if osr_dir == 0:  # right: V = OSR[n-1:0], OSR becomes OSR >> n.
+                v, rest = 0xA5A5A5A5 & ((1 << nd) - 1), 0xA5A5A5A5 >> nd
+            else:             # left: V = OSR[31 : 32-n], OSR becomes OSR << n.
+                v, rest = (0xA5A5A5A5 >> (32 - nd)), (0xA5A5A5A5 << nd) & MASK32
+            assert (b.state[0].x, b.state[0].osr, b.state[0].osc) == (v, rest, nd), (osr_dir, nd)
+
+
+def test_seq_out_001_eight_out_pins_1_drive_the_byte_in_osr_dir_order():
+    """SEQ-OUT-001's second Acceptance clause: `out pins, 1` eight times after a `PULL` drives
+    the eight bits of the pulled word in the order `OSR_DIR` gives -- lowest bit first at
+    `OSR_DIR` = 0, highest first at `OSR_DIR` = 1."""
+    for osr_dir in (0, 1):
+        word = 0b10011100 << (0 if osr_dir == 0 else 24)
+        b = new_block({0: [pull()] + [out(0, 1)] * 8 + [jmp(0, 0)] * (WORDS - 9)},
+                       cfgs={0: {"OSR_DIR": osr_dir, "OUT_BASE": 0, "OUT_WIDTH": 1}})
+        step1(b, tx_empty=[0] * N, tx_data=[word] * N)
+        got = [step1(b)["pin_out"] & 1 for _ in range(8)]
+        expect = [(word >> k) & 1 for k in range(8)] if osr_dir == 0 else \
+                 [(word >> (31 - k)) & 1 for k in range(8)]
+        assert got == expect, (osr_dir, got, expect)
+
+
+def test_seq_out_003_and_seq_set_001_maccfg_destination():
+    """SEQ-OUT-003's `dst` = `3'd5`: `maccfg_data` = `W[4:0]` and `maccfg_we` asserted at that
+    edge, from `OUT` (where `W` is `V`) and from `SET` (where it is `imm`) alike -- and asserted
+    at no other edge. This is the one destination of the shared table that neither instruction's
+    other tests reach, and `maccfg_we`/`maccfg_data` are two of the signals SEQ-EXE-006 compares
+    against the RTL at every edge."""
+    b = new_block({0: [out(5, 8), mov(3, 0, 2)] + [jmp(0, 1)] * (WORDS - 2)})
+    b.state[0].osr, b.state[0].osc = 0xABCDEF9C, 0
+    out1 = step1(b)
+    assert out1["maccfg_we"][0] == 1 and out1["maccfg_data"][0] == 0x9C & 0x1F
+    assert b.state[0].osc == 8 and b.state[0].osr == 0xABCDEF9C >> 8  # the shift still happens.
+    assert all(out1["maccfg_we"][s] == 0 for s in range(1, N))
+    out2 = step1(b)  # the next instruction is not a maccfg write.
+    assert out2["maccfg_we"][0] == 0
+
+    b2 = new_block({0: [setop(5, 0b10110)] + [jmp(0, 0)] * (WORDS - 1)})
+    out3 = step1(b2)
+    assert out3["maccfg_we"][0] == 1 and out3["maccfg_data"][0] == 0b10110
+    # SEQ-SET-001: SET reads no register and touches neither OSR nor osc.
+    assert b2.state[0].osr == 0 and b2.state[0].osc == 32
 
 
 def test_seq_set_001_set_reads_no_register():
@@ -781,6 +1167,30 @@ def test_seq_mov_003_isr_osr_destinations_zero_their_counters():
     assert b.state[0].isr == 0 and b.state[0].isc == 0
 
 
+def test_seq_mov_002_and_003_the_rows_the_other_mov_tests_skip():
+    """SEQ-MOV-002/SEQ-MOV-003's remaining live rows: `src` = `3'd1` (`x`) and `3'd3` (`isr`),
+    and `dst` = `3'd1` (`pindirs`). `mov y, isr` leaves `ISR` and `isc` unchanged, which
+    SEQ-MOV-002's Acceptance names outright; `mov pindirs, …` reaches the **`OUT`** group and
+    not the `SET` group, which is the `MOV pindirs` form SEQ-PIN-014 also names."""
+    b = new_block({0: [mov(3, 0, 3)] + [jmp(0, 0)] * (WORDS - 1)})  # mov y, isr
+    b.state[0].isr, b.state[0].isc = 0xDEADBEEF, 19
+    step1(b)
+    assert b.state[0].y == 0xDEADBEEF
+    assert b.state[0].isr == 0xDEADBEEF and b.state[0].isc == 19  # read does not clear it.
+
+    b2 = new_block({0: [mov(3, 2, 1)] + [jmp(0, 0)] * (WORDS - 1)})  # mov y, ::x
+    b2.state[0].x, b2.state[0].y = 0x0000000F, 0
+    step1(b2)
+    assert b2.state[0].y == bit_reverse32(0x0000000F) and b2.state[0].x == 0x0000000F
+
+    # mov pindirs, x over an OUT group disjoint from the SET group: only the OUT group moves.
+    b3 = new_block({0: [mov(1, 0, 1)] + [jmp(0, 0)] * (WORDS - 1)},
+                    cfgs={0: {"OUT_BASE": 0, "OUT_WIDTH": 4, "SET_BASE": 4, "SET_WIDTH": 4}})
+    b3.state[0].x = 0b0101
+    out = step1(b3)
+    assert out["pin_oe"] == 0b0101 and out["pin_out"] == 0
+
+
 def test_seq_mov_004_operations():
     """SEQ-MOV-004: none/invert/bit-reverse."""
     b = new_block({0: [mov(2, 1, 2)] + [jmp(0, 0)] * (WORDS - 1)})  # mov x, ~y
@@ -809,6 +1219,34 @@ def test_seq_irq_001_and_002_set_and_clear_every_flag():
         b2.irq_flags[i] = 1
         out2 = step1(b2)
         assert out2["irq_flags"][i] == 0
+
+
+def test_seq_irq_001_every_sequencer_reaches_every_flag():
+    """SEQ-IRQ-001: each of the N sequencers sets and clears each of the eight flags, with the
+    other seven unchanged at both edges (SEQ-IRQ-002), and each observes a flag another
+    sequencer set -- no flag is reachable by one sequencer only."""
+    for s in range(N):
+        run = [1 if t == s else 0 for t in range(N)]
+        for i in range(FLAGS):
+            b = new_block({s: [irq(0, 0, i)] + [jmp(0, 0)] * (WORDS - 1)})
+            o = b.step(clear=0, run=run, tick_en=[1] * N, prot_in={}, **IDLE)
+            assert o["irq_flags"][i] == 1 and sum(o["irq_flags"]) == 1, (s, i)
+            b.load_program(s, [irq(1, 0, i)] + [jmp(0, 0)] * (WORDS - 1))
+            b.state[s].pc = 0
+            b.irq_flags = [1] * FLAGS
+            o2 = b.step(clear=0, run=run, tick_en=[1] * N, prot_in={}, **IDLE)
+            assert o2["irq_flags"] == [0 if k == i else 1 for k in range(FLAGS)], (s, i)
+
+    # Sequencer 1 waits on a flag sequencer 0 sets, and is released by it.
+    b = new_block({0: [jmp(0, 1), irq(0, 0, 6)] + [jmp(0, 2)] * (WORDS - 2),
+                   1: [wait(1, 1, 6)] + [jmp(0, 0)] * (WORDS - 1)})
+    both = dict(run=[1, 1, 0, 0], tick_en=[1] * N)
+    o1 = b.step(clear=0, prot_in={}, **both, **IDLE)  # sequencer 0's JMP; the flag is still 0.
+    assert o1["stall"][1] == STALL_WAIT and o1["irq_flags"][6] == 0
+    o2 = b.step(clear=0, prot_in={}, **both, **IDLE)  # sequencer 0 sets flag 6 at this edge.
+    assert o2["irq_flags"][6] == 1 and o2["stall"][1] == STALL_WAIT  # read pre-edge: still 0.
+    o3 = b.step(clear=0, prot_in={}, **both, **IDLE)
+    assert o3["stall"][1] == 0 and o3["pc"][1] == 1  # released by the other sequencer's set.
 
 
 def test_seq_irq_003_wait_sets_at_first_tick_blocks_until_cleared():
@@ -853,6 +1291,46 @@ def test_seq_pin_001_no_pin_entries_read_0_and_discard_writes():
     assert out["pin_out"] == 0  # both targets are no pin; nothing observable changed.
 
 
+def test_seq_pin_001_no_pin_indices_read_0():
+    """SEQ-PIN-001's read half: input-space indices 13, 14 and 15 are *no pin* and read 0. The
+    directed pair SEQ-WAI-001's Note hands over: `WAIT 1, pin 13` is blocked for ever and
+    `WAIT 0, pin 13` is applied immediately, whatever the thirteen real pads carry; and an
+    `IN pins` over a group covering them shifts in zeros."""
+    hot = {i: 1 for i in range(13)}  # every real pad high, so a wrong index would read 1.
+    for idx in (13, 14, 15):
+        b = new_block({0: [wait(1, 0, idx)] + [jmp(0, 0)] * (WORDS - 1)})
+        for _ in range(4):
+            o = step1(b, prot_in=hot)
+            assert o["stall"][0] == STALL_WAIT and o["pc"][0] == 0, idx
+        b2 = new_block({0: [wait(0, 0, idx)] + [jmp(0, 0)] * (WORDS - 1)})
+        o2 = step1(b2, prot_in=hot)
+        assert o2["stall"][0] == 0 and o2["pc"][0] == 1, idx
+
+    b3 = new_block({0: [ins(0, 3)] + [jmp(0, 0)] * (WORDS - 1)},
+                    cfgs={0: {"IN_BASE": 13, "IN_WIDTH": 3}})
+    for i in range(13):
+        b3.pin_cfg.SDEPTH[i] = 1
+    step1(b3, run=[0] * N, prot_in=hot)  # prime the chain.
+    step1(b3, prot_in=hot)
+    assert b3.state[0].isr == 0 and b3.state[0].isc == 3  # three zeros shifted in.
+
+
+def test_seq_pin_002_every_group_base_and_width():
+    """SEQ-PIN-002: for every `base` 0..15 and every `width` 0..15, the group is the `width`
+    pins from `base` wrapping mod 16, the write reaches no pin outside it, `width` = 0 is an
+    empty group that writes nothing, and the two no-pin output indices discard theirs."""
+    for base in range(PINS):
+        for width in range(PINS):
+            b = new_block({0: [setop(0, 0x1F)] + [jmp(0, 0)] * (WORDS - 1)},
+                           cfgs={0: {"SET_BASE": base, "SET_WIDTH": width}})
+            expect = 0
+            for k in range(width):
+                pin = (base + k) % PINS
+                if pin < 14:  # SEQ-PIN-001: output indices 14 and 15 are no pin.
+                    expect |= ((0x1F >> k) & 1) << pin  # imm zero-extended above bit 4.
+            assert step1(b)["pin_out"] == expect, (base, width)
+
+
 def test_seq_pin_002_group_base_width_wrap_and_zero_width():
     b = new_block({0: [setop(0, 0b11)] + [jmp(0, 0)] * (WORDS - 1)},
                    cfgs={0: {"SET_BASE": 15, "SET_WIDTH": 2}})  # wraps 15 -> 0.
@@ -873,6 +1351,32 @@ def test_seq_pin_003_input_rotate_and_mask():
     step1(b, prot_in={1: 1, 2: 1})  # prime the chain.
     step1(b, prot_in={1: 1, 2: 1})  # rotated right by 1: bit0 <- pin1, bit1 <- pin2.
     assert b.state[0].x == 0b11
+
+
+def test_seq_pin_004_side_set_bit_order_values_and_directions():
+    """SEQ-PIN-004: group pin `k` takes `instr[13-w+k]`, so the field's least significant bit
+    reaches the group's lowest pin -- checked with a side-set value whose bit order is
+    distinguishable, so a reversed mapping fails. The write is to the pins' values at
+    `SIDE_PINDIRS` = 0 and to their **directions** at `SIDE_PINDIRS` = 1, at every `SIDE_WIDTH`
+    from 1 to 5, and it reaches no pin outside the side-set group."""
+    for pindirs in (0, 1):
+        for w in range(1, 6):
+            for base in (0, 3):  # kept inside uio[7:0], the only pins with a direction.
+                side = 0b01001 & ((1 << w) - 1)  # w = 2 gives 0b01: lowest pin 1, next 0.
+                instr = setop(4, 0, side=side, side_width=w)  # set null: no own group write.
+                b = new_block({0: [instr] + [jmp(0, 0)] * (WORDS - 1)},
+                               cfgs={0: {"SIDE_WIDTH": w, "SIDE_BASE": base,
+                                         "SIDE_PINDIRS": pindirs}})
+                out = step1(b)
+                expect = 0
+                for k in range(w):
+                    bit = (instr >> (13 - w + k)) & 1  # straight from the Statement.
+                    expect |= bit << ((base + k) % PINS)
+                # Nothing else writes a pin at this edge and reset left every one at 0, so the
+                # whole port is the side-set's write and the rest of it is the "no pin outside
+                # the group" clause.
+                assert out["pin_oe" if pindirs else "pin_out"] == expect, (pindirs, w, base)
+                assert out["pin_out" if pindirs else "pin_oe"] == 0, (pindirs, w, base)
 
 
 def test_seq_pin_004_and_005_side_set_precedence():
@@ -927,45 +1431,81 @@ def test_seq_pin_009_input_invert_after_synchroniser():
     assert b.state[0].x == 0  # pad is 1, inverted to 0.
 
 
-def test_seq_pin_010_and_011_depth_write_and_phantom_free():
-    """SEQ-PIN-010: a depth write takes effect for the step1 call it immediately precedes (this
-    file's convention for every host-register stub, per the module docstring): the edge right
-    before the write still reads the old depth, and the edge of the write itself is the first to
-    read the new one, checked on both legs, 2->1 and 1->2. SEQ-PIN-011: every value the model
-    reads is one the pad actually carried at one of the two legal lags (depth 1 or 2), at both
-    edges around a depth switch and in the steady state after it -- never a value the pad never
-    produced."""
+def _sdepth_write(index, depth):
+    """A `cfg_write` for `step`: select `depth` (1 or 2) for input-space pin `index`, captured
+    at that edge. SDEPTH 1 selects depth 1 (the first stage), 0 selects depth 2."""
+    return lambda blk: blk.pin_cfg.SDEPTH.__setitem__(index, 1 if depth == 1 else 0)
 
-    def run_leg(start_depth, switch_cyc, edges=8):
-        b = new_block({0: [mov(0, 0, 0)] * WORDS},  # every word the same mov: re-read every edge.
-                       cfgs={0: {"IN_BASE": 0, "IN_WIDTH": 1, "OUT_BASE": 0, "OUT_WIDTH": 1}})
-        b.pin_cfg.SDEPTH[0] = start_depth
-        pad, pads, seen = 0, [], []
-        for cyc in range(edges):
-            pad ^= 1  # toggled every cycle, the stimulus SEQ-PIN-010's Note requires.
-            if cyc == switch_cyc:
-                b.pin_cfg.SDEPTH[0] = 1 - start_depth
-            out = step1(b, prot_in={0: pad})
-            pads.append(pad)
-            seen.append(out["pin_out"] & 1)
-        return pads, seen
 
-    def lag(depth):
-        return 1 if depth == 1 else 2  # depth 1 reads cycle e-1, depth 2 reads cycle e-2.
+def test_seq_pin_010_depth_write_takes_effect_for_the_next_edge():
+    """SEQ-PIN-010: a write to `SDEPTH` that the configuration register captures at edge `e`
+    selects the new stage from cycle `e` on, so the instruction applied at edge `e` still reads
+    under the **old** depth and the one applied at edge `e + 1` is the first to read under the
+    new one. The write is delivered through `step`'s `cfg_write`, so the `e` / `e + 1`
+    relationship is the model's and not an artefact of where the test put a direct assignment
+    between two calls. Both legs are checked, 2 -> 1 and 1 -> 2, on the stimulus the Acceptance
+    requires -- the pad toggled at every cycle boundary, so the two stages carry opposite values
+    during both cycle `e-1` and cycle `e`, which is what makes each clause able to fail: the
+    asserted value is the complement of what the other selection would have read, so a design
+    switching a cycle early fails the first clause and one switching a cycle late the second."""
+    edges, e = 9, 5
+    for old_depth in (2, 1):
+        new_depth = 3 - old_depth
+        b = new_block({0: [mov(2, 0, 0)] * WORDS},  # mov x, pins at every address: re-read
+                       cfgs={0: {"IN_BASE": 0, "IN_WIDTH": 1}})  # every edge.
+        b.pin_cfg.SDEPTH[0] = 1 if old_depth == 1 else 0
+        # `pad[k]` is the value passed at edge k, which `step` captures there: the pad's value
+        # during cycle k-1. A read at edge k under depth d is therefore pad[k - d], the pad's
+        # value during cycle k-1-d, which is SEQ-IN-003's Note.
+        pad, read = {}, {}
+        for k in range(1, edges + 1):
+            pad[k] = k % 2  # toggled at every cycle boundary.
+            write = _sdepth_write(0, new_depth) if k == e else None
+            step1(b, prot_in={0: pad[k]}, cfg_write=write)
+            read[k] = b.state[0].x
 
-    for start_depth in (0, 1):  # depth 2 -> 1 and depth 1 -> 2: "both legs are checked".
-        new_depth = 1 - start_depth
-        switch_cyc = 4
-        e = switch_cyc - 1  # the edge just before the write still reads the old depth.
-        pads, seen = run_leg(start_depth, switch_cyc)
-        assert seen[e] == pads[e - lag(start_depth)]          # old depth, one edge before.
-        assert seen[e + 1] == pads[e + 1 - lag(new_depth)]    # new depth, at the write's edge.
-        assert seen[e + 2] == pads[e + 2 - lag(new_depth)]    # steady state under the new depth.
+        # The instruction applied at the write's own edge reads under the old selection: the
+        # pad's value during cycle e-2 where the old depth was 1, cycle e-3 where it was 2.
+        assert read[e] == pad[e - old_depth], (old_depth, read, pad)
+        assert pad[e - old_depth] != pad[e - new_depth]  # ... and not the other selection's.
+        # The instruction applied at edge e+1 is the first to read the new depth: the pad's
+        # value during cycle e-1 at depth 1, cycle e-2 at depth 2.
+        assert read[e + 1] == pad[e + 1 - new_depth], (old_depth, read, pad)
+        assert pad[e + 1 - new_depth] != pad[e + 1 - old_depth]
+        for k in range(e + 2, edges + 1):  # and it stays selected.
+            assert read[k] == pad[k - new_depth], (old_depth, k, read, pad)
 
-        # SEQ-PIN-011: every value ever read is the pad's value at one of the two legal lags
-        # (never a third value a correct two-stage chain could not have produced).
-        for k in range(2, len(seen)):
-            assert seen[k] in (pads[k - 1], pads[k - 2])
+
+def test_seq_pin_011_no_phantom_value_under_arbitrary_depth_writes():
+    """SEQ-PIN-011: over a pad toggled on an arbitrary schedule while that pin's `SDEPTH` is
+    written on an arbitrary schedule, every transition in the value a sequencer reads has a
+    witnessing pad transition -- a cycle `j` with `j + 1 <= k <= j + 2` at which the pad changed
+    and whose value the read equals -- so the core is never shown a value the pad never carried.
+    Run at `IINV` = 0 and `IINV` = 1, where the read value is the pad's complement, as the
+    Acceptance requires. In the edge numbering of `test_seq_pin_010_...` the Statement's
+    witness window is `j` in {k-1, k-2} for a read at edge `k`, and its excluded window -- the
+    first `d` = 2 cycles after the `clear` edge, here `new_block`'s last -- makes the condition
+    required of every read from edge 5 on."""
+    for iinv in (0, 1):
+        rnd = random.Random(126 + iinv)
+        b = new_block({0: [mov(2, 0, 0)] * WORDS}, cfgs={0: {"IN_BASE": 0, "IN_WIDTH": 1}})
+        b.pin_cfg.IINV[0] = iinv
+        pad, read, depth_seen = {}, {}, set()
+        for k in range(1, 61):
+            pad[k] = rnd.randint(0, 1)
+            write = (_sdepth_write(0, rnd.choice((1, 2))) if rnd.random() < 0.3 else None)
+            depth_seen.add(b.pin_cfg.SDEPTH[0])  # the selection this edge's read is under.
+            step1(b, prot_in={0: pad[k]}, cfg_write=write)
+            read[k] = b.state[0].x
+        assert depth_seen == {0, 1}, "both depths must be in force somewhere in the run"
+        checked = 0
+        for k in range(5, 61):
+            if read[k] == read[k - 1]:
+                continue
+            checked += 1
+            assert any(pad[j] != pad[j - 1] and read[k] == (pad[j] ^ iinv)
+                       for j in (k - 1, k - 2)), (iinv, k, read, pad)
+        assert checked >= 5, "the run must contain transitions to witness"
 
 
 def test_seq_pin_012_holds_between_writes():
@@ -990,29 +1530,48 @@ def test_seq_pin_013_mov_pins_pins_zero_cycle_path():
 
 
 def test_seq_pin_014_six_output_only_pins_have_no_direction():
-    b = new_block({0: [setop(1, 1)] + [jmp(0, 0)] * (WORDS - 1)},
-                   cfgs={0: {"SET_BASE": 8, "SET_WIDTH": 1}})  # uo_out[1], output-space idx 8.
-    out = step1(b)
-    assert out["pin_oe"] == 0  # pindirs write to a direction-less pin changes nothing.
+    """SEQ-PIN-014: a direction write over output-space indices 8..13 through each of the four
+    routes the Statement names -- `SET pindirs`, `OUT pindirs`, `MOV pindirs` and a side-set
+    with `SIDE_PINDIRS` = 1 -- is discarded and changes no direction; a **value** write through
+    a group covering them drives them, inverted where `OINV` = 1."""
+    routes = [
+        ([setop(1, 0x1F)], {"SET_BASE": 8, "SET_WIDTH": 6}),
+        ([out(1, 6)], {"OUT_BASE": 8, "OUT_WIDTH": 6}),
+        ([mov(1, 1, 6)], {"OUT_BASE": 8, "OUT_WIDTH": 6}),  # mov pindirs, ~null: all ones.
+        ([setop(4, 0, side=0b11111, side_width=5)],
+         {"SIDE_BASE": 8, "SIDE_WIDTH": 5, "SIDE_PINDIRS": 1}),
+    ]
+    for prog, cfg in routes:
+        b = new_block({0: prog + [jmp(0, 0)] * (WORDS - 1)}, cfgs={0: cfg})
+        b.state[0].osr = MASK32  # so the OUT route writes ones, not zeros.
+        res = step1(b)
+        assert res["pin_oe"] == 0, cfg  # no direction anywhere took the write.
+
+    # The value half: the same group written with `SET pins` drives all six, through OINV.
+    b2 = new_block({0: [setop(0, 0b10101)] + [jmp(0, 0)] * (WORDS - 1)},
+                    cfgs={0: {"SET_BASE": 8, "SET_WIDTH": 5}})
+    b2.pin_cfg.OINV[9] = 1
+    out2 = step1(b2)
+    expect = sum(((0b10101 >> k) & 1) << (8 + k) for k in range(5)) ^ (1 << 9)
+    assert out2["pin_out"] == expect and out2["pin_oe"] == 0
 
 
-def test_seq_pin_015_no_trace_output():
-    """SEQ-PIN-015: pin_out/pin_oe carry nothing but the output pin space's pin_value/pin_dir
-    -- there is no second, untested driver. Checked behaviourally: with no OD/OINV in play and
-    no instruction applied, an arbitrary bit-for-bit pattern written straight into pin_value/
-    pin_dir reproduces exactly, bit for bit, in pin_out/pin_oe, including 0 at the two no-pin
-    output indices (14, 15, SEQ-PIN-001) that no write can reach."""
-    b = new_block()
-    for idx in range(14):
-        b.pin_value[idx] = (idx * 7) % 2  # an arbitrary pattern, not all-0 or all-1.
-    for idx in range(8):
-        b.pin_dir[idx] = (idx * 3) % 2
-    out = b._outputs([0] * N, [0] * N, [0] * N, [0] * N, [0] * N, [0] * N, [0] * N)
-    for idx in range(14):
-        assert (out["pin_out"] >> idx) & 1 == b.pin_value[idx]
-    assert out["pin_out"] >> 14 == 0  # indices 14/15: no pin, no write ever reaches them.
-    for idx in range(8):
-        assert (out["pin_oe"] >> idx) & 1 == b.pin_dir[idx]
+def test_seq_pin_015_only_the_output_pin_space_drives_the_pins():
+    """SEQ-PIN-015: `pin_out` and `pin_oe` carry the output pin space of SEQ-PIN-001 and
+    nothing else -- no second driver of `uo_out[7:4]` or `uo_out[2:1]`. Checked through the
+    public interface: an arbitrary 14-bit pattern driven by `out pins, 14` over a group
+    covering the whole space reproduces bit for bit in `pin_out` and leaves `pin_oe` alone,
+    the eight bits that follow it drive `pin_oe` through `out pindirs, 8` and leave `pin_out`
+    alone, and the two no-pin output indices stay 0 throughout (SEQ-PIN-001)."""
+    values, dirs = 0b10110100110101, 0b10101100
+    b = new_block({0: [pull(), out(0, 14), out(1, 8)] + [jmp(0, 2)] * (WORDS - 3)},
+                   cfgs={0: {"OUT_BASE": 0, "OUT_WIDTH": 14}})
+    step1(b, tx_empty=[0] * N, tx_data=[values | (dirs << 14)] * N)
+    o1 = step1(b)
+    assert o1["pin_out"] == values and o1["pin_oe"] == 0
+    o2 = step1(b)
+    assert o2["pin_oe"] == dirs and o2["pin_out"] == values  # values held (SEQ-PIN-012).
+    assert o2["pin_out"] >> 14 == 0 and o2["pin_oe"] >> 8 == 0
 
 
 # =====================================================================
@@ -1021,11 +1580,12 @@ def test_seq_pin_015_no_trace_output():
 
 
 def test_seq_rst_001_002_003_004_005_reset_values():
-    b = SeqBlock()
-    b.load_program(0, [setop(2, 9)] + [jmp(0, 0)] * (WORDS - 1))
+    """SEQ-RST-001..005, off a trace SEQ-RST-006 admits: `new_block`'s three `clear` edges come
+    first, then the state is mutated, then `clear` is sampled again."""
+    b = new_block({0: [setop(2, 9)] + [jmp(0, 0)] * (WORDS - 1)})
     b.cfg[0].OUT_WIDTH = 5
     b.irq_flags[2] = 1
-    b.step(clear=0, run=[1, 0, 0, 0], tick_en=[1] * N, prot_in={}, **IDLE)  # mutate state.
+    step1(b)  # mutate state.
     out = b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, **IDLE)
     assert out["pc"] == [0] * N  # SEQ-RST-001
     assert all(s.x == 0 and s.y == 0 and s.osr == 0 and s.isr == 0 and s.isc == 0 and s.osc == 32
