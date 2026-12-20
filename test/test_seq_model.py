@@ -477,15 +477,21 @@ def test_seq_enc_001_and_002_every_word_decodes_and_applies():
 
 def test_seq_enc_003_delay_side_set_split():
     """SEQ-ENC-003: for each SIDE_WIDTH 0..5, a known field drives the top w bits as
-    side-set and delays by the bottom 5-w bits."""
+    side-set and delays by the bottom 5-w bits -- checked at delay 0 and at the widest delay
+    the remaining 5-w bits can hold, so each width's split is checked on both sides of the
+    boundary rather than only where the delay bits are 0."""
     for w in range(6):
-        b = new_block({0: [setop(2, 0, side=(1 << w) - 1 if w else 0, delay=0, side_width=w)]
-                        + [jmp(0, 0)] * (WORDS - 1)},
-                       cfgs={0: {"SIDE_WIDTH": w, "SIDE_BASE": 0}})
-        out = step1(b)
-        if w:
-            assert out["pin_out"] & ((1 << w) - 1) == (1 << w) - 1
-        assert out["pc"][0] == 1  # delay bits were 0.
+        for delay in (0, (1 << (5 - w)) - 1):
+            b = new_block({0: [setop(2, 0, side=(1 << w) - 1 if w else 0, delay=delay,
+                                     side_width=w)] + [jmp(0, 0)] * (WORDS - 1)},
+                           cfgs={0: {"SIDE_WIDTH": w, "SIDE_BASE": 0}})
+            out = step1(b)
+            if w:
+                assert out["pin_out"] & ((1 << w) - 1) == (1 << w) - 1, (w, delay)
+            assert out["pc"][0] == 1  # applied at this edge whatever the delay.
+            for k in range(delay):  # then exactly `delay` delay ticks, and no more.
+                assert step1(b)["stall"][0] == STALL_DELAY, (w, delay, k)
+            assert step1(b)["stall"][0] == 0, (w, delay)
 
 
 def test_seq_enc_004_every_opcode_but_two_carries_delay_and_side_set():
@@ -1084,6 +1090,27 @@ def test_seq_out_003_and_seq_set_001_maccfg_destination():
     assert b2.state[0].osr == 0 and b2.state[0].osc == 32
 
 
+def test_seq_out_003_set_group_and_out_group_disjoint_and_overlapping():
+    """SEQ-OUT-003's last Acceptance clause: `set pins, imm` reaches only the `SET` group and
+    `out pins, n` only the `OUT` group, with the two groups configured to disjoint pins and to
+    overlapping pins in turn. Where they overlap, each instruction writes its own group's pins
+    at its own edge and the pins outside that group hold (SEQ-PIN-012)."""
+    # Disjoint: OUT over pins 0..1, SET over pins 4..5.
+    b = new_block({0: [pull(), out(0, 2), setop(0, 0b11)] + [jmp(0, 2)] * (WORDS - 3)},
+                   cfgs={0: {"OUT_BASE": 0, "OUT_WIDTH": 2, "SET_BASE": 4, "SET_WIDTH": 2}})
+    step1(b, tx_empty=[0] * N, tx_data=[0b11] * N)
+    assert step1(b)["pin_out"] == 0b000011  # the OUT group only.
+    assert step1(b)["pin_out"] == 0b110011  # the SET group added, the OUT group held.
+
+    # Overlapping: OUT over pins 0..3, SET over pins 2..5.
+    b2 = new_block({0: [pull(), out(0, 4), setop(0, 0b0101)] + [jmp(0, 2)] * (WORDS - 3)},
+                    cfgs={0: {"OUT_BASE": 0, "OUT_WIDTH": 4, "SET_BASE": 2, "SET_WIDTH": 4}})
+    step1(b2, tx_empty=[0] * N, tx_data=[0b1100] * N)
+    assert step1(b2)["pin_out"] == 0b001100  # pins 0..3 from OSR[3:0].
+    # `set pins, 0b0101` writes pins 2..5 with bits 0..3 of the immediate: 1, 0, 1, 0.
+    assert step1(b2)["pin_out"] == 0b010100  # pins 0..1 held, 2..5 taken by the SET group.
+
+
 def test_seq_set_001_set_reads_no_register():
     """SEQ-SET-001: SET x/y sets the register directly from imm; OSR/osc/ISR/isc unchanged."""
     b = new_block({0: [setop(2, 31), setop(3, 0)] + [jmp(0, 2)] * (WORDS - 2)})
@@ -1136,9 +1163,18 @@ def test_seq_fio_004_iffull_ifempty_below_threshold_never_blocks():
     nothing -- no block, whatever `block` holds -- and read no FIFO-full/empty signal."""
     b = new_block({0: [push(ifx=1, block=1)] + [jmp(0, 0)] * (WORDS - 1)},
                    cfgs={0: {"PUSH_THRESH": 8}})
-    b.state[0].isc = 3
-    out = step1(b, rx_full=[1] * N)
-    assert out["stall"][0] == 0 and out["pc"][0] == 1 and out["rx_push"][0] == 0
+    b.state[0].isr, b.state[0].isc = 0xABCD, 3
+    out1 = step1(b, rx_full=[1] * N)
+    assert out1["stall"][0] == 0 and out1["pc"][0] == 1 and out1["rx_push"][0] == 0
+    assert b.state[0].isr == 0xABCD and b.state[0].isc == 3  # does nothing at all.
+
+    # The `pull ifempty` leg of the same requirement, below PULL_THRESH on an empty TX FIFO.
+    b2 = new_block({0: [pull(ifx=1, block=1)] + [jmp(0, 0)] * (WORDS - 1)},
+                    cfgs={0: {"PULL_THRESH": 8}})
+    b2.state[0].osr, b2.state[0].osc = 0x55, 3
+    out2 = step1(b2, tx_empty=[1] * N)
+    assert out2["stall"][0] == 0 and out2["pc"][0] == 1 and out2["tx_pop"][0] == 0
+    assert b2.state[0].osr == 0x55 and b2.state[0].osc == 3
 
 
 # =====================================================================
