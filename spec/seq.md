@@ -1970,9 +1970,8 @@ in the edge at which the next instruction lands; the boundary decides where `SEQ
 side-set write and `SEQ-IRQ-003`'s flag write fall, both of which reach `pin_out` and
 `irq_flags`. `SEQ-EXE-004` puts `stall` at 0 only *at* the edges at which `clear = 1`,
 `srst = 1` or `run = 0` is sampled, which says nothing about the edges after them, and
-`SEQ-ENC-005`'s "an
-instruction that has no predecessor at this `PC`" is a statement about the trace and not about
-the state the block powered up in. `SEQ-EXE-006` needs every determinant of `pin_out` pinned from
+`SEQ-ENC-005`'s "an instruction that has no predecessor at this `PC`" is a statement about the
+trace and not about the state the block powered up in. `SEQ-EXE-006` needs every determinant of `pin_out` pinned from
 the anchor of `SEQ-RST-006` onwards, and these two are determinants.
 
 **Note**: `osc` = 32 and not 0 so that the `OSR` is **empty** out of reset rather than holding a
@@ -2110,12 +2109,12 @@ give them one.
 
 **Note**: the anchor does not weaken `SEQ-RST-001` to `SEQ-RST-005`, or `SEQ-RST-007`. Each of
 those is about an *interior* edge `e` — a `clear` edge for the first five, an `srst` edge for
-`SEQ-RST-007` — and each Acceptance line says "from any state": the state the trace
-builds for itself between edge 4 and edge `e`, which is every state those requirements need and
-is reachable under this anchor. `SEQ-RST-007`'s `clear` = 0 is likewise scoped to the window it
-observes, which begins at that interior edge and not at edge 1. `SEQ-PIN-010`'s and
-`SEQ-PIN-011`'s stimuli are interior for the
-same reason: the cycles they name are relative to a depth write the harness places, not to edge 1.
+`SEQ-RST-007` — and each Acceptance line says "from any state": the state the trace builds for
+itself between edge 4 and edge `e`, which is every state those requirements need and is reachable
+under this anchor. `SEQ-RST-007`'s `clear` = 0 is likewise scoped to the window it observes, which
+begins at that interior edge and not at edge 1. `SEQ-PIN-010`'s and `SEQ-PIN-011`'s stimuli are
+interior for the same reason: the cycles they name are relative to a depth write the harness
+places, not to edge 1.
 
 ### SEQ-RST-007 — `srst`: one sequencer held in reset
 
