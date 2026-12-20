@@ -156,6 +156,25 @@ let%expect_test "SEQ-EXE-003: MOV y, y [6] occupies 7 tick edges, stall[1] for 6
   [%expect {| stall1_history=0111111 pc=1 |}]
 ;;
 
+let%expect_test "SEQ-ENC-004: JMP always [3] keeps its own delay (only JMP pin/macflag don't, \
+                  SEQ-ENC-006)" =
+  let sim = create_sim () in
+  reset sim;
+  let prog = function _ -> jmp ~delay:3 ~cond:0 ~addr:1 () in
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  let hist = Buffer.create 8 in
+  for _ = 1 to 4 do
+    i.instr := b 16 (prog (pc sim));
+    Cyclesim.cycle sim;
+    Buffer.add_char hist (if Bits.to_int !((before_of sim).stall) = 2 then '1' else '0')
+  done;
+  printf "stall1_history=%s pc=%d\n" (Buffer.contents hist) (pc sim);
+  (* Branch taken at tick 1 (pc -> 1, SEQ-JMP-001); the 3 delay ticks that follow
+     (SEQ-EXE-003) are ticks 2..4. Before the fix this read stall1_history=0000, the
+     delay forced to 0 by gating on the opcode alone instead of [jmp_pin_or_macflag]. *)
+  [%expect {| stall1_history=0111 pc=1 |}]
+;;
+
 let%expect_test "SEQ-ENC-007: a reserved WAIT src (2d3) is a no-op, PC+1, stall=0" =
   let sim = create_sim () in
   reset sim;

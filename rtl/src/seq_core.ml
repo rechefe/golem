@@ -461,8 +461,9 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
                 apply_edge
                 [ pc <-- pc_next
                 ; (* SEQ-EXE-003: loads this instructions own delay for the ticks after it
-                     (0 for JMP pin/macflag, SEQ-ENC-006). *)
-                  delay_ctr <-- mux2 (opcode ==:. op_jmp) (zero 5) split_delay5
+                     (0 for JMP pin/macflag, SEQ-ENC-006; every other JMP condition reads
+                     the split delay same as any other opcode, SEQ-ENC-004). *)
+                  delay_ctr <-- mux2 jmp_pin_or_macflag (zero 5) split_delay5
                 ; fresh <-- vdd
                 ; when_ x_active [ x <-- x_next ]
                 ; when_ y_active [ y <-- produced_value ]

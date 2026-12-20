@@ -91,11 +91,10 @@ let create
     let value = mux2 side_write side_value own_value in
     { With_valid.valid; value }
   in
-  let composed domain n index =
+  let composed domain index =
     let cases = List.map seqs ~f:(fun s -> writer_for_domain domain s index) in
     let write_en = reduce ~f:( |: ) (List.map cases ~f:(fun c -> c.valid)) in
     let write_val = priority_select_with_default cases ~default:gnd in
-    ignore n;
     write_en, write_val
   in
   (* -- SEQ-PIN-012: the pin (and uio direction) last written is held until another write
@@ -110,13 +109,13 @@ let create
      direction, likewise by [next_dir_raw] below only spanning 0..7 - [pin_oe] is 8 bits. *)
   let next_val_raw =
     List.init 14 ~f:(fun index ->
-      let en, v = composed value_domain 14 index in
+      let en, v = composed value_domain index in
       let cur = reg_fb spec ~width:1 ~f:(fun cur -> mux2 en v cur) -- sprintf "pin_val_raw_%d" index in
       mux2 en v cur)
   in
   let next_dir_raw =
     List.init 8 ~f:(fun index ->
-      let en, v = composed dir_domain 8 index in
+      let en, v = composed dir_domain index in
       let cur = reg_fb spec ~width:1 ~f:(fun cur -> mux2 en v cur) -- sprintf "pin_dir_raw_%d" index in
       mux2 en v cur)
   in

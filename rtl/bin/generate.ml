@@ -28,16 +28,20 @@ let () =
     Seq.create_exn ~name:Golem.Seq_array.module_name (Golem.Seq_array.create scope)
   in
   let buffer = Buffer.create 65536 in
-  Rtl.output
-    ~database:(Scope.circuit_database scope)
-    ~output_mode:(To_buffer buffer)
-    Verilog
-    circuit;
+  (* The sequencer circuit is emitted first and the chip top last, so the lint pragma below -
+     scoped to the top module's own text by finding it and running to the end of the buffer -
+     covers only the top and not the sequencer's own genuinely-unread bits (SEQ-ENC-008's
+     don't-cares among them). *)
   Rtl.output
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)
     Verilog
     seq_circuit;
+  Rtl.output
+    ~database:(Scope.circuit_database scope)
+    ~output_mode:(To_buffer buffer)
+    Verilog
+    circuit;
   (* The Tiny Tapeout top has fixed ports, some unused by a given wiring (e.g. [ena]).
      Silence unused-signal lint for that module only; design blocks stay fully linted. *)
   let verilog = Buffer.contents buffer in
