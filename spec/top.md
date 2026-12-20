@@ -144,7 +144,9 @@ can be checked, and fail, independently.
 cycles, measured at the `SCK` pad; hence an `SCK` period spans at least 8 `clk` cycles and
 `SCK` does not exceed `clk` / 8 = 6 MHz. A host that presents a shorter level, at any
 frequency and any duty cycle, violates this requirement; Golem is not required to transfer
-correctly when it does.
+correctly when it does. This is not the whole of what the host owes the link:
+`HST-FRM-002` places three further clauses on `CSn` and on `SCK` at `CSn` falling, and carries
+this Statement as its clause 1.
 
 **Acceptance**: a cocotb test drives a host transfer at exactly 4 `clk` cycles per `SCK` level
 and reads back a known register correctly (`HST-MAP-001`'s `ID`); and no check in this directory
@@ -152,8 +154,10 @@ constrains the host's `SCK` waveform beyond the four clauses `HST-FRM-002` place
 this Statement is clause 1 — so nothing checked assumes a longer level, a bounded period or a
 duty cycle.
 
-**Note**: this requirement is `TOP-CLK-004` amended, in its Acceptance only; the Statement, and so
-the bound on the host, is untouched. The clause removed read "the `HST-*` properties are proven
+**Note**: this requirement is `TOP-CLK-004` amended: its Acceptance is rewritten and its Statement
+gains the closing pointer to `HST-FRM-002`, which places no obligation this requirement did not
+already place and exists so that a designer reading `top.md` alone does not take these four cycles
+for the whole contract. The bound on the host is untouched. The clause removed read "the `HST-*` properties are proven
 with `SCK` otherwise free under exactly this Statement as the assumption — each level held for at
 least 4 `clk` cycles — so the assumption admits every `SCK` waveform this Statement declares legal
 and no other", and `hst.md` makes both of its halves wrong. There are no `HST-*` **properties**:

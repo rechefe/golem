@@ -94,7 +94,7 @@ Signals marked *per sequencer* exist once per sequencer; `s` is the sequencer in
 | `host_tx_data` | out | 32 | `FIF-*` | The word a `TXD<s>` window write presents, shared by every sequencer. |
 | `host_tx_push` | out | 1 | `FIF-*` | *Per sequencer.* 1 at the edge at which that word is pushed. |
 | `host_rx_data` | in | 32 | `FIF-*` | *Per sequencer.* The word at the head of the RX FIFO. |
-| `host_rx_pop` | out | 1 | `FIF-*` | *Per sequencer.* 1 at the edge at which the host takes that word. |
+| `host_rx_pop` | out | 1 | `FIF-*` | *Per sequencer.* 1 at one edge per word the host reads, the byte-commit edge of that word's byte index 0 (`HST-FIO-002`). |
 | `pmem_waddr` | out | 8 | `PMM-*` | `{sequencer[2:0], word[4:0]}` — the instruction word a load write is to. |
 | `pmem_wdata` | out | 16 | `PMM-*` | That instruction word. |
 | `pmem_we` | out | 1 | `PMM-*` | 1 at the edge at which it is written. |
@@ -247,8 +247,16 @@ cycle, and Golem is not required to transfer correctly when it does.
 
 **Acceptance**: an obligation on the host and not on Golem, discharged the way `TOP-CLK-004` is —
 by what the checks assume rather than by a property. The `HST-*` checks assume exactly these four
-and no more: every cocotb test in `test/` drives a transfer with all four at their minimum, and no
-property or test constrains the host's waveform beyond them.
+and no more: at least one cocotb test in `test/` drives a transfer with all four at their minimum,
+every cocotb test that drives a host transfer at all presents all four, and no property or test
+constrains the host's waveform beyond them.
+
+**Note**: the first clause is existential and not universal, because a test is free to present a
+clause *wider* than its minimum and one is required to — `HST-RDL-001`'s Acceptance observes the
+turnaround at the fastest legal `SCK` **and at a slower one**, and the slower one holds clause 1's
+levels for more than 4 cycles. What no test may do is present a waveform narrower than the four, or
+assume anything the four do not give; that is the second and third clauses, and the third is the
+half `TOP-CLK-004`'s amended Acceptance keeps.
 
 **Note**: clause 1 **is** `TOP-CLK-004`'s Statement, cited rather than re-decided, and the other
 three are new here; together they are strictly narrower than clause 1 alone. A waveform clause 1
@@ -307,7 +315,9 @@ address, and 1 = read because that is the convention the host's own peripheral l
 ### HST-FRM-005 — A write data byte takes effect at its byte-commit edge
 
 **Statement**: in a transfer with `rw` = 0, each complete data byte is written to the register the
-current address selects, and the write takes effect **at that byte's byte-commit edge**: a register
+current address selects — in so far as that address accepts a write at all, an RO or reserved
+address accepting none (`HST-MAP-002`, `HST-MAP-003`) — and the write takes effect
+**at that byte's byte-commit edge**: a register
 this block holds carries the written value during that cycle, and every strobe this file names for
 that write — `cfg_we`, `irq_host_clr`, `fifo_err_clr`, `host_tx_push`, `pmem_we` — is 1 at that
 edge, unless that address is a window address (`HST-WIN-001`), where the two window strobes are 1
@@ -355,7 +365,8 @@ committed when the transfer ends is discarded the same way: no `host_tx_push` an
 transfer that ends before its command byte is complete does nothing at all, the current address and
 the direction being the command byte's to set (`HST-FRM-004`). Two effects of a truncated transfer
 are not undone, and they are the only two: the bits a read has already placed on `miso`, and a word
-a read of an `RXD<s>` window has already popped (`HST-FIO-002`).
+a read of an `RXD<s>` window popped at its byte index 0 and then did not deliver in full
+(`HST-FIO-002`).
 
 **Acceptance**: a transfer ending after 4 bits of the command byte, and a write transfer ending
 after its command byte plus 12 bits, leave every register, every IRQ flag and both FIFOs of every
@@ -443,8 +454,9 @@ host reading back what it clocked out would otherwise see undefined bits. It is 
 **Statement**: data byte `j` of a read carries the value the addressed register held **during cycle
 `E`**, where `E` is the byte-commit edge of the byte before it — the command byte's for `j` = 0 and
 data byte `j-1`'s otherwise — unless that address is a window address (`HST-WIN-001`), in which
-case the window's own requirement gives the capture: `RXD<s>` captures one 32-bit word at the cycle
-`E` of its byte index 0 and all four of that word's bytes carry that one capture (`HST-FIO-002`).
+case the window's own requirement gives the capture: `RXD<s>` captures one 32-bit word during the
+cycle `E` that precedes its byte index 0, and all four of that word's bytes carry that one capture
+(`HST-FIO-002`), whose pop sits at a later edge than the capture.
 The eight bits the host samples for that byte are that one value. Changes the register makes while
 the byte's own bits are being presented do not reach the host and are not lost: the next read of
 that address returns the value at its own capture cycle.
@@ -744,17 +756,20 @@ instruction word arrives **high byte first**: byte index 0 carries `instr[15:8]`
 carries `instr[7:0]`. At the byte-commit edge of byte index 1, `pmem_wdata` carries that word,
 `pmem_waddr` carries `PMEM_PTR`, and `pmem_we` = 1 at that edge unless `PMEM_PTR[7:5]` is at or
 above `N`, in which case the word is discarded and `pmem_we` stays 0; `PMEM_PTR` advances at that
-same edge either way. A read of `0x71` returns `0x00`, advances no pointer and no byte index, and
-this file provides no read-back of instruction memory. What the memory then does with the word, and
+same edge either way. A read of `0x71` returns `0x00`, asserts no `pmem_we` and advances no
+pointer — its byte index advances as `HST-WIN-001` says, that rule being the same for reads and
+writes — and this file provides no read-back of instruction memory. What the memory then does with the word, and
 what a sequencer whose `PC` addresses a word being rewritten does, is `PMM-*`'s (issue #11); this
 file requires neither `run[s]` = 0 nor `srst[s]` = 1 during a load.
 
 **Acceptance**: one write transfer with command byte `0x70`, then `0x00`, then 64 bytes — the
 address advancing from `PMEM_PTR` to `PMEM_DATA` after the pointer byte (`HST-FRM-006`) and
 holding there — asserts `pmem_we` at exactly 32 edges, each the byte-commit edge of an
-even-numbered data byte of the burst, data byte 0 being the pointer byte, with `pmem_waddr` running
-`0x00` … `0x1F` and `pmem_wdata` carrying each pair of
-bytes high byte first; sequencer 0 then executes that program from address 0 when `run[0]` rises
+even-numbered data byte of the burst, data byte 0 being the pointer byte, with `pmem_waddr` carrying
+`0x00` … `0x1F` in that order and `pmem_wdata` each pair of bytes high byte first, both of them
+**during the cycle before the edge they belong to** — so a design that presented the pointer after
+its advance, rather than before, fails this check; sequencer 0 then executes that program from
+address 0 when `run[0]` rises
 (`SEQ-RST-001`); and the same burst with `PMEM_PTR` = `0x80` asserts `pmem_we` at no edge.
 
 **Note**: one transfer of 66 bytes loads one sequencer, which is why the pointer sits at `0x70` and
@@ -776,7 +791,8 @@ arrives **most significant byte first**: byte index `k` carries bits `31-8k` dow
 the byte-commit edge of byte index 3, `host_tx_data` carries the assembled word and
 `host_tx_push[s]` = 1 at that edge. A push while that FIFO is full is an attempt this block still
 makes: what becomes of the word and which sticky bit it sets is `FIF-*`'s (issue #12,
-`HST-STA-003`). A read of `TXD<s>` returns `0x00` and pushes nothing.
+`HST-STA-003`). A read of `TXD<s>` returns `0x00` and pushes nothing; its byte index advances as
+`HST-WIN-001` says, that rule being the same for reads and writes.
 
 **Acceptance**: a four-byte burst `0x12 0x34 0x56 0x78` to `TXD2` asserts `host_tx_push[2]` = 1 at
 exactly one edge, with `host_tx_data` = `32'h12345678` during the cycle before it and
@@ -786,27 +802,53 @@ exactly one edge, with `host_tx_data` = `32'h12345678` during the cycle before i
 ### HST-FIO-002 — `RXD<s>`, the RX FIFO data window
 
 **Statement**: `RXD<s>` (`0x78 + s`) is an RO window of word length 4 (`HST-WIN-001`). In a
-transfer with `rw` = 1, the word it presents is `host_rx_data[s]` during cycle `E`, where `E` is
-the byte-commit edge of the byte before the word's byte index 0, and `host_rx_pop[s]` = 1 at edge
-`E+1`. Its four bytes carry that word most significant byte first, byte index `k` carrying bits
-`31-8k` down to `24-8k`, and the host samples them under `HST-RDL-002`. A pop of an empty FIFO is
-an attempt this block still makes: what the four bytes then carry and which sticky bit it sets is
-`FIF-*`'s (issue #12). In a transfer with `rw` = 0 the window pops nothing and the write is
-discarded (`HST-MAP-003`).
+transfer with `rw` = 1 two distinct edges govern it:
+
+1. **Capture.** `E` is a byte-commit edge after which the window's byte index is 0: the command
+   byte's byte-commit edge when the command byte addresses `RXD<s>`, the byte-commit edge at which
+   the current address becomes `RXD<s>` (`HST-FRM-006`), or the byte-commit edge of a byte index 3.
+   The word the window presents is `host_rx_data[s]` during cycle `E`; it is held from cycle `E+1`
+   until the next capture, and all four of its bytes carry that one value, most significant byte
+   first — byte index `k` carries bits `31-8k` down to `24-8k`, sampled by the host under
+   `HST-RDL-002`.
+2. **Pop.** `host_rx_pop[s]` = 1 at `C`, the byte-commit edge of that word's **byte index 0**, and
+   at no other edge.
+
+The capture asserts no strobe and changes no FIFO, so a capture at an `E` that no data byte
+follows pops nothing and loses nothing. A pop of an empty FIFO is an attempt this block still
+makes: what the four bytes then carry and which sticky bit it sets is `FIF-*`'s (issue #12). In a
+transfer with `rw` = 0 the window pops nothing and the write is discarded (`HST-MAP-003`).
 
 **Acceptance**: with two words in sequencer 3's RX FIFO, a read burst of 8 data bytes from `RXD3`
 returns both words in order, most significant byte first, and asserts `host_rx_pop[3]` = 1 at
 exactly two edges and `host_rx_pop` = 0 for every other sequencer; reads of `SLVL<3>` before and
-after that transfer differ by two in their high nibble; and a write transfer to `RXD3` asserts no
-pop.
+after that transfer differ by two in their high nibble; a read burst of 4 data bytes from `RXD3`
+asserts `host_rx_pop[3]` = 1 at exactly one edge and a following read burst returns the second
+word, so a host reading whole words loses none; a read transfer whose command byte addresses
+`RXD3` and which ends with no data byte at all asserts no pop; and a write transfer to `RXD3`
+asserts no pop.
 
-**Note**: the word is sampled and popped at the **start** of its four bytes, not at the end, and
-that is forced: the first of the four bytes has to be on `miso` two cycles after the preceding
-byte's last sample cycle (`HST-RDL-001`), so the word has to be read at cycle `E`, and the pop that
-brings the next word to the head cannot be later than the edge after it if the next word is to be at
-the head before its own cycle `E`, 32 bit times further on. The price is the one exception
-`HST-FRM-007` records: a read transfer that ends mid-word has popped a word it did not deliver in
-full, and the host loses it.
+**Note**: the capture and the pop are one byte apart, the next capture three bytes after the pop,
+and no one of the three edges can move. The capture is at cycle `E`
+because the first of the four bytes has to be on `miso` two cycles after the preceding byte's last
+sample cycle (`HST-RDL-001`), which is cycle `E+1`. The pop cannot be at edge `E+1`, where an
+earlier draft of this requirement put it: a strobe at edge `E+1` carries 1 during cycle `E`
+(**Definitions**), and during cycle `E` this block cannot yet know whether a byte index 0 follows
+at all — `csn` still carries 0 (`HST-FRM-002`, clause 3) and the next sample cycle is at least 8
+cycles away (clause 1), so the end of the transfer and a further word are indistinguishable then.
+Byte index 0's own byte-commit edge is the earliest edge at which the question is settled, and it
+is settled by then because all eight of that byte's bits have been sampled. Margin is not the
+constraint either way: `C` is 24 bit times, and so at least 192 cycles (clause 1), before the next
+capture at the byte-commit edge of byte index 3.
+
+**Note**: the price of popping at `C` rather than at the word's end is the one exception
+`HST-FRM-007` records: a read transfer that ends after byte index 0's byte-commit edge and before
+byte index 3's has popped a word it did not deliver in full, and the host loses it. Popping at edge `E+1` would have
+cost strictly more — one undelivered word at the end of *every* read burst that ended on a word
+boundary, the common case — and popping at byte index 3's edge instead would put the pop at the
+very edge of the next word's capture, making the captured value turn on how fast a pop brings the
+next word to the head, which is `FIF-*`'s and which this file deliberately does not specify
+(**What this file does not specify**).
 
 ### HST-ATN-001 — `ATTN_CAUSE`: set while the cause holds, cleared by writing 1
 
@@ -957,9 +999,11 @@ built against either.
 ### The map does not survive `N` > 4
 
 `N` is a build parameter and `PLAN.md` keeps it one, but the addresses above are literals laid out
-for `N` = 4 and no larger. At `N` = 8 the per-sequencer rows alone want 8 status bytes, 8 `SERR`
-bytes, 48 configuration bytes and 16 window addresses, which with the globals, the pin
-configuration and the MAC region is 133 addresses against the 128 a 7-bit address reaches. The
+for `N` = 4 and no larger. At `N` = 8 the per-sequencer rows alone want 16 status bytes — `SSTAT<s>`
+*and* `SLVL<s>`, two per sequencer — 8 `SERR` bytes, 48 configuration bytes and 16 window
+addresses, 88 in all, which with the 6 globals, the 2 program-load addresses, the 7
+pin-configuration addresses and the 32-byte MAC region is 135 addresses against the 128 a 7-bit
+address reaches. The
 7-bit address is the owner's decision (issue #9) and program memory doubles at `N` = 8 in any case,
 so this is recorded rather than designed around. If `N` ever grows, the two escapes are a second
 address bit — a change to the command byte, and so to every host — or a per-sequencer *window*: a
