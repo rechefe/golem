@@ -1432,6 +1432,12 @@ write is at a different edge is the `wait` form, which `SEQ-IRQ-003` places.
 `irq clear i` to 0 at the tick edge it is applied, for every `i`, with the other seven flags
 unchanged at both edges.
 
+**Note**: the values above are one sequencer's write. Where that write falls at the same edge as
+another write of the same flag and the two disagree, the value the flag takes is
+`SEQ-IRQ-004`'s — against `irq_host_clr[i]` — or `SEQ-IRQ-005`'s — against another sequencer —
+and each of those overrides the 0 above for a losing `IRQ clear i`. The instruction is applied
+at its tick edge either way.
+
 ### SEQ-IRQ-003 — The `wait` modifier
 
 **Statement**: an `IRQ` with `clear` = 0 and `wait` = 1 writes `irq_flags[i]` = 1 at its **first
@@ -1500,6 +1506,52 @@ that *clear* a flag, reset aside, are `SEQ-IRQ-002`'s `IRQ clear i` and this req
 who knows PIO would otherwise look for a clear that is not there, and a handoff written in the
 PIO idiom would never release its flag. A two-sequencer handoff written against this file ends
 the waiting side with an explicit `irq clear i`.
+
+**Note**: the conflict this requirement resolves is the host's against a sequencer's.
+`SEQ-IRQ-005` resolves the other one the writer list above admits — two sequencers writing one
+flag at one edge — and reaches the same answer.
+
+### SEQ-IRQ-005 — Set beats clear where two sequencers write one flag at one edge
+
+**Statement**: where two or more of the `N` sequencers write `irq_flags[k]` at one edge and their
+writes disagree — at least one writes 1 and at least one writes 0 — `irq_flags[k]` becomes 1 at
+that edge: the set wins, overriding the 0 that `SEQ-IRQ-002` gives the clearing sequencer's
+`IRQ clear k` at that edge. A write of 1 is an applied `IRQ set k` (`SEQ-IRQ-002`) or the
+first-tick-edge write of an `IRQ set k wait` (`SEQ-IRQ-003`); a write of 0 is an applied
+`IRQ clear k` (`SEQ-IRQ-002`). The outcome is by write value alone: it depends neither on which
+sequencer indices wrote, nor on how many wrote each value, nor on any order among them; a
+sequencer that does not write `irq_flags[k]` at that edge does not take part. This requirement
+decides the flag's value and nothing else at that edge: each instruction that writes it is
+applied as its own requirement requires, with `PC` advancing and its delay beginning
+(`SEQ-EXE-001`).
+
+**Acceptance**: two sequencers reaching an `irq set k` and an `irq clear k` at the same tick edge
+leave `irq_flags[k]` = 1 at that edge, for every `k`, with the clearing sequencer both the
+lower- and the higher-numbered of the two, and with the clearing sequencer's `PC` advancing at
+that edge as it would have with no conflict; the same holds with an `irq set k wait` at its first
+tick edge in place of the `irq set k`, and with a third sequencer clearing `k` at the same edge;
+and the reference model of `SEQ-EXE-006` agrees on every interleaving.
+
+**Note**: this is `SEQ-IRQ-004`'s host-clear-versus-set rule with the host replaced by a second
+sequencer, and it is settled the same way for the reason that requirement's Note gives — a lost
+*set* is a lost handoff and a lost *clear* is one more poll. Where a host clear falls at the same
+edge as both, that requirement and this one give the same answer, 1, so the three-way case needs
+no third rule. Reset cannot join them: a tick edge samples `clear` = 0 (**Definitions**), so no
+write this requirement decides between falls at an edge at which `clear` = 1 was sampled, which
+is where `SEQ-RST-005` writes.
+
+**Note**: by write value and not by sequencer index, which is where this parts company with
+`SEQ-PIN-006`. Two sequencers writing one pin offer two values neither of which dominates, so
+the only deterministic rule there is a fixed index order; two writing one flag offer a handoff
+and its acknowledgement, and that asymmetry decides the value without reference to who wrote it.
+
+**Note**: specified rather than forbidden, for `SEQ-PIN-006`'s reason — `SEQ-EXE-006` admits no
+undefined case, and two programs that reach one flag are loaded independently, so a prohibition
+would not be checkable at run time. What a program sees is that a clear which loses leaves no
+trace: `irq_flags[k]` reads 1 at the next edge, so a sequencer blocked in an `IRQ set k wait`
+(`SEQ-IRQ-003`) or in a `WAIT 0, irq k` (`SEQ-WAI-002`) stays blocked, and the clearing side has
+to clear again. A handoff that cannot tolerate that puts the clear and the set on flags of
+their own, of which there are eight (`SEQ-IRQ-001`).
 
 ### SEQ-PIN-001 — The two pin index spaces
 
