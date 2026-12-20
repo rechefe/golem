@@ -45,6 +45,19 @@ requirement or another one.
 **Reset**: all blocks use a synchronous, active-high `clear`. "After clear" means at every
 edge following an edge at which `clear = 1` was sampled, until the block's state changes.
 
+**The asserting edge is outside that window, and this is the whole of why.** A signal's value at
+edge e is the value a flip-flop reading it captures at edge e (**Timing** above), which is the
+value it carries over the interval ending at edge e. A flip-flop that `clear` resets captures its
+reset value *at* the edge at which `clear = 1` is sampled, so that value is the flip-flop's value
+at edge e+1 — the first edge of the window — and its value at edge e is whatever it was carrying
+when the reset arrived. No design does better: a synchronous reset cannot move a flip-flop's
+output before the edge that loads it. It is the same arithmetic every other requirement in this
+directory is written in — `uart_tx.md`'s `UTX-FRM-001` puts the start bit of a frame accepted at
+edge k on `tx` at edge k+1, not at edge k — and reset is not an exception to it. A reset
+requirement that means to say something about the asserting edge therefore cannot say that the
+state reads its reset value there; what it can say is that nothing reads the state there, which is
+`top.md`'s `TOP-RST-006`.
+
 **emet**: the property language, defined in `emet.md`. A property block is a fenced ```` ```emet ````
 block sitting directly under the requirement it checks; each property in it is named after that
 requirement's ID, and the compiler in `formal/emet/` turns it into the one Verilog monitor that

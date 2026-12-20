@@ -203,6 +203,28 @@ pin is therefore an input out of reset and Golem drives nothing it has not been 
 **Acceptance**: from any state, with `clear = 1` sampled at edge e, `uio_oe = 8'h00` at edge
 e+1 and at every edge after it at which no pin-configuration write has occurred.
 
+**Note**: the window starts at the edge **after** an edge at which `clear = 1` was sampled, and
+excludes the asserting edge itself, here and in `TOP-RST-003`, `TOP-RST-004`, `TOP-RST-005` and
+`TOP-RST-007`. That is not a concession to the pads and not a latency this file charges: a
+flip-flop that `clear` resets captures `0` *at* the edge at which `clear = 1` is sampled, and the
+value it captures at that edge is its value at edge e+1 — "carries during cycle `e`" and "value at
+edge `e+1`" being the same statement (**Definitions**, *Cycle c*; `README.md`, **Timing**). Its
+value *at* edge e is whatever `uio_oe` was carrying when the reset arrived. `README.md`, **Reset**
+states this for the directory, and `TOP-LAT-001`'s output register adds nothing to it in either
+direction: the register this requirement constrains is the one the block that owns the port clears
+(`seq.md`, **Interface**: the register `TOP-LAT-001` requires **is** that block's, with `pin_out`
+and `pin_oe` wired straight to `uio_out`, `uio_oe` and the `uo_out` bits through the mux and the
+pad cells only), so the asserting edge is the same edge at the port as at `pin_oe`, and it is
+outside the window at both.
+
+**Note**: what this leaves unstated at the asserting edge is stated nowhere else either, and that
+is deliberate rather than an omission. `uio_oe` at that edge carries the pre-reset value, which
+depends on what the design was doing, and no requirement in this directory constrains it; a trace
+anchor is what keeps a checker away from it (`SEQ-RST-006`, `uart_tx.md`'s `UTX-RST-002`), not a
+value requirement. A requirement asserting `uio_oe = 8'h00` at the asserting edge would be
+unsatisfiable by any synchronous reset, which is why this window and `TOP-RST-003` to
+`TOP-RST-005` and `TOP-RST-007`'s are not widened to reach it.
+
 **Note**: Tiny Tapeout forces no value on `uio_oe`, and an unselected tile's pins float. The
 reset value has to be a requirement or it is an accident of whatever the RTL happens to do.
 
@@ -213,6 +235,9 @@ and it stays so until a sequencer drives a pin or a `SEQ-*` pin-configuration wr
 
 **Acceptance**: as `TOP-RST-002`, for `uio_out`.
 
+**Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
+Note gives.
+
 ### TOP-RST-004 — `ATTN` is low after reset
 
 **Statement**: at every edge after an edge at which `clear = 1` was sampled, `uo_out[0]`
@@ -221,6 +246,10 @@ no attention.
 
 **Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[0] = 0` at edge e+1
 and at every edge after it until the first `ATTN` cause fires.
+
+**Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
+Note gives. The register is `FIF-*`'s (issue #12), which has no spec yet, so for this pin the
+window is stated here and nowhere else until that block arrives.
 
 ### TOP-RST-005 — MISO is low after reset
 
@@ -231,21 +260,37 @@ its idle value.
 **Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[3] = 0` at edge e+1
 and at every edge after it at which `CSn` has not been low since the reset.
 
+**Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
+Note gives. The register is `HST-*`'s (issue #9), so this pin stands with `ATTN` rather than with
+`uio_out`: stated here and nowhere else until that block arrives.
+
 ### TOP-RST-006 — The synchroniser chains carry no required value at reset
 
 **Statement**: the flip-flops of the synchroniser chains (`TOP-SYN-001`) are the one state in
 this file with no required reset value: `clear` may or may not be wired to the stages of a
 protocol pin's chain and no requirement in this directory depends on which. The `rst_n` chain's
 two stages take no reset at all, because they are the source of `clear` and cannot be reset by
-it. Consequently the core's view of a protocol input pin during the first `d` cycles after an
-edge at which `clear = 1` was sampled is a pad value sampled *before* that edge, a power-up
+it. Consequently the core's view of a protocol input pin during cycles `e` through `e + d - 1`,
+for an edge `e` at which `clear = 1` was sampled — the first of those being the cycle that begins
+at the asserting edge itself — is a pad value sampled *before* that edge, a power-up
 value, or — where `clear` is wired to the stages — the value that reset loads into them, and no
 requirement in this file constrains it.
 
 **Acceptance**: no `TOP-*` property constrains the value of a synchroniser stage; no `TOP-*`
-property reads a protocol input pin's synchronised value during the first `d` cycles after an
-edge at which `clear = 1` was sampled; and in the synthesised netlist neither stage of the
-`rst_n` chain has a connected set, reset or clock-enable pin.
+property reads a protocol input pin's synchronised value during cycles `e` through `e + d - 1`
+for an edge `e` at which `clear = 1` was sampled; and in the synthesised netlist neither stage of
+the `rst_n` chain has a connected set, reset or clock-enable pin.
+
+**Note**: this is the same `d` cycles it always was, and the range is written out because this is
+the one requirement here that says anything at all about the asserting edge — it is a carve-out
+rather than a value, and it reaches that edge where `TOP-RST-002` to `TOP-RST-005` and
+`TOP-RST-007` cannot. Counting it from the asserting edge is what the arithmetic requires: with
+`d` = 2 and `clear` sampled at edge `e`, the core's view during cycle `e` is the second stage's
+capture at edge `e`, which is the pad's value during cycle `e-2`, and its view during cycle `e+1`
+is the pad's during cycle `e-1` — both from before the asserting edge; only from cycle `e+2` is
+the view a function of the pad at or after it. `seq.md`'s `SEQ-PIN-011` already reads the
+carve-out as "cycles `e` to `e + d - 1`", and writing the range out here is what makes that
+reading exact rather than inferred.
 
 **Note**: every other piece of state here has its reset value pinned down as a requirement
 (`TOP-RST-002` … `TOP-RST-005` and `TOP-RST-007`, which between them cover every bit of every
@@ -393,6 +438,12 @@ its encoding are `SEQ-*`.
 cycle c is read by the core during cycle c+2, and with depth 1 selected during cycle c+1
 (`TOP-LAT-002`); after reset and before any configuration write, every one of them behaves as
 depth 2. What happens *at* a change of depth is `TOP-SYN-004`, not this requirement.
+
+**Note**: the depth sentence is a reset-value clause and takes `TOP-RST-002`'s window, the
+asserting edge excluded and for the reason its first Note gives: the field that selects the depth
+is a flip-flop `clear` resets (`SEQ-RST-003`), so it reads the depth-2 encoding from the edge
+after the asserting edge and not at that edge itself. The stages that depth selects take no reset
+value from this; they are `TOP-RST-006`'s.
 
 **Note**: depth 1 exists because of the round trip. A pin whose far end is clocked by an `SCK`
 or `SWCLK` that Golem itself drives is not free-running against `clk`, and one stage of
