@@ -9,7 +9,7 @@ SBY_JOBS  := $(wildcard formal/*.sby)
 
 all: ci
 
-ci: rtl unit check-generated sim formal
+ci: rtl unit check-generated emet-test emet check-emet-generated seq-model-test sim formal
 
 # Build the Hardcaml design and regenerate the Verilog Tiny Tapeout consumes.
 rtl:
@@ -31,6 +31,30 @@ check-generated: rtl
 sim:
 	cd test && $(MAKE) clean && $(MAKE)
 	@! grep -q failure test/results.xml || { echo "error: cocotb failures, see test/results.xml" >&2; exit 1; }
+
+# emet (issue #50): compile spec/ to formal/emet/generated/, then fail if that left the committed
+# tree different. `git status --porcelain`, not `git diff`, so a monitor for a new unit (an
+# untracked file) counts too. Runs before sim and formal, which both read the generated files.
+EMET_GEN := formal/emet/generated
+
+emet:
+	python3 formal/emet/compile.py
+
+check-emet-generated: emet
+	@if [ -n "$$(git status --porcelain -- $(EMET_GEN))" ]; then \
+	  git status --porcelain -- $(EMET_GEN); \
+	  echo "error: $(EMET_GEN) is stale; run make emet and commit the result" >&2; exit 1; \
+	fi
+
+# The emet compiler's own tests. Two of them run iverilog on the formal branch, which needs the
+# OSS CAD Suite's Icarus, not ubuntu's, so CI runs this in the formal job.
+emet-test:
+	python3 -m pytest formal/emet/test -q
+
+# The executable reference model of spec/seq.md (issue #126) and its tests, pure Python.
+seq-model-test:
+	@if [ -f test/test_seq_model.py ]; then python3 -m pytest test/test_seq_model.py -q; \
+	else echo "seq-model-test: test/test_seq_model.py is not on this branch yet"; fi
 
 # Every SymbiYosys job; each .sby lists its own tasks (prove, cover, ...).
 formal:

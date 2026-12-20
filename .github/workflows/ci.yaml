@@ -73,6 +73,9 @@ jobs:
       - name: Install cocotb
         run: pip install -r test/requirements.txt
 
+      - name: Reference model tests (spec/seq.md)
+        run: make seq-model-test
+
       - name: cocotb tests
         run: make sim
 
@@ -97,6 +100,14 @@ jobs:
           # Authenticated release lookup: shared runner IPs hit the unauthenticated API limit.
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # emet (issue #50): the compiler's tests need this job's Icarus (see Makefile), and the
+      # recompile check must pass before anything reads formal/emet/generated/.
+      - name: emet compiler tests
+        run: python3 -m pip install pytest && make emet-test
+
+      - name: emet output is up to date
+        run: make check-emet-generated
+
       - name: SymbiYosys (prove + cover)
         run: make formal
 
@@ -108,3 +119,5 @@ jobs:
           path: |
             formal/*/engine_*/*.vcd
             formal/*/logfile.txt
+            formal/emet/generated/*/engine_*/*.vcd
+            formal/emet/generated/*/logfile.txt
