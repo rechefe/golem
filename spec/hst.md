@@ -850,6 +850,13 @@ very edge of the next word's capture, making the captured value turn on how fast
 next word to the head, which is `FIF-*`'s and which this file deliberately does not specify
 (**What this file does not specify**).
 
+**Note**: what the three edges ask of `FIF-*` is one bound and no more — that a pop at edge `C`
+has brought the next word to `host_rx_data[s]` by the next capture cycle, which is 24 bit times
+and so at least 192 `clk` cycles later (`HST-FRM-002`, clause 1). The Acceptance above is what
+checks it, a burst that returns two words in order being false if the head arrives late. Nothing
+in this file needs a pop answered faster than that, and what buys the 24 bit times is exactly that
+a word's pop sits three bytes before the *next* word's capture (issue #12).
+
 ### HST-ATN-001 — `ATTN_CAUSE`: set while the cause holds, cleared by writing 1
 
 **Statement**: `ATTN_CAUSE` (`0x13`) is W1C and this block holds it. Bit `i` becomes 1 at any edge
