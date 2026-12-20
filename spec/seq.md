@@ -1433,10 +1433,11 @@ write is at a different edge is the `wait` form, which `SEQ-IRQ-003` places.
 unchanged at both edges.
 
 **Note**: the values above are one sequencer's write. Where that write falls at the same edge as
-another write of the same flag and the two disagree, the value the flag takes is
-`SEQ-IRQ-004`'s — against `irq_host_clr[i]` — or `SEQ-IRQ-005`'s — against another sequencer —
-and each of those overrides the 0 above for a losing `IRQ clear i`. The instruction is applied
-at its tick edge either way.
+another write of the same flag and the two disagree, the value the flag takes is that
+requirement's: `SEQ-IRQ-004` against `irq_host_clr[i]`, which keeps the 1 above for an
+`IRQ set i` rather than overriding anything — an `IRQ clear i` writes the 0 the host clear does
+and the two never disagree — and `SEQ-IRQ-005` against another sequencer, which does override
+the 0 above for a losing `IRQ clear i`. The instruction is applied at its tick edge either way.
 
 ### SEQ-IRQ-003 — The `wait` modifier
 
@@ -1484,19 +1485,29 @@ it, and `SEQ-EXE-001`'s first Note names both exceptions.
 ### SEQ-IRQ-004 — The host clears IRQ flags too
 
 **Statement**: `irq_flags[k]` becomes 0 at any edge at which `irq_host_clr[k]` is 1. Where a
-sequencer's `IRQ set k` and `irq_host_clr[k]` coincide at one edge, the flag becomes 1: the
-sequencer's set wins. The writers of `irq_flags[k]` are exactly these five: `irq_host_clr[k]`
-here, `SEQ-IRQ-002`'s `IRQ set k` and its `IRQ clear k`, the first-tick-edge write of an
-`IRQ set k wait` (`SEQ-IRQ-003`), and reset (`SEQ-RST-005`). No other writer exists, and in
-particular no instruction clears a flag as a side effect of having waited on it.
+sequencer's write of 1 to `irq_flags[k]` — an applied `IRQ set k` (`SEQ-IRQ-002`) or the
+first-tick-edge write of an `IRQ set k wait` (`SEQ-IRQ-003`) — and `irq_host_clr[k]` coincide at
+one edge, the flag becomes 1: the sequencer's set wins. The writers of `irq_flags[k]` are
+exactly these five: `irq_host_clr[k]` here, `SEQ-IRQ-002`'s `IRQ set k` and its `IRQ clear k`,
+the first-tick-edge write of an `IRQ set k wait` (`SEQ-IRQ-003`), and reset (`SEQ-RST-005`). No
+other writer exists, and in particular no instruction clears a flag as a side effect of having
+waited on it.
 
 **Acceptance**: a host clear drops each flag at the edge it is asserted; a simultaneous
-`irq set k` and host clear of the same `k` leaves the flag 1, in the RTL and in the reference
-model of `SEQ-EXE-006`.
+`irq set k` and host clear of the same `k` leaves the flag 1, and so does a host clear of `k` at
+the first tick edge of an `irq set k wait`, in the RTL and in the reference model of
+`SEQ-EXE-006`.
 
 **Note**: set-wins rather than clear-wins because a lost *set* is a lost handoff and a lost
 *clear* is one more poll. The register map that drives `irq_host_clr`, and whether a host read
 clears, is `HST-*` (issue #9).
+
+**Note**: the set that wins is either kind of write of 1, because the wait form's write is a
+write of 1 at an edge like any other and the reason above does not distinguish them: a host clear
+that lands on the first tick edge of an `IRQ set k wait` leaves the flag 1 and leaves no trace,
+so it does not release that instruction — which `SEQ-IRQ-003` requires to be blocked at that edge
+whatever the flag held in any case — and the host clears again. The whole of this clause is what
+`SEQ-IRQ-005` restates with a second sequencer in the host's place.
 
 **Note**: "no other writer exists" settles a question the RP2040 PIO answers the other way, and
 it is a fifth departure from it on top of the four the study's `summary.md` names: `WAIT 1, irq i`
@@ -1521,16 +1532,19 @@ first-tick-edge write of an `IRQ set k wait` (`SEQ-IRQ-003`); a write of 0 is an
 `IRQ clear k` (`SEQ-IRQ-002`). The outcome is by write value alone: it depends neither on which
 sequencer indices wrote, nor on how many wrote each value, nor on any order among them; a
 sequencer that does not write `irq_flags[k]` at that edge does not take part. This requirement
-decides the flag's value and nothing else at that edge: each instruction that writes it is
-applied as its own requirement requires, with `PC` advancing and its delay beginning
-(`SEQ-EXE-001`).
+decides the flag's value at that edge and nothing else: every instruction that writes it is
+applied, or blocked, exactly as its own requirement requires — an applied `IRQ` advances `PC`
+and begins its delay (`SEQ-EXE-002`, `SEQ-EXE-003`), and an `IRQ set k wait` is still blocked at
+its own first tick edge whatever the flag held and whatever value this requirement gives it
+(`SEQ-IRQ-003`).
 
 **Acceptance**: two sequencers reaching an `irq set k` and an `irq clear k` at the same tick edge
 leave `irq_flags[k]` = 1 at that edge, for every `k`, with the clearing sequencer both the
 lower- and the higher-numbered of the two, and with the clearing sequencer's `PC` advancing at
-that edge as it would have with no conflict; the same holds with an `irq set k wait` at its first
-tick edge in place of the `irq set k`, and with a third sequencer clearing `k` at the same edge;
-and the reference model of `SEQ-EXE-006` agrees on every interleaving.
+that edge as it would have with no conflict; the same flag value holds with an `irq set k wait`
+at its first tick edge in place of the `irq set k`, where that sequencer's `pc` instead holds
+with `stall[2]` = 1 at that edge, and with a third sequencer clearing `k` at the same edge; and
+the reference model of `SEQ-EXE-006` agrees on every interleaving.
 
 **Note**: this is `SEQ-IRQ-004`'s host-clear-versus-set rule with the host replaced by a second
 sequencer, and it is settled the same way for the reason that requirement's Note gives — a lost
