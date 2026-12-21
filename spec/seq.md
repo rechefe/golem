@@ -2341,10 +2341,11 @@ that window's last edge gives it — rather than one edge later. A single assert
 enough: the window it opens is the one edge after it, which is that same first `srst` = 0 edge.
 
 **Note**: both ends are scoped to the run that opened the window, and never to the trace, because
-a trace may reset a sequencer more than once — `SEQ-EXE-006`'s Acceptance randomises exactly that.
-Take `srst` sampled 1 at edges 5 and 7 and 0 at edges 6 and 8. There are two runs and two
-one-edge windows, {6} and {8}: `PC` = `5'd0` at edges 6 and 8, and nothing is required of it at 5
-or 7. Read with a trace-global end the same sentence would name one edge for both runs and be
+a trace may reset a sequencer more than once: nothing in this file bounds the number of runs, and
+`SEQ-EXE-006`'s Acceptance randomises the input traces its `srst` lives in. Take `srst` sampled 1
+at edges 5 and 7 and 0 at edges 6 and 8. There are two runs and two one-edge windows, {6} and
+{8}: `PC` = `5'd0` at edges 6 and 8, and nothing is required of it at 5 or 7. Read with a
+trace-global end the same sentence would name one edge for both runs and be
 wrong either way — ending at edge 6 drops a window the design does meet, and stretching from 6 to
 8 as one window would demand `PC` = `5'd0` at edge 7, where a conforming design has `PC` = 1
 because edge 6 was a tick edge applying the instruction at address 0.
