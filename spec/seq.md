@@ -40,7 +40,8 @@ This file owns:
 
 - the instruction word, the eight opcodes, and every operand field;
 - the architectural state of one sequencer — `PC`, `X`, `Y`, `OSR`, `ISR` and their shift
-  counters — and its reset values;
+  counters — and its reset values, under `clear` and under the per-sequencer `srst`
+  (`SEQ-RST-007`);
 - the per-sequencer configuration registers that map instructions onto pins, and the per-pin
   modes of the protocol pin array, with their encodings and reset values;
 - the synchroniser chains of the thirteen protocol input bits, the depth selection
@@ -57,7 +58,7 @@ It does **not** own, and names only across an interface:
 | `TOP-*` | `top.md`     | The pads, the clock, `clear`, `L_out`, `L_in`, `L_rt`. |
 | `PMM-*` | issue #11    | Instruction memory: 32 words × 16 bits per sequencer, read combinationally at `PC`, the load path, park-and-reload. |
 | `FIF-*` | issue #12    | The TX and RX FIFOs, backpressure, the status bits (`parked`, `stalled` and why, levels, sticky overflow and underflow) and `ATTN`. |
-| `HST-*` | issue #9     | The host SPI link and the register map the configuration registers below are written through, including each one's address and the per-sequencer `run` control. |
+| `HST-*` | issue #9     | The host SPI link and the register map the configuration registers below are written through, including each one's address and the per-sequencer `run` and `srst` controls. |
 | `MAC-*` | issue #13    | The six MAC-assist units: the tick generator that drives `tick_en`, the stuffer that stalls it, the CRC whose register `MOV` reads, the eight MAC flags, the `maccfg` bits and the deadline timer. |
 
 ## Parameters and named constants
@@ -91,7 +92,11 @@ designer and a verifier need in order to read the same requirement the same way.
 signals are partitioned into Hardcaml modules is the designer's lane.
 
 Signals marked *per sequencer* exist once per sequencer; `s` is the sequencer index, `0` to
-`N-1`.
+`N-1`, and for those signals the width in this table is the width of **one sequencer's copy**. A
+signal not so marked is shared by the whole block and carries its whole width here, `pin_out` 14
+bits and `irq_flags` 8. So a peer that bundles the `N` copies of a per-sequencer signal into a
+single port — `HST-*` does, for `run` and for `srst` (issue #9) — declares that port `N` bits wide
+for a signal of width 1 here, and the two tables agree rather than disagree.
 
 | Signal | Dir | Width | Peer | Description |
 |--------|-----|-------|------|-------------|
@@ -103,6 +108,7 @@ Signals marked *per sequencer* exist once per sequencer; `s` is the sequencer in
 | `pc` | out | 5 | `PMM-*` | *Per sequencer.* The instruction address. |
 | `instr` | in | 16 | `PMM-*` | *Per sequencer.* The instruction word stored at `pc`, read combinationally. |
 | `run` | in | 1 | `HST-*` | *Per sequencer.* 1 = the sequencer retires instructions (`SEQ-EXE-005`). |
+| `srst` | in | 1 | `HST-*` | *Per sequencer.* 1 = the sequencer is held in reset and applies no instruction (`SEQ-RST-007`). Its register is `HST-*`'s, as `run`'s is (`HST-CTL-002`, issue #9), so this file states the architectural effect and `HST-*` carries the register's own reset check. |
 | `tick_en` | in | 1 | `MAC-*` | *Per sequencer.* 1 = this edge is a tick edge (`SEQ-EXE-001`). |
 | `stall` | out | 4 | `FIF-*` | *Per sequencer.* The stall cause, one bit per cause: `stall[0]` tick, `stall[1]` delay, `stall[2]` wait, `stall[3]` fifo (`SEQ-EXE-004`). |
 | `tx_data` | in | 32 | `FIF-*` | *Per sequencer.* The word at the head of the TX FIFO. |
@@ -192,8 +198,9 @@ LSB-first, both thresholds 32 and both automatic transfers off.
 
 - *Edge e*, *value at edge e*, *cycle c*, *pad*: as `README.md` and `top.md`, "Definitions"
   define them for `clk`. `clock` here is that `clk` (`TOP-CLK-001`).
-- *Tick edge* of sequencer `s`: an edge at which `clear = 0`, `run = 1` and `tick_en = 1` are
-  all sampled. Ticks are counted in tick edges and never in cycles; where the tick generator
+- *Tick edge* of sequencer `s`: an edge at which `clear = 0`, `srst = 0`, `run = 1` and
+  `tick_en = 1` are all sampled; `srst = 0` is a conjunct of this term and is stated nowhere else
+  (`SEQ-RST-007`). Ticks are counted in tick edges and never in cycles; where the tick generator
   holds `tick_en` at 1, a tick edge is every edge and a tick is one cycle.
 - *Presented instruction*: the instruction word `instr` carries while `pc` holds the
   sequencer's `PC`. The read is combinational (`PMM-*`), so the presented instruction is a
@@ -338,8 +345,8 @@ seven ticks that follow, which is `uart.md`'s 8-tick start bit.
 
 ### SEQ-EXE-004 — The four stall causes, and no fifth
 
-**Statement**: at every edge at which `clear = 0` and `run = 1` are sampled and no instruction
-is applied, exactly one bit of `stall` is 1, and it is the first of these that holds:
+**Statement**: at every edge at which `clear = 0`, `srst = 0` and `run = 1` are sampled and no
+instruction is applied, exactly one bit of `stall` is 1, and it is the first of these that holds:
 
 | Bit | Cause | Holds when |
 |-----|-------|-----------|
@@ -348,8 +355,8 @@ is applied, exactly one bit of `stall` is 1, and it is the first of these that h
 | `stall[2]` | wait | The presented instruction is a `WAIT` whose condition is false (`SEQ-WAI-002`), or an `IRQ` with `wait` = 1 at its own first tick edge or whose flag has not been cleared since (`SEQ-IRQ-003`). |
 | `stall[3]` | fifo | The presented instruction is a blocking FIFO access that cannot proceed (`SEQ-FIO-002`, `SEQ-FIO-003`, `SEQ-OUT-004`, `SEQ-REG-006`). |
 
-At every edge at which an instruction is applied, and at every edge at which `clear = 1` or
-`run = 0` is sampled, `stall = 4'b0000`. No other condition stops a
+At every edge at which an instruction is applied, and at every edge at which `clear = 1`,
+`srst = 1` or `run = 0` is sampled, `stall = 4'b0000`. No other condition stops a
 sequencer: there is no fetch stall, no pipeline bubble, no memory wait state and no
 arbitration between sequencers for a pin or a MAC unit.
 
@@ -361,7 +368,8 @@ ticks or because the stuffer is stalling it (`MAC-STF-001`). The sequencer canno
 apart, which is why one bit covers both.
 
 **Acceptance**: over a directed cocotb test that reaches each of the four causes and over a
-randomised one, `stall` is one-hot at every edge at which the sequencer is running and applies
+randomised one, `stall` is one-hot at every edge at which the sequencer is running, is not held
+in reset (`SEQ-RST-007`) and applies
 no instruction, zero at every other edge, and the bit set is the first one in the table
 above whose condition holds; and no trace of the reference model of `SEQ-EXE-006` stops a
 sequencer for any other reason. The `stalled` status bit a host reads is `FIF-*` (issue #12) and
@@ -374,6 +382,17 @@ from the tick divider's ordinary gaps between ticks, and one bit covers both. Th
 the table is the split of "an explicit `delay`/`WAIT`" into its two halves, which are observable
 apart and have different causes: a delay is the program's own arithmetic and a `WAIT` is the
 far end's.
+
+**Note**: `srst` sits in both clauses of the Statement exactly where `clear` does, because it is
+the per-sequencer mirror of it (`SEQ-RST-007`): a sequencer held in reset is reset, not stalled.
+Without the conjunct the one-hot clause would be false at an edge at which `srst` = 1 and
+`run` = 1 are both sampled, and one program is enough to show it: with `tick_en` = 1, no delay
+outstanding (`SEQ-RST-007`) and a non-blocking instruction at address 0 — the instruction such an
+edge presents, since that `PC` is 0 — no row of the table holds there, so the table would owe a
+stall bit for a sequencer that is not stalled, or a fifth cause the first sentence of this
+Statement's last paragraph denies. Some programs do satisfy a row at such an edge — a blocking
+FIFO access at address 0 satisfies `stall[3]`'s — and that is beside the point: the clause is
+false of the design as soon as one program falsifies it.
 
 **Note**: the priority order is what makes the one-hot true rather than merely intended. A
 `WAIT` whose condition is false during a gap between ticks satisfies two rows at once, and
@@ -400,15 +419,16 @@ candidate answers and what each costs, exactly as the delay field is escalated a
 
 **Statement**: at every edge at which sequencer `s`'s `run = 0` or `clear = 1` is sampled, no
 instruction of sequencer `s` is applied: that sequencer's `PC`, `X`, `Y`, `OSR`, `ISR` and both
-shift counters hold, **reset aside** (`SEQ-RST-001`, `SEQ-RST-002`); it writes no pin value and
-no pin direction through any of its groups —
+shift counters hold, **reset aside** (`SEQ-RST-001`, `SEQ-RST-002`, `SEQ-RST-007`); it writes no
+pin value and no pin direction through any of its groups —
 `OUT`, `SET` and side-set alike — so it does not take part in `SEQ-PIN-006`'s resolution at that
 edge; its `tx_pop` and `rx_push` are 0; it writes no bit of `irq_flags`; and its `maccfg_we`
 is 0.
 `SEQ-RST-001` requires `run` to be 0 out of reset and leaves the check with `HST-*`, so a
 sequencer runs nothing until the host starts it.
 
-**Acceptance**: with a program loaded in sequencer `s` and that sequencer's `run` = 0, its `pc`,
+**Acceptance**: with a program loaded in sequencer `s` and that sequencer's `run` = 0 and
+`srst` = 0, its `pc`,
 `tx_pop`, `rx_push` and `maccfg_we` are unchanged over an arbitrary number of edges whatever its
 `instr`, `tick_en` and `prot_in` do; and its `pc` first changes at the first tick edge after its
 `run` rises. For the three shared ports the check is run two ways: with every other sequencer's
@@ -420,20 +440,23 @@ and the `parked` status that reports it, are `HST-*` (issue #9) and `FIF-*` (iss
 
 **Note**: "reset aside" names what the hold is about — the effects of an instruction, not the
 reset of the block. An edge at which `clear = 1` is sampled falls in this requirement's trigger,
-and in `SEQ-RST-001`'s and `SEQ-RST-002`'s too, which put that sequencer's `PC` at `5'd0` and its
-`X`, `Y`, `OSR`, `ISR` and both shift counters at their reset values at that very edge whatever
-`run` carries; the reset is what decides such an edge, and a parked sequencer the host then
-resets does restart at address 0. Without the carve-out the two would contradict each other: a
-hold says `PC` keeps the value it had and a synchronous reset says it captures 0, and no design
-satisfies both from a non-zero `PC`. The carve-out is confined to the register-hold clause — "no
+and so does an edge at which that sequencer's `srst = 1` is sampled whenever its `run` = 0 falls
+there too. The hold decides what such a register carries at the edge *after* that one — an
+instruction applied at edge `e` is what would change it there — and that is the first edge of
+every reset window in this file: `SEQ-RST-001`, `SEQ-RST-002` and `SEQ-RST-007` put `PC` at
+`5'd0` and `X`, `Y`, `OSR`, `ISR` and both shift counters at their reset values at edge `e+1`
+whatever `run` carries. Without the carve-out the two contradict each other outright: a hold says
+`PC` keeps the value it had and a synchronous reset says it captures 0, and no design satisfies
+both from a non-zero `PC`. The reset is what decides such an edge, and a parked sequencer the host
+then resets does restart at address 0. The carve-out is confined to the register-hold clause — "no
 instruction is applied" and the pin, FIFO, `irq_flags` and `maccfg_we` clauses stand at a `clear`
-edge exactly as they stand at a `run = 0` edge, and no reset requirement writes any of those
-*through* sequencer `s`: `SEQ-RST-004` and `SEQ-RST-005` are writers of `pin_out`, `pin_oe` and
-`irq_flags` in their own right, which is not this sequencer taking part in `SEQ-PIN-006`'s
+or `srst` edge exactly as they stand at a `run = 0` edge, and no reset requirement writes any of
+those *through* sequencer `s`: `SEQ-RST-004` and `SEQ-RST-005` are writers of `pin_out`, `pin_oe`
+and `irq_flags` in their own right, which is not this sequencer taking part in `SEQ-PIN-006`'s
 resolution or setting a flag. For `irq_flags` that standing is explicit — `SEQ-IRQ-004` names reset
 as one of exactly five writers. For the pins it is a reading rather than an enumeration:
 `SEQ-PIN-012` holds a pin "until another write reaches that pin" and names reset nowhere, and
-`SEQ-RST-004`'s is such a write — the reading every edge after a `clear` edge already forces.
+`SEQ-RST-004`'s is such a write — the reading every edge of a `clear` window already forces.
 
 **Note**: every clause is scoped to the one sequencer the requirement is about, because `run` is
 per sequencer (Interface) while `pin_out`, `pin_oe` and `irq_flags` are shared ports of the whole
@@ -455,8 +478,8 @@ every sequencer, so out of reset no sequencer is a writer of either port.
 **Statement**: in a trace `SEQ-RST-006` admits, the sequence of values on `pin_out` and `pin_oe`
 **at every edge after edge 1** is a function of every sequencer's program in instruction memory
 and configuration registers, of the per-pin configuration, and of `clear`, every sequencer's
-`run`, `tick_en`, `prot_in`, FIFO interface and MAC inputs, and `irq_host_clr`, and of nothing
-else. Two runs of the block, **each a trace `SEQ-RST-006` admits**, that agree on all of those at
+`run`, `srst`, `tick_en`, `prot_in`, FIFO interface and MAC inputs, and `irq_host_clr`, and of
+nothing else. Two runs of the block, **each a trace `SEQ-RST-006` admits**, that agree on all of those at
 every edge agree on `pin_out` and `pin_oe` at every edge after edge 1. No instruction's timing
 depends on a value this file does not name, on the history of another sequencer except through
 `irq_flags`, or on arbitration.
@@ -468,7 +491,8 @@ after edge 1 at which `rx_push` is 1, over a set of programs that
 between them execute every opcode, every `JMP` condition, every destination and source of the
 tables below and every stall cause, and over randomised programs, configurations and input
 traces, `clear` asserted mid-instruction and mid-stall among them (`SEQ-RST-001` to
-`SEQ-RST-005`). Every trace in that set begins as `SEQ-RST-006` requires, and the model and the
+`SEQ-RST-005`) and one sequencer's `srst` asserted mid-instruction and mid-stall while the others
+run (`SEQ-RST-007`). Every trace in that set begins as `SEQ-RST-006` requires, and the model and the
 RTL are compared from edge 2 on.
 
 **Note**: `rx_data` is compared at the edges at which `rx_push` is 1 and not at every edge,
@@ -608,9 +632,9 @@ the side-set write of `SEQ-PIN-004` takes place at tick edge `k + d + 1` — the
 first tick edge — whether or not the instruction is blocked there, and at that edge only. A
 blocked instruction does not repeat its side-set write at the later tick edges it spends
 blocked. An instruction at `SIDE_WIDTH` = 0 writes no side-set. For an instruction that has no
-predecessor at this `PC` — the first after `run` rises, and the one at a `PC` the deadline
-timer loaded (`MAC-TMR-001`) — "its first tick edge" is the first tick edge at which it is the
-presented instruction.
+predecessor at this `PC` — the first after `run` rises, the first after `srst` falls
+(`SEQ-RST-007`), and the one at a `PC` the deadline timer loaded (`MAC-TMR-001`) — "its first tick
+edge" is the first tick edge at which it is the presented instruction.
 
 **Acceptance**: `pull block side 1` on an empty TX FIFO drives the side-set pins at its first
 tick edge and holds them for the whole stall, changing them at no later edge of it; and the
@@ -847,9 +871,9 @@ splits the field at all.
 
 **Statement**: each sequencer has a 5-bit program counter `PC`, driven to `PMM-*` on `pc`. It
 addresses the sequencer's own 32 instruction words and no other sequencer's. It is written only
-by `SEQ-EXE-002`, by `SEQ-JMP-001`, by reset (`SEQ-RST-001`) and by the deadline timer's trap
-(`MAC-TMR-001`, issue #13); no instruction in this file reads it as data and none computes a
-target from it.
+by `SEQ-EXE-002`, by `SEQ-JMP-001`, by reset (`SEQ-RST-001`, `SEQ-RST-007`) and by the deadline
+timer's trap (`MAC-TMR-001`, issue #13); no instruction in this file reads it as data and none
+computes a target from it.
 
 **Acceptance**: `pc` is 5 bits wide in the generated Verilog, each sequencer's `pc` addresses
 its own instruction memory, and no `SEQ-*` instruction writes `PC` with a value that is not the
@@ -859,7 +883,7 @@ increment of `SEQ-EXE-002` or the `addr` field of `SEQ-JMP-001`.
 
 **Statement**: each sequencer has two 32-bit scratch registers `X` and `Y`. They are written by
 `SET` (`SEQ-SET-001`), by `OUT` (`SEQ-OUT-003`), by `MOV` (`SEQ-MOV-003`), by the post-decrement
-of `JMP x--` (`SEQ-JMP-003`) and by reset (`SEQ-RST-002`), and by nothing else. They are read by
+of `JMP x--` (`SEQ-JMP-003`) and by reset (`SEQ-RST-002`, `SEQ-RST-007`), and by nothing else. They are read by
 `IN` (`SEQ-IN-002`), by `MOV` (`SEQ-MOV-002`) and by the four `JMP` conditions that name them
 (`SEQ-JMP-002`). There is no third scratch register, no stack and no data memory.
 
@@ -894,7 +918,8 @@ words.
 counter `isc` holding 0 to 32. `isc` counts the bits shifted into `ISR` since it was last
 emptied: a `PUSH` that is not suppressed by `iffull` (`SEQ-FIO-002`, `SEQ-FIO-004`), an autopush
 (`SEQ-REG-006`) and a `MOV isr, …` (`SEQ-MOV-003`) set it to 0, and an `IN …, n` sets it to
-`min(isc + n, 32)`. `ISR` shifts in the direction `ISR_DIR` selects.
+`min(isc + n, 32)`. `ISR` shifts in the direction `ISR_DIR` selects, bit for bit as
+`SEQ-IN-001` states.
 
 **Acceptance**: after a sequence of `IN null, n` and a `PUSH`, `rx_data` holds the shifted
 value at both `ISR_DIR` values and `isc` is 0 again; `isc` never exceeds 32.
@@ -1148,14 +1173,33 @@ instruction's. Nothing here times out.
 
 **Statement**: opcode `3'd2`. `src` = `instr[7:5]` selects the source (`SEQ-IN-002`) and `n` =
 `instr[4:0]` is the bit count, encoded 1 to 32 with `5'd0` meaning 32. At the tick edge at which
-the instruction is applied, the low `n` bits of the source value are shifted into `ISR` in the
-direction `ISR_DIR` selects and `isc` becomes `min(isc + n, 32)` (`SEQ-REG-004`), followed by any
-autopush due (`SEQ-REG-006`).
+the instruction is applied, the low `n` bits of the 32-bit source value `S` form the field
+`F` = `S[n-1:0]`, and `ISR` takes `F` in the direction `ISR_DIR` selects:
 
-**Acceptance**: `IN` of every `n` from 1 to 32 shifts exactly that many bits, at both `ISR_DIR`
-values, and leaves the bits above them in `ISR` untouched; sixteen `in pins, 1` instructions
-against a pin whose value changes every tick leave `ISR` holding those sixteen values, in the
-order the ticks sampled them and at the end `ISR_DIR` puts them.
+- with `ISR_DIR` = 0 (right), `ISR` becomes `(ISR >> n) | (F << (32 - n))`;
+- with `ISR_DIR` = 1 (left), `ISR` becomes `(ISR << n) | F`;
+
+both shifts being over 32 bits, with the bits pushed off the end of `ISR` discarded. `isc`
+becomes `min(isc + n, 32)` (`SEQ-REG-004`), followed by any autopush due (`SEQ-REG-006`).
+
+**Acceptance**: for every `n` from 1 to 32 and both `ISR_DIR` values, an `IN y, n` applied with a
+known `ISR` and a known `Y` leaves `ISR` holding exactly the value the expression above for that
+`ISR_DIR` gives — at every `n` above 1 with a `Y` whose low `n` bits differ from their own
+reversal, so that a field entering `ISR` end-for-end fails the check; sixteen `in pins, 1`
+instructions against a pin whose value changes every tick leave `ISR` holding those sixteen
+values, in the order the ticks sampled them and at the end `ISR_DIR` puts them.
+
+**Note**: `F` keeps its own bit order whichever direction the shift took, which is what the two
+expressions say bit by bit: source bit `k`, for `k` from 0 to `n-1`, lands at `ISR` bit
+`32 - n + k` for `ISR_DIR` = 0 and at `ISR` bit `k` for `ISR_DIR` = 1. The field therefore enters
+as a unit: an `IN src, n` is **not** `n` single-bit shifts fed from one end of `F`, which would
+put source bit `n-1` at `ISR` bit 0 for `ISR_DIR` = 1. The two readings disagree for every `n`
+above 1 and none of the five workload programs chooses between them — each uses `IN …, 1`, where
+they coincide — so the expressions above are the whole of the answer. They are the mirror of
+`SEQ-OUT-001`'s "`V` is `n` bits wide and right-aligned whichever direction the shift took": the
+direction moves the register, never the bits of the field relative to one another. A program that
+wants the other order asks for it, with `MOV`'s bit-reverse (`SEQ-MOV-004`), which is this file's
+one reversal and is visible in the listing.
 
 **Note**: shifting into `ISR` in the direction `ISR_DIR` selects means, for `ISR_DIR` = 0
 (right), that the `n` bits enter at the top and the previous contents move down, and for
@@ -1470,6 +1514,13 @@ write is at a different edge is the `wait` form, which `SEQ-IRQ-003` places.
 `irq clear i` to 0 at the tick edge it is applied, for every `i`, with the other seven flags
 unchanged at both edges.
 
+**Note**: the values above are one sequencer's write. Where that write falls at the same edge as
+another write of the same flag and the two disagree, the value the flag takes is that
+requirement's: `SEQ-IRQ-004` against `irq_host_clr[i]`, which keeps the 1 above for an
+`IRQ set i` rather than overriding anything — an `IRQ clear i` writes the 0 the host clear does
+and the two never disagree — and `SEQ-IRQ-005` against another sequencer, which does override
+the 0 above for a losing `IRQ clear i`. The instruction is applied at its tick edge either way.
+
 ### SEQ-IRQ-003 — The `wait` modifier
 
 **Statement**: an `IRQ` with `clear` = 0 and `wait` = 1 writes `irq_flags[i]` = 1 at its **first
@@ -1516,19 +1567,29 @@ it, and `SEQ-EXE-001`'s first Note names both exceptions.
 ### SEQ-IRQ-004 — The host clears IRQ flags too
 
 **Statement**: `irq_flags[k]` becomes 0 at any edge at which `irq_host_clr[k]` is 1. Where a
-sequencer's `IRQ set k` and `irq_host_clr[k]` coincide at one edge, the flag becomes 1: the
-sequencer's set wins. The writers of `irq_flags[k]` are exactly these five: `irq_host_clr[k]`
-here, `SEQ-IRQ-002`'s `IRQ set k` and its `IRQ clear k`, the first-tick-edge write of an
-`IRQ set k wait` (`SEQ-IRQ-003`), and reset (`SEQ-RST-005`). No other writer exists, and in
-particular no instruction clears a flag as a side effect of having waited on it.
+sequencer's write of 1 to `irq_flags[k]` — an applied `IRQ set k` (`SEQ-IRQ-002`) or the
+first-tick-edge write of an `IRQ set k wait` (`SEQ-IRQ-003`) — and `irq_host_clr[k]` coincide at
+one edge, the flag becomes 1: the sequencer's set wins. The writers of `irq_flags[k]` are
+exactly these five: `irq_host_clr[k]` here, `SEQ-IRQ-002`'s `IRQ set k` and its `IRQ clear k`,
+the first-tick-edge write of an `IRQ set k wait` (`SEQ-IRQ-003`), and reset (`SEQ-RST-005`). No
+other writer exists, and in particular no instruction clears a flag as a side effect of having
+waited on it.
 
 **Acceptance**: a host clear drops each flag at the edge it is asserted; a simultaneous
-`irq set k` and host clear of the same `k` leaves the flag 1, in the RTL and in the reference
-model of `SEQ-EXE-006`.
+`irq set k` and host clear of the same `k` leaves the flag 1, and so does a host clear of `k` at
+the first tick edge of an `irq set k wait`, in the RTL and in the reference model of
+`SEQ-EXE-006`.
 
 **Note**: set-wins rather than clear-wins because a lost *set* is a lost handoff and a lost
 *clear* is one more poll. The register map that drives `irq_host_clr`, and whether a host read
 clears, is `HST-*` (issue #9).
+
+**Note**: the set that wins is either kind of write of 1, because the wait form's write is a
+write of 1 at an edge like any other and the reason above does not distinguish them: a host clear
+that lands on the first tick edge of an `IRQ set k wait` leaves the flag 1 and leaves no trace,
+so it does not release that instruction — which `SEQ-IRQ-003` requires to be blocked at that edge
+whatever the flag held in any case — and the host clears again. The whole of this clause is what
+`SEQ-IRQ-005` restates with a second sequencer in the host's place.
 
 **Note**: "no other writer exists" settles a question the RP2040 PIO answers the other way, and
 it is a fifth departure from it on top of the four the study's `summary.md` names: `WAIT 1, irq i`
@@ -1538,6 +1599,55 @@ that *clear* a flag, reset aside, are `SEQ-IRQ-002`'s `IRQ clear i` and this req
 who knows PIO would otherwise look for a clear that is not there, and a handoff written in the
 PIO idiom would never release its flag. A two-sequencer handoff written against this file ends
 the waiting side with an explicit `irq clear i`.
+
+**Note**: the conflict this requirement resolves is the host's against a sequencer's.
+`SEQ-IRQ-005` resolves the other one the writer list above admits — two sequencers writing one
+flag at one edge — and reaches the same answer.
+
+### SEQ-IRQ-005 — Set beats clear where two sequencers write one flag at one edge
+
+**Statement**: where two or more of the `N` sequencers write `irq_flags[k]` at one edge and their
+writes disagree — at least one writes 1 and at least one writes 0 — `irq_flags[k]` becomes 1 at
+that edge: the set wins, overriding the 0 that `SEQ-IRQ-002` gives the clearing sequencer's
+`IRQ clear k` at that edge. A write of 1 is an applied `IRQ set k` (`SEQ-IRQ-002`) or the
+first-tick-edge write of an `IRQ set k wait` (`SEQ-IRQ-003`); a write of 0 is an applied
+`IRQ clear k` (`SEQ-IRQ-002`). The outcome is by write value alone: it depends neither on which
+sequencer indices wrote, nor on how many wrote each value, nor on any order among them; a
+sequencer that does not write `irq_flags[k]` at that edge does not take part. This requirement
+decides the flag's value at that edge and nothing else: every instruction that writes it is
+applied, or blocked, exactly as its own requirement requires — an applied `IRQ` advances `PC`
+and begins its delay (`SEQ-EXE-002`, `SEQ-EXE-003`), and an `IRQ set k wait` is still blocked at
+its own first tick edge whatever the flag held and whatever value this requirement gives it
+(`SEQ-IRQ-003`).
+
+**Acceptance**: two sequencers reaching an `irq set k` and an `irq clear k` at the same tick edge
+leave `irq_flags[k]` = 1 at that edge, for every `k`, with the clearing sequencer both the
+lower- and the higher-numbered of the two, and with the clearing sequencer's `PC` advancing at
+that edge as it would have with no conflict; the same flag value holds with an `irq set k wait`
+at its first tick edge in place of the `irq set k`, where that sequencer's `pc` instead holds
+with `stall[2]` = 1 at that edge, and with a third sequencer clearing `k` at the same edge; and
+the reference model of `SEQ-EXE-006` agrees on every interleaving.
+
+**Note**: this is `SEQ-IRQ-004`'s host-clear-versus-set rule with the host replaced by a second
+sequencer, and it is settled the same way for the reason that requirement's Note gives — a lost
+*set* is a lost handoff and a lost *clear* is one more poll. Where a host clear falls at the same
+edge as both, that requirement and this one give the same answer, 1, so the three-way case needs
+no third rule. Reset cannot join them: a tick edge samples `clear` = 0 (**Definitions**), so no
+write this requirement decides between falls at an edge at which `clear` = 1 was sampled, which
+is where `SEQ-RST-005` writes.
+
+**Note**: by write value and not by sequencer index, which is where this parts company with
+`SEQ-PIN-006`. Two sequencers writing one pin offer two values neither of which dominates, so
+the only deterministic rule there is a fixed index order; two writing one flag offer a handoff
+and its acknowledgement, and that asymmetry decides the value without reference to who wrote it.
+
+**Note**: specified rather than forbidden, for `SEQ-PIN-006`'s reason — `SEQ-EXE-006` admits no
+undefined case, and two programs that reach one flag are loaded independently, so a prohibition
+would not be checkable at run time. What a program sees is that a clear which loses leaves no
+trace: `irq_flags[k]` reads 1 at the next edge, so a sequencer blocked in an `IRQ set k wait`
+(`SEQ-IRQ-003`) or in a `WAIT 0, irq k` (`SEQ-WAI-002`) stays blocked, and the clearing side has
+to clear again. A handoff that cannot tolerate that puts the clear and the set on flags of
+their own, of which there are eight (`SEQ-IRQ-001`).
 
 ### SEQ-PIN-001 — The two pin index spaces
 
@@ -2006,10 +2116,10 @@ flag test alone governs and being applied at it.
 are observable and neither is one of the six registers above. The delay shows on `stall[1]` and
 in the edge at which the next instruction lands; the boundary decides where `SEQ-ENC-005`'s
 side-set write and `SEQ-IRQ-003`'s flag write fall, both of which reach `pin_out` and
-`irq_flags`. `SEQ-EXE-004` puts `stall` at 0 only *at* the edges at which `clear = 1` or
-`run = 0` is sampled, which says nothing about the edges after them, and `SEQ-ENC-005`'s "an
-instruction that has no predecessor at this `PC`" is a statement about the trace and not about
-the state the block powered up in. `SEQ-EXE-006` needs every determinant of `pin_out` pinned from
+`irq_flags`. `SEQ-EXE-004` puts `stall` at 0 only *at* the edges at which `clear = 1`,
+`srst = 1` or `run = 0` is sampled, which says nothing about the edges after them, and
+`SEQ-ENC-005`'s "an instruction that has no predecessor at this `PC`" is a statement about the
+trace and not about the state the block powered up in. `SEQ-EXE-006` needs every determinant of `pin_out` pinned from
 the anchor of `SEQ-RST-006` onwards, and these two are determinants.
 
 **Note**: `osc` = 32 and not 0 so that the `OSR` is **empty** out of reset rather than holding a
@@ -2177,11 +2287,118 @@ that no property
 constrains a synchroniser stage, and `SEQ-RST-003`'s second Note records that this file does not
 give them one.
 
-**Note**: the anchor does not weaken `SEQ-RST-001` to `SEQ-RST-005`. Each of those is about an
-*interior* `clear` edge `e` and each Acceptance line says "from any state" — the state the trace
-builds for itself between edge 4 and edge `e`, which is every state those requirements need and
-is reachable under this anchor. `SEQ-PIN-010`'s and `SEQ-PIN-011`'s stimuli are interior for the
-same reason: the cycles they name are relative to a depth write the harness places, not to edge 1.
+**Note**: the anchor does not weaken `SEQ-RST-001` to `SEQ-RST-005`, or `SEQ-RST-007`. Each of
+those is about an *interior* edge `e` — a `clear` edge for the first five, an `srst` edge for
+`SEQ-RST-007` — and each Acceptance line says "from any state": the state the trace builds for
+itself between edge 4 and edge `e`, which is every state those requirements need and is reachable
+under this anchor. `SEQ-RST-007`'s `clear` = 0 is likewise scoped to the window it observes, which
+begins at that interior edge and not at edge 1. `SEQ-PIN-010`'s and `SEQ-PIN-011`'s stimuli are
+interior for the same reason: the cycles they name are relative to a depth write the harness
+places, not to edge 1.
+
+### SEQ-RST-007 — `srst`: one sequencer held in reset
+
+**Statement**: at every edge at which sequencer `s`'s `srst = 1` is sampled, and at every edge
+after it until an edge at which that sequencer's `srst = 0` is sampled, sequencer `s` holds the
+state `SEQ-RST-001` and `SEQ-RST-002` give it after `clear`: `PC` = `5'd0`, `X` = 0, `Y` = 0,
+`OSR` = 0, `ISR` = 0, `isc` = 0, `osc` = 32, and it is at the start of the instruction its `PC`
+addresses, with no delay tick of `SEQ-EXE-003` outstanding and that instruction having had no tick
+edge — so the first tick edge at which that sequencer runs after its `srst` falls is that
+instruction's **first tick edge** in the sense of `SEQ-ENC-005` and `SEQ-IRQ-003`. It holds those
+values against every writer of them this file names, the deadline timer's trap included
+(`MAC-TMR-001`, issue #13), that trap being the one writer of `PC` that is not an instruction
+(`SEQ-REG-001`). Such an edge is not a tick edge of sequencer `s` (**Definitions**), so no
+instruction of it is applied there whatever its `run` carries, and its `stall` = `4'b0000`
+(`SEQ-EXE-004`). `srst` resets that sequencer's architectural state and **nothing else**: it is a
+writer of no field of either **Configuration registers** table (`SEQ-RST-003`), of no pin value and
+no pin direction (`SEQ-RST-004`, `SEQ-PIN-012`) and of no bit of `irq_flags` (`SEQ-RST-005`,
+`SEQ-IRQ-004`), so each of those keeps the value it held, and the closed writer lists of
+`SEQ-IRQ-004` and `SEQ-PIN-012` are unchanged by this requirement. `srst` is an **input** of this
+block and its register is `HST-*`'s (`HST-CTL-002`, issue #9), which states this effect as the
+obligation it places here and leaves the check to this requirement; what that register itself
+holds, and that it reads 0 out of `clear`, is `HST-CTL-002`'s own check.
+
+**Acceptance**: from any state, a cocotb test that holds sequencer `s`'s `run` = 1 and
+`tick_en` = 1, holds `clear` = 0 over the window it observes, and raises that sequencer's `srst`
+mid-instruction and mid-stall observes, at the edge at which `srst` = 1 is first sampled and at
+every edge until one at which `srst` = 0 is sampled: its `pc` = 0, its `X`, `Y`, `OSR`, `ISR`,
+`isc` and `osc` the values of the Statement, its `stall` = `4'b0000`, and its `tx_pop`, `rx_push`
+and `maccfg_we` all 0; and every configuration field still reading what the host wrote before the
+reset. For the three shared ports the check is run two ways, as `SEQ-EXE-005`'s Acceptance runs
+its: with every other sequencer's `run` = 0 and `irq_host_clr` = 0, `pin_out`, `pin_oe` and
+`irq_flags` are unchanged across those edges, the pins that sequencer's groups were driving and a
+flag it had set included; and with another sequencer running and `irq_host_clr` driven, every
+change on those three is accounted for by that sequencer's program (`SEQ-PIN-006`, `SEQ-PIN-012`)
+or by `SEQ-IRQ-004`, which the reference model of `SEQ-EXE-006` settles edge by edge. At the first
+edge at which `srst` = 0 is sampled, that sequencer applies the instruction at address 0 and
+writes its side-set there (`SEQ-ENC-005`), and `X`, `Y`, `OSR`, `ISR`, `isc` and `osc` are the
+values above until it changes them. The same run with that sequencer's `run` = 0 throughout — the
+order a host parks and then resets in — reads its `pc` = 0 at the same edges and applies nothing
+until the host sets `run` (`SEQ-EXE-005`).
+
+**Note**: the window is closed at its start and open at its end, and both ends are cycle-exact
+because a designer and a verifier have to agree on them. At the edge at which `srst` = 1 is
+sampled the state already reads the values above — this is a synchronous reset of that
+sequencer's state flip-flops, with no cycle of latency — and at the first edge at which `srst` = 0
+is sampled the hold is over, so that edge is a tick edge where `clear`, `run` and `tick_en` allow
+and the instruction at address 0 is applied at it rather than one edge later.
+
+**Note**: the phrasing differs from `SEQ-RST-001` to `SEQ-RST-005`, which pin their values "at
+every edge after an edge at which `clear = 1` was sampled" and say nothing about the `clear` edge
+itself. This requirement pins the `srst` edge as well, which is the stricter of the two readings
+and the one `HST-CTL-002` hands this file. The two are not in tension and one synchronous reset
+term satisfies both: a design that clears this state at every edge at which either `clear` or that
+sequencer's `srst` is sampled 1 meets this requirement at the `srst` edge and meets those five at
+every edge after a `clear` edge.
+
+**Note**: `srst = 0` is a fourth conjunct of *Tick edge* (**Definitions**) rather than a clause
+of this Statement, and it is one or the other and never both. Put here, it would have to be read
+back into every requirement that reads the term — `SEQ-EXE-001`'s applied edge, `SEQ-EXE-003`'s
+delay ticks, `SEQ-EXE-004`'s re-evaluation of a blocked instruction, `SEQ-ENC-005`'s side-set
+write and `SEQ-IRQ-003`'s flag write — and the last two are the ones that would be got wrong,
+because each lands at an instruction's first tick edge *whether or not it is blocked*, so a held
+sequencer would go on driving its side-set pins and setting a handoff flag. In the definition the
+exclusion reaches all of them at once, and `clear = 0` is already a conjunct there for the same
+reason.
+
+**Note**: so nothing this requirement needs is restated. "No instruction is applied" follows from
+the definition of *Applied*, which is a tick edge; the two writes `SEQ-EXE-001`'s last Note
+places at an instruction's first tick edge fall at no edge of the hold for the same reason; and
+every other state effect of an instruction is at its applied edge, so a held sequencer's
+`tx_pop`, `rx_push` and `maccfg_we` are 0, including the automatic transfers, which happen only
+at an edge at which an instruction is applied (`SEQ-REG-005`, `SEQ-REG-006`). The Acceptance
+observes those four signals as the visible half of it.
+
+**Note**: what `srst` does not reset is the point of a soft reset rather than an omission. A
+sequencer restarts its program without the host re-uploading the configuration that maps its
+instructions onto pins (`SEQ-RST-003`), which is the four-write sequence `HST-CTL-002`'s Note
+describes. The pins and the IRQ flags are left alone because both are shared between the `N`
+sequencers (**Interface**): clearing them would let one sequencer's restart disturb another
+sequencer's pin (`SEQ-PIN-006`) or drop a handoff flag the other was waiting on
+(`SEQ-IRQ-003`) — a cross-sequencer effect no host writing `SRST` for one sequencer asks for.
+A host that wants the pins or the flags cleared has `clear` and the `HST-*` clear path
+(`SEQ-IRQ-004`).
+
+**Note**: the "nothing else" half of the Statement is checked two ways for the same reason
+`SEQ-EXE-005`'s is, and the two ways are not interchangeable. `pin_out`, `pin_oe` and `irq_flags`
+are shared ports of the whole block (**Interface**) with several writers this file specifies, so
+"unchanged across the hold" is false of a correct design as soon as another sequencer applies a
+`SET pins` (`SEQ-PIN-006`, `SEQ-PIN-012`) or an `IRQ set` (`SEQ-IRQ-002`), or the host clears a
+flag through `irq_host_clr` (`SEQ-IRQ-004`), at an edge inside it — all three of which this file
+requires at v1's `N` = 4. Quieting the other writers makes the clause literally checkable and is
+the run that proves `srst` itself writes none of the three; driving them is the run that covers
+the cross-sequencer case this requirement exists for, and there every change has to be accounted
+for by a named writer rather than merely absent. Neither run alone discharges the clause.
+
+**Note**: the mirror of `SEQ-RST-001`'s Note. Nothing this block builds can reset a signal it only
+reads, so `run`'s reset value is stated here and checked in `HST-*`; and nothing `HST-*` builds
+can reset state it does not hold, so `srst`'s effect on this block's architectural state is stated
+there as an obligation and checked here. The two requirements meet at `srst` and `run` and neither
+asserts the other's registers.
+
+**Note**: `srst` resets no FIFO and this file specifies none to reset — the FIFOs are `FIF-*`'s
+(issue #12, **What this file does not specify**). A sequencer restarted with a word still in its
+TX FIFO will `PULL` that word, which `HST-CTL-002`'s last Note records from the host's side.
 
 ## Observations
 
@@ -2268,7 +2485,9 @@ Named so that no reader has to infer it from silence:
   overflow and underflow bits, the `stalled` and `parked` status bits that report `stall` and
   `run`, and `ATTN`. `FIF-*`, issue #12.
 - **The host register map** — every configuration field's address, the byte order a 16-bit
-  instruction word arrives in, and the `run` control. `HST-*`, issue #9.
+  instruction word arrives in, and the `run` and `srst` controls, including the register each one
+  is a bit of and that register's own reset value (`HST-CTL-002`). `HST-*`, issue #9. What
+  `srst` does to this block's state is `SEQ-RST-007` and is not deferred.
 - **The MAC units** — the tick generator behind `tick_en` and its fractional divider and
   resync, the stuffer's tick stall, the CRC behind `mac_crc`, which condition each of
   `mac_flags` carries, the five `maccfg` bits, and the deadline timer that forces `PC` to a trap
