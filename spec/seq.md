@@ -378,15 +378,14 @@ far end's.
 **Note**: `srst` sits in both clauses of the Statement exactly where `clear` does, because it is
 the per-sequencer mirror of it (`SEQ-RST-007`): a sequencer held in reset is reset, not stalled.
 Without the conjunct the one-hot clause would be false at an edge at which `srst` = 1 and
-`run` = 1 are both sampled, and one program is enough to show it: take the second edge of an
-`srst` run, where that sequencer's `PC` is 0 and no delay is outstanding (`SEQ-RST-007`, whose
-window opens one edge after the asserting one); with `tick_en` = 1 and a non-blocking instruction
-at address 0 — the instruction such an edge presents, since that `PC` is 0 — no row of the table
-holds there, so the table would owe a
-stall bit for a sequencer that is not stalled, or a fifth cause the first sentence of this
-Statement's last paragraph denies. Some programs do satisfy a row at such an edge — a blocking
-FIFO access at address 0 satisfies `stall[3]`'s — and that is beside the point: the clause is
-false of the design as soon as one program falsifies it.
+`run` = 1 are both sampled, and one program is enough to show it: take the second edge of a run of
+`srst` = 1, where that sequencer's `PC` is 0 and no delay is outstanding (`SEQ-RST-007`, whose
+window opens one edge after the run's first edge); with `tick_en` = 1 and a non-blocking
+instruction at address 0 — the instruction such an edge presents, since that `PC` is 0 — no row of
+the table holds there, so the table would owe a stall bit for a sequencer that is not stalled, or
+a fifth cause the first sentence of this Statement's last paragraph denies. Some programs do
+satisfy a row at such an edge — a blocking FIFO access at address 0 satisfies `stall[3]`'s — and
+that is beside the point: the clause is false of the design as soon as one program falsifies it.
 
 **Note**: the priority order is what makes the one-hot true rather than merely intended. A
 `WAIT` whose condition is false during a gap between ticks satisfies two rows at once, and
@@ -1836,11 +1835,10 @@ cycle `j-1` and the synchronised value during cycle `k` equals the pad's value d
 This holds across a cycle in which that pin's `SDEPTH` changes as well as away from one. The
 excluded window is the one `TOP-RST-006` leaves unconstrained — cycles `e` to `e + d - 1` for
 such an edge `e`, with `d` = 2: the deepest chain this file configures (`SEQ-PIN-010`), which is
-also the depth `SEQ-RST-003` leaves selected after a `clear` edge — so the condition reaches
-every cycle after `e + 2` and none of `e`, `e + 1` and `e + 2`. Neither
-flip-flop of a chain is loaded, cleared, held or otherwise disturbed by a write to `SDEPTH`:
-both are clocked at every edge, the first from `prot_in` and the second from the first,
-whatever `SDEPTH` holds.
+also the depth `SEQ-RST-003` leaves selected after a `clear` edge — so the condition reaches every
+cycle after `e + 2` and none of `e`, `e + 1` and `e + 2`. Neither flip-flop of a chain is loaded,
+cleared, held or otherwise disturbed by a write to `SDEPTH`: both are clocked at every edge, the
+first from `prot_in` and the second from the first, whatever `SDEPTH` holds.
 
 **Acceptance**: over a cocotb test that toggles a pad on an arbitrary schedule while writing
 that pin's `SDEPTH` on an arbitrary schedule, with that pin's `IINV` held constant for the
@@ -1914,20 +1912,20 @@ cycles `e` and `e + 1`, so at depth 1 the window is cycle `e` by itself and cycl
 be checkable. Depth 2 is taken for both because `SEQ-RST-003` leaves depth 2 selected over the
 window's cycles — the 0 it puts on `SDEPTH` at edge `e + 1` is the depth that pin carries during
 cycle `e` (`README.md`, **Timing**; `top.md`, **Definitions**, *Cycle c*) — so depth 1 inside the
-window needs a host write landing there, and because a `d`
-read per cycle would give the window a length that a selection changing inside it could move —
-one cycle is the cheaper of the two. Nothing this requirement forbids escapes the check by it: the
-cycle given up is `e + 2` for a `clear` edge `e` and only at depth 1, and a design that reloads,
-clears or stops clocking a stage on a depth write does the same thing at every later cycle, where
-the Acceptance's arbitrary `SDEPTH` schedule on an arbitrarily toggling pad reaches it. The other
-end of the window is an interior `clear` edge:
-with `clear` wired to the stages the synchronised value transitions *into* the loaded value
-at `k` = `e`, out of a pre-`clear` pad value, which is equally unwitnessed, and only "`k` is not
-in the window" excludes it. Cycles wholly before a `clear` edge stay in contract: both ends of
-such a pair are pad-derived and the witness lies inside the trace, which is why the carve-out is
-the pair and not everything up to the last `clear` edge. Issue **#109** reported this defect and
-is closed by the clause (its trace mis-stated the second stage's cycle-4 value as 1, which puts
-the transition at `k` = 5 and not `k` = 4; the defect it reported is the one fixed here).
+window needs a host write landing there, and because a `d` read per cycle would give the window a
+length that a selection changing inside it could move — one cycle is the cheaper of the two.
+Nothing this requirement forbids escapes the check by it: the cycle given up is `e + 2` for a
+`clear` edge `e` and only at depth 1, and a design that reloads, clears or stops clocking a stage
+on a depth write does the same thing at every later cycle, where the Acceptance's arbitrary
+`SDEPTH` schedule on an arbitrarily toggling pad reaches it. The other end of the window is an
+interior `clear` edge: with `clear` wired to the stages the synchronised value transitions *into*
+the loaded value at `k` = `e`, out of a pre-`clear` pad value, which is equally unwitnessed, and
+only "`k` is not in the window" excludes it. Cycles wholly before a `clear` edge stay in contract:
+both ends of such a pair are pad-derived and the witness lies inside the trace, which is why the
+carve-out is the pair and not everything up to the last `clear` edge. Issue **#109** reported this
+defect and is closed by the clause (its trace mis-stated the second stage's cycle-4 value as 1,
+which puts the transition at `k` = 5 and not `k` = 4; the defect it reported is the one fixed
+here).
 
 **Note**: what a depth write may do is cost the core a pad value (2 → 1 skips one cycle of
 history) or repeat one (1 → 2 stalls for one cycle). What it may not do is show the core a value,
@@ -2055,18 +2053,22 @@ when the reset arrived, and no design does better, which is why `README.md`'s **
 convention states this window for the whole directory.
 
 **Note**: so at the asserting edge this requirement pins no value, and that silence is stated
-here rather than left to inference. What `PC` carries there is the pre-reset value, which depends
-on what the design was doing, and no requirement in this file gives it one; what keeps a checker
-away from it is a trace anchor (`SEQ-RST-006`), not a value requirement. Two requirements do reach
-that edge and neither contradicts this one: `SEQ-EXE-002`'s "`PC` changes at no other edge and by
-no other amount" is disposed of by this Statement's own "reset itself aside", and `SEQ-EXE-005`'s
-register hold is carved out for reset — uncarved it would have `PC` carry at edge `e+1` what it
-carried at edge `e`, where this Statement has it carry `5'd0`. What this requirement itself says
-at the asserting edge is of that kind rather than of the value kind: no instruction is applied at
-an edge at which `clear = 1` was sampled, which is a claim about what reads the state and not
-about what the state reads, and is the shape `TOP-RST-006` takes in `top.md`. A requirement
-asserting `PC` = `5'd0` *at* the asserting edge would be met by no synchronous reset at all;
-issue #142 carries that reading across the rest of the directory.
+here rather than left to inference. It is this requirement's silence and not the file's: at an
+interior `clear` edge `PC` carries whatever that trace's own execution produced, which the
+preceding edges' instruction semantics determine (`SEQ-EXE-002`, `SEQ-EXE-005`) and which
+`SEQ-EXE-006`'s Acceptance compares against the reference model at that edge like any other, so
+nothing here carves the asserting edge out of a check that reaches it. Only at edge 1 of a
+presented trace is there no such history, and there what keeps a checker away from `PC` is a trace
+anchor (`SEQ-RST-006`) rather than a value requirement. Two requirements reach the asserting edge
+with a claim and neither contradicts this one: `SEQ-EXE-002`'s "`PC` changes at no other edge and
+by no other amount" is disposed of by this Statement's own "reset itself aside", and
+`SEQ-EXE-005`'s register hold is carved out for reset — uncarved it would have `PC` carry at edge
+`e+1` what it carried at edge `e`, where this Statement has it carry `5'd0`. What this requirement
+itself says at the asserting edge is of that kind rather than of the value kind: no instruction is
+applied at an edge at which `clear = 1` was sampled, which is a claim about what reads the state
+and not about what the state reads. A requirement asserting `PC` = `5'd0` *at* the asserting edge
+would be met by no synchronous reset at all; issue #142 carries that reading across the rest of
+the directory.
 
 **Note**: naming the obligation rather than asserting it is the difference between a requirement
 a designer can satisfy and one it cannot: nothing this block builds can reset a signal it only
@@ -2140,12 +2142,14 @@ this requirement does not give them one. It resets the register that *selects* a
 stages.
 
 **Note**: the window is `SEQ-RST-001`'s, the asserting edge excluded and for the reason its first
-Note gives. At that edge `SDEPTH` carries whatever the host last wrote, so the depth a pin
-synchronises at there is not this requirement's 0 = depth 2; `SEQ-PIN-011`'s excluded window is
-`d` = 2 wide for the independent reason that depth 2 is the deepest chain this file configures
-(`SEQ-PIN-010`), which covers the asserting edge whatever `SDEPTH` holds. This Note is
-deliberately the last of the three: three requirements name "`SEQ-RST-003`'s second Note" and mean
-the one above it.
+Note gives. What the asserting edge's `SDEPTH` governs is the cycle before that edge, since the
+value a field carries during cycle `c` is its value at edge `c + 1` (`README.md`, **Timing**;
+`top.md`, **Definitions**, *Cycle c*), and that cycle is outside `SEQ-PIN-011`'s excluded window
+and deliberately in contract there. The window itself is this requirement's: the 0 on `SDEPTH` at
+edge `e + 1` is the depth a pin synchronises at during cycle `e`, so reset leaves depth 2 selected
+over both cycles `SEQ-PIN-011` excludes (`e` and `e + 1`) and its `d` = 2 needs no further ground
+— `SEQ-PIN-011`'s Note states the same arithmetic. This Note is deliberately the last of the
+three: three requirements name "`SEQ-RST-003`'s second Note" and mean the one above it.
 
 ### SEQ-RST-004 — Reset: the pins
 
@@ -2276,48 +2280,51 @@ places, not to edge 1.
 
 **Statement**: at every edge after an edge at which sequencer `s`'s `srst = 1` was sampled,
 sequencer `s` holds the state `SEQ-RST-001` and `SEQ-RST-002` give it after `clear`: `PC` =
-`5'd0`, `X` = 0, `Y` = 0,
-`OSR` = 0, `ISR` = 0, `isc` = 0, `osc` = 32, and it is at the start of the instruction its `PC`
-addresses, with no delay tick of `SEQ-EXE-003` outstanding and that instruction having had no tick
-edge — so the first tick edge at which that sequencer runs after its `srst` falls is that
-instruction's **first tick edge** in the sense of `SEQ-ENC-005` and `SEQ-IRQ-003`. The last edge of
-that window is the first edge at which that sequencer's `srst = 0` is sampled, which is the edge
-after the last one at which its `srst = 1` was: the sequencer reads the state above there, applies
-the instruction at address 0 there where `clear`, `run` and `tick_en` make that edge a tick edge,
-and changes that state from the edge after it onward. It holds those
-values against every writer of them this file names, the deadline timer's trap included
-(`MAC-TMR-001`, issue #13), that trap being the one writer of `PC` that is not an instruction
-(`SEQ-REG-001`). Separately, and at every edge at which that sequencer's `srst = 1` is sampled —
-the asserting edge, at which this requirement pins no value, included — such an edge is not a tick
-edge of sequencer `s` (**Definitions**), so no instruction of it is applied there whatever its
-`run` carries, and its `stall` = `4'b0000`
-(`SEQ-EXE-004`). `srst` resets that sequencer's architectural state and **nothing else**: it is a
-writer of no field of either **Configuration registers** table (`SEQ-RST-003`), of no pin value and
-no pin direction (`SEQ-RST-004`, `SEQ-PIN-012`) and of no bit of `irq_flags` (`SEQ-RST-005`,
-`SEQ-IRQ-004`), so each of those keeps the value it held, and the closed writer lists of
-`SEQ-IRQ-004` and `SEQ-PIN-012` are unchanged by this requirement. `srst` is an **input** of this
-block and its register is `HST-*`'s (`HST-CTL-002`, issue #9), which states this effect as the
-obligation it places here and leaves the check to this requirement; what that register itself
-holds, and that it reads 0 out of `clear`, is `HST-CTL-002`'s own check.
+`5'd0`, `X` = 0, `Y` = 0, `OSR` = 0, `ISR` = 0, `isc` = 0, `osc` = 32, and it is at the start of
+the instruction its `PC` addresses, with no delay tick of `SEQ-EXE-003` outstanding and that
+instruction having had no tick edge — so the first tick edge at which that sequencer runs after
+its `srst` falls is that instruction's **first tick edge** in the sense of `SEQ-ENC-005` and
+`SEQ-IRQ-003`. Each **run** of that sequencer's `srst` — a maximal set of consecutive edges at
+which its `srst = 1` is sampled — bounds a window of its own, and a trace with more than one run
+has one window per run: the window's first edge is the edge after the run's first edge, and its
+last edge is the first edge after that run at which that sequencer's `srst = 0` is sampled, so a
+run of `n` edges opens a window of `n` edges — every edge of the run but its first, plus the edge
+after the run. In a trace whose `srst` does not fall again the window has no last edge and runs to
+the end of the trace. At a window's last edge the sequencer reads the state above, applies the
+instruction at address 0 there where `clear`, `run` and `tick_en` make that edge a tick edge, and
+changes that state from the edge after it onward. It holds those values against every writer of
+them this file names, the deadline timer's trap included (`MAC-TMR-001`, issue #13), that trap
+being the one writer of `PC` that is not an instruction (`SEQ-REG-001`). Separately, and at every
+edge at which that sequencer's `srst = 1` is sampled — each run's first edge, at which this
+requirement pins no value, included — such an edge is not a tick edge of sequencer `s`
+(**Definitions**), so no instruction of it is applied there whatever its `run` carries, and its
+`stall` = `4'b0000` (`SEQ-EXE-004`). `srst` resets that sequencer's architectural state and
+**nothing else**: it is a writer of no field of either **Configuration registers** table
+(`SEQ-RST-003`), of no pin value and no pin direction (`SEQ-RST-004`, `SEQ-PIN-012`) and of no bit
+of `irq_flags` (`SEQ-RST-005`, `SEQ-IRQ-004`), so each of those keeps the value it held, and the
+closed writer lists of `SEQ-IRQ-004` and `SEQ-PIN-012` are unchanged by this requirement. `srst`
+is an **input** of this block and its register is `HST-*`'s (`HST-CTL-002`, issue #9), which
+states this effect as the obligation it places here and leaves the check to this requirement; what
+that register itself holds, and that it reads 0 out of `clear`, is `HST-CTL-002`'s own check.
 
 **Acceptance**: from any state, a cocotb test that holds sequencer `s`'s `run` = 1 and
 `tick_en` = 1, holds `clear` = 0 over the window it observes, and raises that sequencer's `srst`
 mid-instruction and mid-stall observes two things over two windows one edge apart. At every edge
-after an edge at which that sequencer's `srst` = 1 was sampled — the asserting edge excluded, the
-first edge at which `srst` = 0 is sampled included: its `pc` = 0, and its `X`, `Y`, `OSR`, `ISR`,
-`isc` and `osc` the values of the Statement. At every edge at which its `srst` = 1 is sampled, the
-asserting edge included: its `stall` = `4'b0000` and its `tx_pop`, `rx_push` and `maccfg_we` all 0.
-Over both windows every configuration field still reads what the host wrote before the
-reset. For the three shared ports the check is run two ways, as `SEQ-EXE-005`'s Acceptance runs
-its: with every other sequencer's `run` = 0 and `irq_host_clr` = 0, `pin_out`, `pin_oe` and
-`irq_flags` are unchanged across the edges at which its `srst` = 1 is sampled, the pins that
-sequencer's groups were driving and a flag it had set included; and with another sequencer
-running and `irq_host_clr` driven, every
-change on those three is accounted for by that sequencer's program (`SEQ-PIN-006`, `SEQ-PIN-012`)
-or by `SEQ-IRQ-004`, which the reference model of `SEQ-EXE-006` settles edge by edge. At the first
-edge at which `srst` = 0 is sampled, that sequencer applies the instruction at address 0 and
-writes its side-set there (`SEQ-ENC-005`), and `X`, `Y`, `OSR`, `ISR`, `isc` and `osc` are the
-values above until it changes them. The same run with that sequencer's `run` = 0 throughout — the
+after an edge at which that sequencer's `srst` = 1 was sampled — each run's first edge excluded,
+the first edge after each run at which `srst` = 0 is sampled included: its `pc` = 0, and its `X`,
+`Y`, `OSR`, `ISR`, `isc` and `osc` the values of the Statement. At every edge at which its
+`srst` = 1 is sampled, each run's first edge included: its `stall` = `4'b0000` and its `tx_pop`,
+`rx_push` and `maccfg_we` all 0. Over both windows every configuration field still reads what the
+host wrote before the reset. For the three shared ports the check is run two ways, as
+`SEQ-EXE-005`'s Acceptance runs its: with every other sequencer's `run` = 0 and
+`irq_host_clr` = 0, `pin_out`, `pin_oe` and `irq_flags` are unchanged across the edges at which
+its `srst` = 1 is sampled, the pins that sequencer's groups were driving and a flag it had set
+included; and with another sequencer running and `irq_host_clr` driven, every change on those
+three is accounted for by that sequencer's program (`SEQ-PIN-006`, `SEQ-PIN-012`) or by
+`SEQ-IRQ-004`, which the reference model of `SEQ-EXE-006` settles edge by edge. At the first edge
+after a run at which `srst` = 0 is sampled, that sequencer applies the instruction at address 0
+and writes its side-set there (`SEQ-ENC-005`), and `X`, `Y`, `OSR`, `ISR`, `isc` and `osc` are the
+values above until it changes them. The same test with that sequencer's `run` = 0 throughout — the
 order a host parks and then resets in — reads its `pc` = 0 over the same value window and applies
 nothing until the host sets `run` (`SEQ-EXE-005`).
 
@@ -2325,13 +2332,22 @@ nothing until the host sets `run` (`SEQ-EXE-005`).
 cycle-exact because a designer and a verifier have to agree on them. It is open at its start
 because this is a synchronous reset of that sequencer's state flip-flops: they capture the values
 above *at* the edge at which `srst` = 1 is sampled, and what a flip-flop captures at edge `e` is
-its value at edge `e+1` (`SEQ-RST-001`'s first Note), so at the asserting edge the state still
-reads what the sequencer was doing. It is closed at its end because the capture at the last
-`srst` = 1 edge is read at the edge after it, which is the first edge at which `srst` = 0 is
-sampled: the hold is over there, so that edge is a tick edge where `clear`, `run` and `tick_en`
-allow, and the instruction at address 0 is applied at it — reading the `PC` = `5'd0` this window's
-last edge gives it — rather than one edge later. A single asserted edge is therefore enough: the
-window it opens is the one edge after it, which is that same first `srst` = 0 edge.
+its value at edge `e+1` (`SEQ-RST-001`'s first Note), so at a run's first edge the state still
+reads what the sequencer was doing. It is closed at its end because the capture at a run's last
+`srst` = 1 edge is read at the edge after it, which is the first edge after that run at which
+`srst` = 0 is sampled: the hold is over there, so that edge is a tick edge where `clear`, `run`
+and `tick_en` allow, and the instruction at address 0 is applied at it — reading the `PC` = `5'd0`
+that window's last edge gives it — rather than one edge later. A single asserted edge is therefore
+enough: the window it opens is the one edge after it, which is that same first `srst` = 0 edge.
+
+**Note**: both ends are scoped to the run that opened the window, and never to the trace, because
+a trace may reset a sequencer more than once — `SEQ-EXE-006`'s Acceptance randomises exactly that.
+Take `srst` sampled 1 at edges 5 and 7 and 0 at edges 6 and 8. There are two runs and two
+one-edge windows, {6} and {8}: `PC` = `5'd0` at edges 6 and 8, and nothing is required of it at 5
+or 7. Read with a trace-global end the same sentence would name one edge for both runs and be
+wrong either way — ending at edge 6 drops a window the design does meet, and stretching from 6 to
+8 as one window would demand `PC` = `5'd0` at edge 7, where a conforming design has `PC` = 1
+because edge 6 was a tick edge applying the instruction at address 0.
 
 **Note**: the window is `SEQ-RST-001`'s to `SEQ-RST-005`'s and `README.md`'s **Reset** convention,
 written for `srst` in place of `clear`, and this requirement is not the stricter of two readings.
@@ -2343,14 +2359,15 @@ block's state, not a window one edge wider than a flip-flop can deliver.
 
 **Note**: the two windows of the Statement and of the Acceptance are one edge apart because they
 are claims of different kinds, which `README.md`'s **Reset** convention keeps apart and this
-requirement has one of each. The values are flip-flop contents and are reset *for* the asserting
+requirement has one of each. The values are flip-flop contents and are reset *for* a run's first
 edge, so they read from the edge after it. "No instruction is applied", `stall` = `4'b0000` and
 `tx_pop`, `rx_push` and `maccfg_we` all 0 are claims about what the block does at an edge, which
-`srst` = 1 decides at that same edge through *Tick edge* (**Definitions**) — so they hold at the
-asserting edge, and they stop at the first `srst` = 0 edge, where the instruction at address 0 is
-applied and may pop, push or write `maccfg`. A sequencer whose `srst` rises therefore retires
-nothing from the asserting edge onwards even though its `PC` still reads where it was: the two
-halves together are what keeps a held sequencer from executing out of a stale `PC`.
+`srst` = 1 decides at that same edge through *Tick edge* (**Definitions**) — so they hold at a
+run's first edge, and they reach no edge at which `srst` = 0 is sampled, the window's last edge
+included: there the instruction at address 0 is applied and may pop, push or write `maccfg`. A
+sequencer whose `srst` rises therefore retires nothing from that edge onwards even though its `PC`
+still reads where it was: the two halves together are what keeps a held sequencer from executing
+out of a stale `PC`.
 
 **Note**: `srst = 0` is a fourth conjunct of *Tick edge* (**Definitions**) rather than a clause
 of this Statement, and it is one or the other and never both. Put here, it would have to be read
@@ -2365,11 +2382,10 @@ reason.
 **Note**: so nothing this requirement needs is restated. "No instruction is applied" follows from
 the definition of *Applied*, which is a tick edge; the two writes `SEQ-EXE-001`'s last Note
 places at an instruction's first tick edge fall at no edge at which that sequencer's `srst` = 1 is
-sampled for the same reason; and
-every other state effect of an instruction is at its applied edge, so a held sequencer's
-`tx_pop`, `rx_push` and `maccfg_we` are 0, including the automatic transfers, which happen only
-at an edge at which an instruction is applied (`SEQ-REG-005`, `SEQ-REG-006`). The Acceptance
-observes those four signals as the visible half of it.
+sampled for the same reason; and every other state effect of an instruction is at its applied
+edge, so a held sequencer's `tx_pop`, `rx_push` and `maccfg_we` are 0, including the automatic
+transfers, which happen only at an edge at which an instruction is applied (`SEQ-REG-005`,
+`SEQ-REG-006`). The Acceptance observes those four signals as the visible half of it.
 
 **Note**: what `srst` does not reset is the point of a soft reset rather than an omission. A
 sequencer restarts its program without the host re-uploading the configuration that maps its
