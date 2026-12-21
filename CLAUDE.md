@@ -48,7 +48,22 @@ make formal   # every SymbiYosys job in formal/
 make ci       # all of the above, as CI runs it
 ```
 
-Tools: OCaml 5.3 + Hardcaml v0.17 via opam; Yosys, SymbiYosys, Icarus, mcy via OSS CAD Suite.
+Tools: OCaml 5.3 + Hardcaml v0.17 via opam; Yosys, SymbiYosys, mcy via OSS CAD Suite.
+
+`make sim` needs Icarus from apt, ahead of the OSS CAD Suite on `PATH`. The suite's own `vvp`
+carries a `PYTHONHOME` that cocotb's embedded interpreter cannot use, so an unprefixed run
+fails with `ModuleNotFoundError: No module named 'pygpi'` on an unmodified tree — that failure
+is the environment, not your change, and the fix is not `ICARUS_BIN_DIR` (setting it mangles
+the compile command instead of erroring):
+
+```
+sudo apt-get install -y iverilog        # once per container
+PATH=/usr/bin:$PATH make sim            # or make ci: /usr/bin holds no Yosys,
+                                        # so formal still finds the suite's
+```
+
+CI does not hit this: its `sim` job installs apt Icarus and cocotb with no suite on `PATH`,
+and its `formal` job installs the suite with no cocotb.
 
 ## Working rules
 
