@@ -177,11 +177,13 @@ async def test_reset_idle(dut):
 @cocotb.test()
 async def test_bit_period_tracks_divisor(dut):
     """TOP-PIN-001 (Withdrawn 2026-12-13): the bit period observed at the pins is
-    `divisor + 1` cycles, with `divisor` read from the UART instance the top wires up -- the
-    only check anywhere that ties the top level's bit period to the divisor the generator
-    chose (nothing in `make unit` or `make formal` pins `gate_divisor`; see the N3 finding on
-    PR #26). On the flattened gate-level netlist there is no divisor signal to read, and the
-    measurement stands alone."""
+    `divisor + 1` cycles -- the only check anywhere that ties the top level's bit period to
+    the divisor the generator chose (nothing in `make unit` or `make formal` pins
+    `gate_divisor`; see the N3 finding on PR #26). On the RTL build `divisor` is read from the
+    UART instance the top wires up. On the flattened gate-level netlist there is no such
+    signal, so `GOLEM_GATE_DIVISOR` -- exported by the `gl_test` job
+    (`.github/workflows/gds.yaml`) from `rtl/src/top.ml`'s `gate_divisor` -- stands in instead
+    (#99); its absence under `GATES=yes` fails the test rather than passing it vacuously."""
     await reset(dut)
     cycles_per_bit = await measure_cycles_per_bit(dut)
     divisor = gate_divisor(dut)
@@ -189,10 +191,16 @@ async def test_bit_period_tracks_divisor(dut):
         "no divisor at " + ".".join(DIVISOR_PATH) + " in the RTL build -- "
         "the hierarchy moved; fix the path, do not fall through"
     )
-    if divisor is None:
-        dut._log.info(
-            "no readable divisor port (flattened netlist); measured %d cycles per bit",
-            cycles_per_bit,
+    if GATES:
+        raw = os.environ.get("GOLEM_GATE_DIVISOR")
+        assert raw is not None, (
+            "GATES=yes but GOLEM_GATE_DIVISOR is not set -- the gl_test job's export "
+            "(.github/workflows/gds.yaml) dropped; cannot pin the gate-level bit period"
+        )
+        env_divisor = int(raw)
+        assert cycles_per_bit == env_divisor + 1, (
+            f"GOLEM_GATE_DIVISOR={env_divisor} means T = {env_divisor + 1} cycles per bit, "
+            f"measured {cycles_per_bit}"
         )
     else:
         assert cycles_per_bit == divisor + 1, (
