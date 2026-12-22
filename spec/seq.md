@@ -2359,7 +2359,10 @@ edge `tick_en` = 0 makes no tick edge of it (**Definitions**) or at which `SEQ-E
 instruction, neither of `SEQ-EXE-005`'s triggers is sampled there, so it says nothing about that
 edge: what holds the state is `SEQ-EXE-002`'s "`PC` changes at no other edge and by no other amount"
 for `PC` and `SEQ-EXE-001`'s "at the applied edge, and at no other edge" for `X`, `Y`, `OSR`, `ISR`
-and both shift counters, neither of which an unapplied instruction can move. With `clear` = 1
+and both shift counters, which between them confine an instruction's state effects to the edge at
+which it is applied — and that is not this edge — leaving the deadline timer's trap, a writer of
+`PC` alone, as the one writer of any of them this file names besides an instruction and reset
+(`SEQ-REG-001`, `MAC-TMR-001`, issue #13). With `clear` = 1
 sampled there `SEQ-EXE-005`'s hold is the wrong authority for the opposite reason — the edge is in
 its trigger, but its register-hold clause is carved out for exactly this case (its first Note) — and
 what gives the state at the edge after it is `SEQ-RST-001` and `SEQ-RST-002`, whose own windows open
