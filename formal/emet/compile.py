@@ -44,9 +44,10 @@ def main():
         if r.compiled is None:
             continue
         # spec/emet.md, "Counter encoding": "the compiler reports the
-        # encoding it chose for each property" -- one line per property
-        # whose count is periodic (a non-periodic count has no choice to
-        # report).
+        # encoding it chose for each property" -- one line per counted
+        # property, `pair` or `flat`, since a near miss can be in the count
+        # itself (`T * 10`) as easily as in a `$t`, and either way what the
+        # author needs to read is that this property got the flat counter.
         for label, encoding in sorted(r.compiled.encodings.items()):
             print(f"emet: {r.compiled.module_name}.{label}: {encoding} encoding")
         output.write_monitor(generated, r.compiled)

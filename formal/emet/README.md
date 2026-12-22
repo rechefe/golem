@@ -70,9 +70,13 @@ add:
   sim formal` -- `emet` before `sim`/`formal`, since both harnesses consume its output.
 - `SBY_JOBS` to pick up `formal/emet/generated/*.sby` alongside the hand-written
   `formal/*.sby`, with `make formal`'s recipe `cd`ing to each job's own directory
-  (`dirname`) rather than assuming every job lives flat in `formal/`. #76 and #55 (the pair
-  encoding, §4) have both landed now, so this is no longer blocked on the compiler emitting a
-  counter PDR cannot close -- see §4 for where the generated `prove` task stands today.
+  (`dirname`) rather than assuming every job lives flat in `formal/`. **Not yet for the `prove`
+  task**: #76 and #55 (the pair encoding) have both landed and the 20-bit counter is gone, but
+  the generated `prove` task still cannot pass as committed -- it ends `DONE (TIMEOUT)` with six
+  of eighteen assertions unproved (§4, measured after #55; root-causing it is **issue #156**) --
+  so wiring the generated jobs in today turns `make formal`, and so `make ci`, red. What changed
+  with #55 is the *cause*, not the status. The `cover` task does pass (§4) if it is worth wiring
+  the two tasks in separately.
 - `make clean` to keep deleting SymbiYosys's work directories without deleting this
   compiler's own source tree: today `find formal -mindepth 1 -maxdepth 1 -type d -exec rm -rf
   {} +` takes `formal/emet/` with it (`! -name emet`, plus a separate sweep of
@@ -103,9 +107,11 @@ the `make clean` hazard, is tracked on **issue #50** for the owner.
   work once there's a real coverage target to hold blocks to.
 - **Formal**: one generated `.sby` job per unit, `prove`/`cover` tasks, modeled on
   `formal/uart_tx.sby` (`abc pdr` unbounded, `cover` at depth 40). `prove` carries a
-  `timeout 600`: these monitors either converge in about a minute or not at all (§4), `sby` has
-  no default timeout, and an unbounded wait turns `make formal` from a check into a hang that
-  reads as CI flake. A timeout weakens no property -- the obligation is unchanged and an
+  `timeout 600`: what PDR closes here it closes in seconds and what it does not it expands
+  frames on indefinitely (§4: 12 of 18 assertions proved inside the first seconds, the other
+  six still open at 601 s), `sby` has no default timeout, and an unbounded wait turns
+  `make formal` from a check into a hang that reads as CI flake. A timeout weakens no property
+  -- the obligation is unchanged and an
   expired job *fails* (`sby` exits 8, `DONE (TIMEOUT)`), it does not pass. The harness
   additionally
   `assume`s the unit's `reset` expression through edges 1 and 2 -- emet itself has no `assume`
@@ -130,21 +136,44 @@ Confirmed the concern the issue raised, and issue **#55** (emit the pair encodin
   BMC-based reachability, not PDR -- and passed in under a second throughout.)
 - With #55, the compiler now recognises all three of `UTX-HSK-002`, `UTX-HSK-003` and
   `UTX-FRM-001` as periodic in `T` and emits the pair encoding for each (`compiled.encodings`
-  reports `pair` for all three; `test_a_periodic_property_emits_no_register_wider_than_its_sample`
+  reports `pair` for all three; `test_a_periodic_property_emits_nothing_wider_than_its_sample`
   pins it down) -- `L_q` 4 bits wide (`bits_for(10)`), `L_r`/`L_p` 17 bits (`T`'s own width),
   never the 20-bit `L_t`/`L_n` the flat counter needed. The 20-bit-times-17-bit product the flat
   counter's `UTX_HSK_003__range0` and `L_n` computation needed is gone from the generated text
   entirely.
-- **Not yet re-measured to a conclusion under `abc pdr` on the full monitor.** A same-session
-  `abc pdr` run on the regenerated `emet_utx.v` (both the full 7-property module and
-  `UTX-HSK-003` isolated, mirroring the methodology above) proved a handful of outputs quickly
-  but was still timing out on 2-4 of them past 90s-160s of wall clock, unlike the hand-written
-  monitor's ~53s for the whole block -- so something besides the counter's own width may still
-  be costing PDR here (the `L_r == L_p` compare, the retire/busy interaction, or simply more
-  total assertions in one AIG). This is themselves not a `make ci` regression -- the generated
-  `prove` job still is not wired into `make formal` (§2, issue #50) -- but the next agent to
-  touch this file should re-run `sby -f formal/emet/generated/emet_utx.sby prove` and update this
-  paragraph with a real number rather than reuse the number above, which predates #55.
+- **The width is gone and the `prove` task still does not pass.** Re-measured after #55, with
+  the job's own `timeout 600`: `sby -f formal/emet/generated/emet_utx.sby prove` ends
+  `DONE (TIMEOUT, rc=8)` at 601 s, having proved **12 of the monitor's 18 assertions**. The six
+  it never closes are exactly the three periodic properties' own check and `__overlap`:
+  `UTX-HSK-002`, `UTX-HSK-003` and `UTX-FRM-001` (outputs 8, 9, 11, 12, 15, 16, named from the
+  job's own `model/design_aiger.ywa` assert map). Every other assertion proves, including all
+  three periodic `__range0` period checks and both `UTX-RST-001` properties.
+- **Isolation does not help, so this is not AIG size.** Cutting the monitor down to
+  `UTX-HSK-002` alone (every other `assert` deleted by hand from a copy, which `prep`'s
+  `opt_clean` then prunes to 83 latches and 40 bits of monitor state, against 206 latches for
+  the whole monitor) still ends `DONE (TIMEOUT)` at 300 s, with that property's `__range0`
+  proved and its check and `__overlap` open. The hand-written `formal/uart_tx_props.v` proves
+  the *whole* block at 105 latches in 50 s in the same session. One pair-encoded property is
+  therefore still harder for PDR than the hand-written model of the same `(bit, sub)` shape, and
+  the counter's width does not explain it.
+- **Two hypotheses, one of them already dead.** The latched arithmetic is *not* the cause: the
+  hand-written model copies `divisor` straight into a 16-bit `m_div` where the pair latches
+  `L_p <= ((divisor + 1)) - 1` through a 17-bit add and subtract that `opt -full` does not fold,
+  but hand-folding that latch to `{1'b0, divisor}` in the isolated copy above changes nothing --
+  same `DONE (TIMEOUT)` at 300 s, same two outputs open. What is left to try is the obligation
+  the hand-written monitor does not carry at all: for every one of the three, the stuck pair is
+  *the property and its `__overlap`*, and `__overlap` (`!(L_fire && L_busy && !L_retire)`) asks
+  PDR to prove that no second firing can start while one is live -- which for `UTX-HSK-002` is
+  `UTX-HSK-002` itself (`ready` is low while busy), so the two must be found as one joint
+  invariant relating `L_r`/`L_q` to the DUT's own `cycle`/`bit_index`. The hand-written model
+  instead *drives* its `active` from the accept edge and never asserts anything about overlap.
+  Untested; it is where the next round should start. Tracked as **issue #156**, with these
+  measurements in it.
+- This is not a `make ci` regression: the generated `prove` job still is not wired into
+  `make formal` (§2, issue #50), and the `cover` task -- BMC, not PDR -- re-ran in the same
+  session as a PASS in 1 s with all 12 cover statements reached, none unreached. But it is the
+  reason §2's `SBY_JOBS` bullet still carries a blocker: #55 removed the counter width as the
+  cause and did not make the `prove` task pass.
 
 **#55 is not only a counter width.** The same section that specifies the pair encoding also
 specifies the periodic count's check: `emet.md`, "The period is an obligation", replaces
@@ -152,15 +181,17 @@ specifies the periodic count's check: `emet.md`, "The period is an obligation", 
 form, not by which counter the property got" closes the escape -- a periodic count still carries
 `(<X>) >= 1` even when it falls back to `L_t`/`L_n` (an unrecognised `$t`/`$n` form elsewhere in
 the property, `_dollar_rows_covered` in `compile_unit.py`). Both the pair path and the flat
-fallback now emit this strengthened check; neither emits the old `count >= 1`, which "a genuine
-strengthening" called for.
+fallback now emit `(<X>) >= 1`, the strengthening that section calls for, in place of the
+`count >= 1` a periodic count used to get.
 
-Re-measured after every round that changed the emitted arithmetic -- the operand-widening fix
-(§7), the reset-anchoring fix (§3, B1) and the structural-width fix (§7, which moves
-`UTX-HSK-003`'s count wire to 22 bits and its `L_t`/`L_n` to 20): the four requirements that
-converge still converge, `abc pdr`, in under a second with the three wide-counter properties
-removed -- `UTX-RST-001` (both properties), `UTX-IDL-001`, `UTX-HSK-001`, `UTX-HSK-004`. The
-`cover` task still passes with all 12 cover statements reached, none unreached.
+**The pre-#55 record**, kept because it is what the measurement above is a change from: with the
+flat counter, re-measured after every round that changed the emitted arithmetic -- the
+operand-widening fix (§7), the reset-anchoring fix (§3, B1) and the structural-width fix (§7,
+which put `UTX-HSK-003`'s count wire at 22 bits and its `L_t`/`L_n` at 20, neither of them
+emitted any more) -- the four requirements that converged still converged, `abc pdr`, in under a
+second with the three wide-counter properties removed: `UTX-RST-001` (both properties),
+`UTX-IDL-001`, `UTX-HSK-001`, `UTX-HSK-004`. Those same assertions are inside the 12 that prove
+today, so the pair encoding cost nothing that used to work.
 
 ## 5. Traceability
 

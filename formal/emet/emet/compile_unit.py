@@ -655,7 +655,12 @@ class UnitCompiler:
             )
             if covered:
                 pair = periodic
-            self.encodings[label] = "pair" if pair else "flat"
+        # "the compiler reports the encoding it chose for each property": every
+        # counted property gets a line, not only a periodic one. Half of
+        # emet.md's near misses are in the *count* (`T * 10`, `1 + 10 * T`),
+        # and an author who writes one of those is exactly the author who needs
+        # to be told `flat` -- reporting nothing reads as "nothing to choose".
+        self.encodings[label] = "pair" if pair is not None else "flat"
 
         if pair is not None:
             return self._compile_counted_pair(pattern, label, scope, samples, sink, trig, trig_tail, pair)
@@ -767,8 +772,11 @@ class UnitCompiler:
         counter `L_q` (as wide as the literal `k`) and an in-period counter
         `L_r` against the period it latched, `L_p` (both as wide as `X`) --
         never a register wide enough to hold `k * X`, which is the encoding's
-        whole point (README.md §4: the flat `UTX-HSK-003` counter does not
-        converge under `abc pdr`; the pair does, in about a minute)."""
+        whole point (emet.md, "Why there is a second encoding": the
+        hand-written `(bit, sub)` pair proves the same block unbounded in
+        ~53 s, where the flat `UTX-HSK-003` counter returns neither a proof
+        nor a counterexample -- README.md §4 for where the *generated*
+        monitor's own `abc pdr` run stands, which is not that number)."""
         L = label
         k, c, x_name = pair
         x_r = next(r for name, _, r in samples if name == x_name)
