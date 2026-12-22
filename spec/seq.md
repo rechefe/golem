@@ -437,7 +437,7 @@ and so does an edge at which that sequencer's `srst = 1` is sampled whenever its
 there too. The hold decides what such a register carries at the edge *after* that one — an
 instruction applied at edge `e` is what would change it there — and that edge is inside a reset
 window of this file: at the window's start where `e` is the asserting edge of a `clear` or `srst`
-run, and in that window's interior where `e` is a later edge of the same run. `SEQ-RST-001`,
+run, and at a later edge of that same window where `e` is a later edge of the same run. `SEQ-RST-001`,
 `SEQ-RST-002` and `SEQ-RST-007` put `PC` at `5'd0` and `X`, `Y`, `OSR`, `ISR` and both shift
 counters at their reset values at edge `e+1` whatever `run` carries. Without the carve-out the two
 contradict each other outright: a hold says `PC` keeps the value it had and a synchronous reset says
@@ -2293,13 +2293,18 @@ the trace. At every edge of such a value window, sequencer `s` holds the state `
 tick of `SEQ-EXE-003` outstanding and that instruction having had no tick edge — so the first tick
 edge at which that sequencer runs after its `srst` falls is that instruction's **first tick edge**
 in the sense of `SEQ-ENC-005` and `SEQ-IRQ-003`. A window's last edge is the last edge at which this
-requirement constrains that state: where `clear`, `run` and `tick_en` make that edge a tick edge and
-`SEQ-EXE-004` stalls nothing there, the instruction at address 0 is applied at it and reads the
-`PC` = `5'd0` the window gives it, and at every edge after the window this requirement constrains
-that state not at all — what it carries there is whatever this file's instruction semantics produce,
-held between applied edges by `SEQ-EXE-001` and `SEQ-EXE-002` where that sequencer's `run` = 1 and
-`clear` = 0, by `SEQ-EXE-005` where its `run` = 0 is sampled, and reset by `SEQ-RST-001` and
-`SEQ-RST-002` where `clear` = 1 is, which is a change at some edges and `5'd0` still at others; the
+requirement constrains that state on account of the run that opened that window: where `clear`, `run`
+and `tick_en` make that edge a tick edge and `SEQ-EXE-004` stalls nothing there, the instruction at
+address 0 is applied at it and reads the `PC` = `5'd0` the window gives it, and at every edge after
+that window and before the window the next run of that sequencer's `srst` opens — the rest of the
+trace where that run is the last one — this requirement constrains that state not at all: what it
+carries there is whatever this file's instruction semantics produce, held between applied edges by
+`SEQ-EXE-001` and `SEQ-EXE-002` where that sequencer's `run` = 1 and `clear` = 0, by `SEQ-EXE-005`
+where its `run` = 0 is sampled, and reset by `SEQ-RST-001` and `SEQ-RST-002` where `clear` = 1 is,
+which is a change at some edges and `5'd0` still at others. From the first edge of the next run's
+window it is this requirement again, and so run by run for as many runs as the trace has: neither end
+is ever read over the whole trace, and in the two-run trace of the third Note below this requirement
+is the one that puts `PC` = `5'd0` at edge 8, past the window {6} that the first run opened. The
 second Note below works the four cases through. Within a window sequencer `s` holds those values
 against every writer of them this file names, the deadline timer's trap included (`MAC-TMR-001`,
 issue #13), that trap being the one writer of `PC` that is not an instruction (`SEQ-REG-001`).
@@ -2354,7 +2359,10 @@ edge and the instruction at address 0 is applied there, the instruction's own se
 state at the edge after it, which for `jmp 0` is `PC` = `5'd0` again. Where that instruction is not
 applied at that edge, which requirement holds the state turns on why it was not, and `SEQ-EXE-005`
 is the authority for one of the four cases and not for the others. With that sequencer's `run` = 0
-sampled there it is `SEQ-EXE-005`'s hold, reset aside. With its `run` = 1 and `clear` = 0, at an
+and its `clear` = 0 sampled there it is `SEQ-EXE-005`'s hold; an edge sampling `run` = 0 and
+`clear` = 1 together falls in this case and in the `clear` = 1 case below both, and "reset aside" is
+what sends it to the latter — `SEQ-RST-001` and `SEQ-RST-002` decide such an edge whatever `run`
+carries. With its `run` = 1 and `clear` = 0, at an
 edge `tick_en` = 0 makes no tick edge of it (**Definitions**) or at which `SEQ-EXE-004` stalls that
 instruction, neither of `SEQ-EXE-005`'s triggers is sampled there, so it says nothing about that
 edge: what holds the state is `SEQ-EXE-002`'s "`PC` changes at no other edge and by no other amount"
@@ -2388,9 +2396,11 @@ design meets the wider shape — issue #142 carries the counterexample and the s
 the rest of the directory. What `HST-CTL-002` hands this file is the effect `srst` has on this
 block's state, not a window one edge wider than a flip-flop can deliver.
 
-**Note**: the two windows of the Statement and of the Acceptance are one edge apart because they
-are claims of different kinds, which `README.md`'s **Reset** convention keeps apart and this
-requirement has one of each. The values are flip-flop contents and are reset *for* a run's first
+**Note**: the two windows of the Statement and of the Acceptance are one edge apart because this
+requirement makes claims of two kinds and the kinds carry different windows — a distinction this
+requirement draws for itself: `README.md`'s **Reset** convention states the one window and does not
+tell a claim about a flip-flop's value from a claim about what the block drives at an edge. The
+values are flip-flop contents and are reset *for* a run's first
 edge, so they read from the edge after it. "No instruction is applied", `stall` = `4'b0000` and
 `tx_pop`, `rx_push` and `maccfg_we` all 0 are claims about what the block does at an edge, which
 `srst` = 1 decides at that same edge through *Tick edge* (**Definitions**) — so they hold at a
