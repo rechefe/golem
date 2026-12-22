@@ -105,12 +105,19 @@ class ExprCompiler:
     being generated, which `_divide` needs and nothing else does.
     """
 
-    def __init__(self, path, scope, hint="expr", sink=None, hoist=None):
+    def __init__(self, path, scope, hint="expr", sink=None, hoist=None, rewrite=None):
         self.path = path
         self.scope = scope
         self.hint = hint
         self.sink = sink if sink is not None else []
         self.hoist = hoist
+        # Lets compile_unit intercept a node before its own dispatch compiles
+        # it the ordinary way -- the pair encoding's `$t`/`$n` table
+        # ("Counter encoding") is matched and rewritten here, on the node
+        # itself, rather than by pre-walking a copy of the tree: a `rewrite`
+        # that returns a `Result` wins outright, so `$t`/`$n` need never be
+        # resolvable in `scope` at all for a pair-encoded property.
+        self.rewrite = rewrite
 
     def error(self, line, msg):
         raise EmetError(self.path, line, msg)
@@ -168,6 +175,10 @@ class ExprCompiler:
             )
 
     def compile(self, node) -> Result:
+        if self.rewrite is not None:
+            r = self.rewrite(node)
+            if r is not None:
+                return r
         method = getattr(self, f"_c_{type(node).__name__}", None)
         if method is None:
             self.error(getattr(node, "line", 0), f"internal: no compiler for {type(node).__name__}")

@@ -36,31 +36,34 @@ module emet_utx (
   wire UTX_HSK_001_live = UTX_HSK_001_busy && !emet_reset;
   wire UTX_HSK_001_retire = UTX_HSK_001_busy && (emet_reset || (emet_let_accept));
   reg [16:0] UTX_HSK_002_s_T;
-  wire [20:0] UTX_HSK_002_count = ((4'd10) * ({{4{1'b0}}, (({1'b0, divisor}) + (1'd1))}));
-  reg [19:0] UTX_HSK_002_t = 0, UTX_HSK_002_n = 0;
+  reg [3:0] UTX_HSK_002_q = 0;
+  reg [16:0] UTX_HSK_002_r = 0;
+  reg [16:0] UTX_HSK_002_p = 0;
   reg UTX_HSK_002_busy = 1'b0;
   wire UTX_HSK_002_live = UTX_HSK_002_busy && !emet_reset;
   wire UTX_HSK_002_fire = emet_started && (emet_let_accept);
-  wire UTX_HSK_002_retire = UTX_HSK_002_busy && (emet_reset || UTX_HSK_002_t == UTX_HSK_002_n);
+  wire UTX_HSK_002_retire = UTX_HSK_002_busy && (emet_reset || ((UTX_HSK_002_q == 9) && (UTX_HSK_002_r == UTX_HSK_002_p)));
   reg [16:0] UTX_HSK_003_s_T;
-  wire [21:0] UTX_HSK_003_count = (({1'b0, ((4'd10) * ({{4{1'b0}}, (({1'b0, divisor}) + (1'd1))}))}) + (1'd1));
-  reg [19:0] UTX_HSK_003_t = 0, UTX_HSK_003_n = 0;
+  reg [3:0] UTX_HSK_003_q = 0;
+  reg [16:0] UTX_HSK_003_r = 0;
+  reg [16:0] UTX_HSK_003_p = 0;
   reg UTX_HSK_003_busy = 1'b0;
   wire UTX_HSK_003_live = UTX_HSK_003_busy && !emet_reset;
   wire UTX_HSK_003_fire = emet_started && (emet_let_accept);
-  wire UTX_HSK_003_retire = UTX_HSK_003_busy && (emet_reset || UTX_HSK_003_t == UTX_HSK_003_n);
+  wire UTX_HSK_003_retire = UTX_HSK_003_busy && (emet_reset || ((UTX_HSK_003_q == 10) && (UTX_HSK_003_r == 0)));
   reg UTX_HSK_004_busy = 1'b0;
   reg [0:0] UTX_HSK_004_v;
   wire UTX_HSK_004_live = UTX_HSK_004_busy && !emet_reset;
   wire UTX_HSK_004_retire = UTX_HSK_004_busy && (emet_reset || (emet_let_accept));
   reg [16:0] UTX_FRM_001_s_T;
   reg [9:0] UTX_FRM_001_s_F;
-  wire [20:0] UTX_FRM_001_count = ((4'd10) * ({{4{1'b0}}, (({1'b0, divisor}) + (1'd1))}));
-  reg [19:0] UTX_FRM_001_t = 0, UTX_FRM_001_n = 0;
+  reg [3:0] UTX_FRM_001_q = 0;
+  reg [16:0] UTX_FRM_001_r = 0;
+  reg [16:0] UTX_FRM_001_p = 0;
   reg UTX_FRM_001_busy = 1'b0;
   wire UTX_FRM_001_live = UTX_FRM_001_busy && !emet_reset;
   wire UTX_FRM_001_fire = emet_started && (emet_let_accept);
-  wire UTX_FRM_001_retire = UTX_FRM_001_busy && (emet_reset || UTX_FRM_001_t == UTX_FRM_001_n);
+  wire UTX_FRM_001_retire = UTX_FRM_001_busy && (emet_reset || ((UTX_FRM_001_q == 9) && (UTX_FRM_001_r == UTX_FRM_001_p)));
 
   always @(posedge clock) begin
     if (UTX_RST_001_tx_retire) UTX_RST_001_tx_busy <= 1'b0;
@@ -89,21 +92,29 @@ module emet_utx (
   end
   always @(posedge clock) begin
     if (UTX_HSK_002_retire) UTX_HSK_002_busy <= 1'b0;
-    else if (UTX_HSK_002_busy) UTX_HSK_002_t <= UTX_HSK_002_t + 1'b1;
+    else if (UTX_HSK_002_busy) begin
+      if (UTX_HSK_002_r == UTX_HSK_002_p) begin UTX_HSK_002_q <= UTX_HSK_002_q + 1'b1; UTX_HSK_002_r <= 0; end
+      else                                     UTX_HSK_002_r <= UTX_HSK_002_r + 1'b1;
+    end
     if (UTX_HSK_002_fire) begin
       UTX_HSK_002_busy <= 1'b1;
-      UTX_HSK_002_t <= 1;
-      UTX_HSK_002_n <= UTX_HSK_002_count[19:0];
+      UTX_HSK_002_q    <= 0;
+      UTX_HSK_002_r    <= 0;
+      UTX_HSK_002_p    <= ((({1'b0, divisor}) + (1'd1))) - 1'b1;
       UTX_HSK_002_s_T <= ((({1'b0, divisor}) + (1'd1)));
     end
   end
   always @(posedge clock) begin
     if (UTX_HSK_003_retire) UTX_HSK_003_busy <= 1'b0;
-    else if (UTX_HSK_003_busy) UTX_HSK_003_t <= UTX_HSK_003_t + 1'b1;
+    else if (UTX_HSK_003_busy) begin
+      if (UTX_HSK_003_r == UTX_HSK_003_p) begin UTX_HSK_003_q <= UTX_HSK_003_q + 1'b1; UTX_HSK_003_r <= 0; end
+      else                                     UTX_HSK_003_r <= UTX_HSK_003_r + 1'b1;
+    end
     if (UTX_HSK_003_fire) begin
       UTX_HSK_003_busy <= 1'b1;
-      UTX_HSK_003_t <= 1;
-      UTX_HSK_003_n <= UTX_HSK_003_count[19:0];
+      UTX_HSK_003_q    <= 0;
+      UTX_HSK_003_r    <= 0;
+      UTX_HSK_003_p    <= ((({1'b0, divisor}) + (1'd1))) - 1'b1;
       UTX_HSK_003_s_T <= ((({1'b0, divisor}) + (1'd1)));
     end
   end
@@ -116,11 +127,15 @@ module emet_utx (
   end
   always @(posedge clock) begin
     if (UTX_FRM_001_retire) UTX_FRM_001_busy <= 1'b0;
-    else if (UTX_FRM_001_busy) UTX_FRM_001_t <= UTX_FRM_001_t + 1'b1;
+    else if (UTX_FRM_001_busy) begin
+      if (UTX_FRM_001_r == UTX_FRM_001_p) begin UTX_FRM_001_q <= UTX_FRM_001_q + 1'b1; UTX_FRM_001_r <= 0; end
+      else                                     UTX_FRM_001_r <= UTX_FRM_001_r + 1'b1;
+    end
     if (UTX_FRM_001_fire) begin
       UTX_FRM_001_busy <= 1'b1;
-      UTX_FRM_001_t <= 1;
-      UTX_FRM_001_n <= UTX_FRM_001_count[19:0];
+      UTX_FRM_001_q    <= 0;
+      UTX_FRM_001_r    <= 0;
+      UTX_FRM_001_p    <= ((({1'b0, divisor}) + (1'd1))) - 1'b1;
       UTX_FRM_001_s_T <= ((({1'b0, divisor}) + (1'd1)));
       UTX_FRM_001_s_F <= ({1'd1, data, 1'd0});
     end
@@ -267,27 +282,27 @@ module emet_utx (
 
 `ifdef EMET_SIM
   reg UTX_HSK_002__fired_hit = 1'b0;
-  always @(posedge clock) if (1'b1) if ((UTX_HSK_002_live && UTX_HSK_002_t == UTX_HSK_002_n) === 1'b1) UTX_HSK_002__fired_hit <= 1'b1;
+  always @(posedge clock) if (1'b1) if ((UTX_HSK_002_live && ((UTX_HSK_002_q == 9) && (UTX_HSK_002_r == UTX_HSK_002_p))) === 1'b1) UTX_HSK_002__fired_hit <= 1'b1;
 `else
-  always @(posedge clock) if (1'b1) UTX_HSK_002__fired: cover (UTX_HSK_002_live && UTX_HSK_002_t == UTX_HSK_002_n);
+  always @(posedge clock) if (1'b1) UTX_HSK_002__fired: cover (UTX_HSK_002_live && ((UTX_HSK_002_q == 9) && (UTX_HSK_002_r == UTX_HSK_002_p)));
 `endif
 
 `ifdef EMET_SIM
   reg UTX_HSK_002_cover_shortest_bit_hit = 1'b0;
-  always @(posedge clock) if (UTX_HSK_002_busy) if ((((((UTX_HSK_002_t) == (UTX_HSK_002_n))) && (((UTX_HSK_002_s_T) == (1'd1))))) === 1'b1) UTX_HSK_002_cover_shortest_bit_hit <= 1'b1;
+  always @(posedge clock) if (UTX_HSK_002_busy) if ((((((UTX_HSK_002_q == 9) && (UTX_HSK_002_r == UTX_HSK_002_p))) && (((UTX_HSK_002_s_T) == (1'd1))))) === 1'b1) UTX_HSK_002_cover_shortest_bit_hit <= 1'b1;
 `else
-  always @(posedge clock) if (UTX_HSK_002_busy) UTX_HSK_002_cover_shortest_bit: cover (((((UTX_HSK_002_t) == (UTX_HSK_002_n))) && (((UTX_HSK_002_s_T) == (1'd1)))));
+  always @(posedge clock) if (UTX_HSK_002_busy) UTX_HSK_002_cover_shortest_bit: cover (((((UTX_HSK_002_q == 9) && (UTX_HSK_002_r == UTX_HSK_002_p))) && (((UTX_HSK_002_s_T) == (1'd1)))));
 `endif
 
 `ifdef EMET_SIM
   reg UTX_HSK_002__range0_fail = 1'b0;
   always @(posedge clock)
-    if (1'b1) if ((!UTX_HSK_002_fire || ((UTX_HSK_002_count) >= 1)) !== 1'b1) begin
+    if (1'b1) if ((!UTX_HSK_002_fire || (((({1'b0, divisor}) + (1'd1))) >= 1)) !== 1'b1) begin
       $display("emet: UTX_HSK_002__range0 failed at edge %0d (%0t)", emet_edge, $time);
       UTX_HSK_002__range0_fail <= 1'b1;
     end
 `else
-  always @(posedge clock) if (1'b1) UTX_HSK_002__range0: assert (!UTX_HSK_002_fire || ((UTX_HSK_002_count) >= 1));
+  always @(posedge clock) if (1'b1) UTX_HSK_002__range0: assert (!UTX_HSK_002_fire || (((({1'b0, divisor}) + (1'd1))) >= 1));
 `endif
 
 `ifdef EMET_SIM
@@ -304,37 +319,37 @@ module emet_utx (
 `ifdef EMET_SIM
   reg UTX_HSK_003_fail = 1'b0;
   always @(posedge clock)
-    if (UTX_HSK_003_live && UTX_HSK_003_t == UTX_HSK_003_n) if ((ready) !== 1'b1) begin
+    if (UTX_HSK_003_live && ((UTX_HSK_003_q == 10) && (UTX_HSK_003_r == 0))) if ((ready) !== 1'b1) begin
       $display("emet: UTX_HSK_003 failed at edge %0d (%0t)", emet_edge, $time);
       UTX_HSK_003_fail <= 1'b1;
     end
 `else
-  always @(posedge clock) if (UTX_HSK_003_live && UTX_HSK_003_t == UTX_HSK_003_n) UTX_HSK_003: assert (ready);
+  always @(posedge clock) if (UTX_HSK_003_live && ((UTX_HSK_003_q == 10) && (UTX_HSK_003_r == 0))) UTX_HSK_003: assert (ready);
 `endif
 
 `ifdef EMET_SIM
   reg UTX_HSK_003__fired_hit = 1'b0;
-  always @(posedge clock) if (1'b1) if ((UTX_HSK_003_live && UTX_HSK_003_t == UTX_HSK_003_n) === 1'b1) UTX_HSK_003__fired_hit <= 1'b1;
+  always @(posedge clock) if (1'b1) if ((UTX_HSK_003_live && ((UTX_HSK_003_q == 10) && (UTX_HSK_003_r == 0))) === 1'b1) UTX_HSK_003__fired_hit <= 1'b1;
 `else
-  always @(posedge clock) if (1'b1) UTX_HSK_003__fired: cover (UTX_HSK_003_live && UTX_HSK_003_t == UTX_HSK_003_n);
+  always @(posedge clock) if (1'b1) UTX_HSK_003__fired: cover (UTX_HSK_003_live && ((UTX_HSK_003_q == 10) && (UTX_HSK_003_r == 0)));
 `endif
 
 `ifdef EMET_SIM
   reg UTX_HSK_003_cover_back_to_back_hit = 1'b0;
-  always @(posedge clock) if (UTX_HSK_003_busy) if ((((((UTX_HSK_003_t) == (UTX_HSK_003_n))) && (valid))) === 1'b1) UTX_HSK_003_cover_back_to_back_hit <= 1'b1;
+  always @(posedge clock) if (UTX_HSK_003_busy) if ((((((UTX_HSK_003_q == 10) && (UTX_HSK_003_r == 0))) && (valid))) === 1'b1) UTX_HSK_003_cover_back_to_back_hit <= 1'b1;
 `else
-  always @(posedge clock) if (UTX_HSK_003_busy) UTX_HSK_003_cover_back_to_back: cover (((((UTX_HSK_003_t) == (UTX_HSK_003_n))) && (valid)));
+  always @(posedge clock) if (UTX_HSK_003_busy) UTX_HSK_003_cover_back_to_back: cover (((((UTX_HSK_003_q == 10) && (UTX_HSK_003_r == 0))) && (valid)));
 `endif
 
 `ifdef EMET_SIM
   reg UTX_HSK_003__range0_fail = 1'b0;
   always @(posedge clock)
-    if (1'b1) if ((!UTX_HSK_003_fire || ((UTX_HSK_003_count) >= 1)) !== 1'b1) begin
+    if (1'b1) if ((!UTX_HSK_003_fire || (((({1'b0, divisor}) + (1'd1))) >= 1)) !== 1'b1) begin
       $display("emet: UTX_HSK_003__range0 failed at edge %0d (%0t)", emet_edge, $time);
       UTX_HSK_003__range0_fail <= 1'b1;
     end
 `else
-  always @(posedge clock) if (1'b1) UTX_HSK_003__range0: assert (!UTX_HSK_003_fire || ((UTX_HSK_003_count) >= 1));
+  always @(posedge clock) if (1'b1) UTX_HSK_003__range0: assert (!UTX_HSK_003_fire || (((({1'b0, divisor}) + (1'd1))) >= 1));
 `endif
 
 `ifdef EMET_SIM
@@ -369,44 +384,44 @@ module emet_utx (
 `ifdef EMET_SIM
   reg UTX_FRM_001_fail = 1'b0;
   always @(posedge clock)
-    if (UTX_FRM_001_live) if ((((tx) == (((((UTX_FRM_001_t) <= (((1'd1) * ({1'b0, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[0])) : (((((UTX_FRM_001_t) <= (((2'd2) * ({{2{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[1])) : (((((UTX_FRM_001_t) <= (((2'd3) * ({{2{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[2])) : (((((UTX_FRM_001_t) <= (((3'd4) * ({{3{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[3])) : (((((UTX_FRM_001_t) <= (((3'd5) * ({{3{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[4])) : (((((UTX_FRM_001_t) <= (((3'd6) * ({{3{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[5])) : (((((UTX_FRM_001_t) <= (((3'd7) * ({{3{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[6])) : (((((UTX_FRM_001_t) <= (((4'd8) * ({{4{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[7])) : (((((UTX_FRM_001_t) <= (((4'd9) * ({{4{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[8])) : ((UTX_FRM_001_s_F[9])))))))))))))))))))))) !== 1'b1) begin
+    if (UTX_FRM_001_live) if ((((tx) == ((((UTX_FRM_001_q < 1)) ? ((UTX_FRM_001_s_F[0])) : ((((UTX_FRM_001_q < 2)) ? ((UTX_FRM_001_s_F[1])) : ((((UTX_FRM_001_q < 3)) ? ((UTX_FRM_001_s_F[2])) : ((((UTX_FRM_001_q < 4)) ? ((UTX_FRM_001_s_F[3])) : ((((UTX_FRM_001_q < 5)) ? ((UTX_FRM_001_s_F[4])) : ((((UTX_FRM_001_q < 6)) ? ((UTX_FRM_001_s_F[5])) : ((((UTX_FRM_001_q < 7)) ? ((UTX_FRM_001_s_F[6])) : ((((UTX_FRM_001_q < 8)) ? ((UTX_FRM_001_s_F[7])) : ((((UTX_FRM_001_q < 9)) ? ((UTX_FRM_001_s_F[8])) : ((UTX_FRM_001_s_F[9])))))))))))))))))))))) !== 1'b1) begin
       $display("emet: UTX_FRM_001 failed at edge %0d (%0t)", emet_edge, $time);
       UTX_FRM_001_fail <= 1'b1;
     end
 `else
-  always @(posedge clock) if (UTX_FRM_001_live) UTX_FRM_001: assert (((tx) == (((((UTX_FRM_001_t) <= (((1'd1) * ({1'b0, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[0])) : (((((UTX_FRM_001_t) <= (((2'd2) * ({{2{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[1])) : (((((UTX_FRM_001_t) <= (((2'd3) * ({{2{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[2])) : (((((UTX_FRM_001_t) <= (((3'd4) * ({{3{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[3])) : (((((UTX_FRM_001_t) <= (((3'd5) * ({{3{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[4])) : (((((UTX_FRM_001_t) <= (((3'd6) * ({{3{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[5])) : (((((UTX_FRM_001_t) <= (((3'd7) * ({{3{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[6])) : (((((UTX_FRM_001_t) <= (((4'd8) * ({{4{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[7])) : (((((UTX_FRM_001_t) <= (((4'd9) * ({{4{1'b0}}, UTX_FRM_001_s_T}))))) ? ((UTX_FRM_001_s_F[8])) : ((UTX_FRM_001_s_F[9]))))))))))))))))))))));
+  always @(posedge clock) if (UTX_FRM_001_live) UTX_FRM_001: assert (((tx) == ((((UTX_FRM_001_q < 1)) ? ((UTX_FRM_001_s_F[0])) : ((((UTX_FRM_001_q < 2)) ? ((UTX_FRM_001_s_F[1])) : ((((UTX_FRM_001_q < 3)) ? ((UTX_FRM_001_s_F[2])) : ((((UTX_FRM_001_q < 4)) ? ((UTX_FRM_001_s_F[3])) : ((((UTX_FRM_001_q < 5)) ? ((UTX_FRM_001_s_F[4])) : ((((UTX_FRM_001_q < 6)) ? ((UTX_FRM_001_s_F[5])) : ((((UTX_FRM_001_q < 7)) ? ((UTX_FRM_001_s_F[6])) : ((((UTX_FRM_001_q < 8)) ? ((UTX_FRM_001_s_F[7])) : ((((UTX_FRM_001_q < 9)) ? ((UTX_FRM_001_s_F[8])) : ((UTX_FRM_001_s_F[9]))))))))))))))))))))));
 `endif
 
 `ifdef EMET_SIM
   reg UTX_FRM_001__fired_hit = 1'b0;
-  always @(posedge clock) if (1'b1) if ((UTX_FRM_001_live && UTX_FRM_001_t == UTX_FRM_001_n) === 1'b1) UTX_FRM_001__fired_hit <= 1'b1;
+  always @(posedge clock) if (1'b1) if ((UTX_FRM_001_live && ((UTX_FRM_001_q == 9) && (UTX_FRM_001_r == UTX_FRM_001_p))) === 1'b1) UTX_FRM_001__fired_hit <= 1'b1;
 `else
-  always @(posedge clock) if (1'b1) UTX_FRM_001__fired: cover (UTX_FRM_001_live && UTX_FRM_001_t == UTX_FRM_001_n);
+  always @(posedge clock) if (1'b1) UTX_FRM_001__fired: cover (UTX_FRM_001_live && ((UTX_FRM_001_q == 9) && (UTX_FRM_001_r == UTX_FRM_001_p)));
 `endif
 
 `ifdef EMET_SIM
   reg UTX_FRM_001_cover_byte_a5_hit = 1'b0;
-  always @(posedge clock) if (UTX_FRM_001_busy) if ((((((UTX_FRM_001_t) == (UTX_FRM_001_n))) && (((UTX_FRM_001_s_F) == (10'd842))))) === 1'b1) UTX_FRM_001_cover_byte_a5_hit <= 1'b1;
+  always @(posedge clock) if (UTX_FRM_001_busy) if ((((((UTX_FRM_001_q == 9) && (UTX_FRM_001_r == UTX_FRM_001_p))) && (((UTX_FRM_001_s_F) == (10'd842))))) === 1'b1) UTX_FRM_001_cover_byte_a5_hit <= 1'b1;
 `else
-  always @(posedge clock) if (UTX_FRM_001_busy) UTX_FRM_001_cover_byte_a5: cover (((((UTX_FRM_001_t) == (UTX_FRM_001_n))) && (((UTX_FRM_001_s_F) == (10'd842)))));
+  always @(posedge clock) if (UTX_FRM_001_busy) UTX_FRM_001_cover_byte_a5: cover (((((UTX_FRM_001_q == 9) && (UTX_FRM_001_r == UTX_FRM_001_p))) && (((UTX_FRM_001_s_F) == (10'd842)))));
 `endif
 
 `ifdef EMET_SIM
   reg UTX_FRM_001_cover_clear_midframe_hit = 1'b0;
-  always @(posedge clock) if (UTX_FRM_001_busy) if ((((((UTX_FRM_001_t) > (((3'd4) * ({{3{1'b0}}, UTX_FRM_001_s_T}))))) && (clear))) === 1'b1) UTX_FRM_001_cover_clear_midframe_hit <= 1'b1;
+  always @(posedge clock) if (UTX_FRM_001_busy) if (((((UTX_FRM_001_q >= 4)) && (clear))) === 1'b1) UTX_FRM_001_cover_clear_midframe_hit <= 1'b1;
 `else
-  always @(posedge clock) if (UTX_FRM_001_busy) UTX_FRM_001_cover_clear_midframe: cover (((((UTX_FRM_001_t) > (((3'd4) * ({{3{1'b0}}, UTX_FRM_001_s_T}))))) && (clear)));
+  always @(posedge clock) if (UTX_FRM_001_busy) UTX_FRM_001_cover_clear_midframe: cover ((((UTX_FRM_001_q >= 4)) && (clear)));
 `endif
 
 `ifdef EMET_SIM
   reg UTX_FRM_001__range0_fail = 1'b0;
   always @(posedge clock)
-    if (1'b1) if ((!UTX_FRM_001_fire || ((UTX_FRM_001_count) >= 1)) !== 1'b1) begin
+    if (1'b1) if ((!UTX_FRM_001_fire || (((({1'b0, divisor}) + (1'd1))) >= 1)) !== 1'b1) begin
       $display("emet: UTX_FRM_001__range0 failed at edge %0d (%0t)", emet_edge, $time);
       UTX_FRM_001__range0_fail <= 1'b1;
     end
 `else
-  always @(posedge clock) if (1'b1) UTX_FRM_001__range0: assert (!UTX_FRM_001_fire || ((UTX_FRM_001_count) >= 1));
+  always @(posedge clock) if (1'b1) UTX_FRM_001__range0: assert (!UTX_FRM_001_fire || (((({1'b0, divisor}) + (1'd1))) >= 1));
 `endif
 
 `ifdef EMET_SIM
