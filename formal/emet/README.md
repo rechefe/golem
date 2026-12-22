@@ -150,10 +150,11 @@ Confirmed the concern the issue raised, and issue **#55** (emit the pair encodin
   three periodic `__range0` period checks and both `UTX-RST-001` properties.
 - **Isolation does not help, so this is not AIG size.** Cutting the monitor down to
   `UTX-HSK-002` alone (every other `assert` deleted by hand from a copy, which `prep`'s
-  `opt_clean` then prunes to 83 latches and 40 bits of monitor state, against 206 latches for
-  the whole monitor) still ends `DONE (TIMEOUT)` at 300 s, with that property's `__range0`
-  proved and its check and `__overlap` open. The hand-written `formal/uart_tx_props.v` proves
-  the *whole* block at 105 latches in 50 s in the same session. One pair-encoded property is
+  `opt_clean` then prunes to 83 latches over the whole job -- 40 of them the monitor's own --
+  against 206 for the full monitor's job) still ends `DONE (TIMEOUT)` at 300 s, with that
+  property's `__range0` proved and its check and `__overlap` open. The hand-written
+  `formal/uart_tx_props.v` job is 105 latches by the same count and proves the *whole* block in
+  50 s in the same session. One pair-encoded property is
   therefore still harder for PDR than the hand-written model of the same `(bit, sub)` shape, and
   the counter's width does not explain it.
 - **Two hypotheses, one of them already dead.** The latched arithmetic is *not* the cause: the
