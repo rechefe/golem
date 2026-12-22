@@ -139,7 +139,7 @@ jobs:
 
           # Only an agent's PR goes back to an agent; the owner's are the owner's.
           case "$role" in
-            spec|designer|verifier) ;;
+            spec|designer|verifier|harness) ;;
             *) echo "PR #$num: branch '$branch' is not an agent branch."; exit 0 ;;
           esac
           # Both spellings. `gh --json author` is GraphQL-backed and renders a bot login as
@@ -154,7 +154,7 @@ jobs:
           issue=$(jq -r .body <<<"$pr" | grep -oiE 'closes #[0-9]+' | head -n1 | grep -oE '[0-9]+' || true)
           if [ -z "$issue" ]; then
             gh pr comment "$num" -R "$REPO" --body \
-              "@rechefe this PR has no \`Closes #<issue>\` line, so the rework loop cannot find its issue and stops here."
+              "This PR has no \`Closes #<issue>\` line, so the rework loop cannot find its issue and stops here. The orchestrator takes it from here."
             exit 0
           fi
 
@@ -168,5 +168,12 @@ jobs:
             exit 0
           fi
 
+          # A harness PR goes back only on a genuine harness issue (fence.sh's issue check, read
+          # from the default branch), as in reviewer.yaml.
+          if [ "$role" = harness ]; then
+            gh api "repos/$REPO/contents/.github/harness/fence.sh?ref=${{ github.event.repository.default_branch }}" \
+              -H "Accept: application/vnd.github.raw" > /tmp/fence.sh || exit 0
+            grep -q 'harness fence:' /tmp/fence.sh && bash /tmp/fence.sh --issue "$issue" || { echo "#$issue is not a harness issue"; exit 0; }
+          fi
           echo "ci red on PR #$num -> agent ($role) on issue #$issue"
           gh workflow run agent.yaml -R "$REPO" -f role="$role" -f issue="$issue"

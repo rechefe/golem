@@ -2,7 +2,7 @@
 
 This file explains the machinery: who starts an agent, what it is allowed to touch, and how
 work moves from an issue to a merged pull request. The agents' own instructions are in
-`spec.md`, `designer.md`, `verifier.md`, `reviewer.md` and `orchestrator.md`; the rules they
+`spec.md`, `designer.md`, `verifier.md`, `reviewer.md`, `orchestrator.md` and `harness.md`; the rules they
 all obey are in `CLAUDE.md`; the decisions they build towards are in `PLAN.md`.
 
 Audience: a human trying to understand or change the system. Agents read their own role file,
@@ -13,7 +13,7 @@ not this one.
 | Workflow | Trigger | Runs as | Job |
 |---|---|---|---|
 | `orchestrator.yaml` | `schedule` 04:00 UTC, or `workflow_dispatch` | `claude[bot]` | Dispatch and plan. Writes issues, labels, comments and the spec batch PR — no file changes. |
-| `agent.yaml` | `issues: labeled` with `agent:<role>`, or `workflow_dispatch` | `claude[bot]` | Run one worker agent on one issue. |
+| `agent.yaml` | `issues: labeled` with `agent:<role>`, or `workflow_dispatch` (the only way to start `harness`) | `claude[bot]` | Run one agent (`spec`, `designer`, `verifier` or `harness`) on one issue. |
 | `reviewer.yaml` | `workflow_dispatch` with a PR number, dispatched by `rework.yaml` once `ci` is green | `github-actions[bot]` | Grill a PR; its verdict is a required check. |
 | `ci.yaml` | every pull request that is not a draft, pushes to `main`, or `workflow_dispatch` | — | `rtl`, `sim`, `formal`. |
 | `rework.yaml` | `workflow_run` completed for `ci` | — | Half the loop: `ci` red sends an agent PR back to its agent, `ci` green sends it to the reviewer. The verdict half lives in `reviewer.yaml`. Acts only on branches `<role>/…` opened by `claude[bot]`. |
@@ -21,13 +21,28 @@ not this one.
 | `docs.yaml` | PRs to `main`, `main`, nightly, or `workflow_dispatch` | — | The datasheet. `docs.yaml`, `fpga.yaml` and `gds.yaml`'s non-`viewer` jobs declare no `permissions:` block at all, so their token scope is the repository default rather than anything in the repo. (`setup.yaml` also takes `contents: write` and `issues: write` for its one-time job.) |
 | `setup.yaml` | `workflow_dispatch` only | — | Idempotent, not one-time: creates the label set and the `spec-provisional` branch everything else leans on. **Re-run it whenever a label is added to it**, or the workflow that uses that label will fail to apply it. |
 | `fpga.yaml` | `workflow_dispatch` only — `branches: none` disables its push trigger | — | iCE40UP5K bitstream, the stock Tiny Tapeout target. Never wired into the agent loop, and not the board `PLAN.md` names — see gap 5. |
+| `evals.yaml` | `schedule` 03:00 UTC, or `workflow_dispatch` | `github-actions[bot]` (its probes run Claude read-only, as the role they test; it files and dispatches harness issues) | The nightly agent health scorecard, from the `metrics` artifact every Claude run uploads; comprehension probes on Sundays and after harness changes. See `.github/evals/README.md`. |
 
-There are **five agent roles** carried by **three** workflows: `orchestrator.yaml`,
-`reviewer.yaml`, and `agent.yaml` — which runs `spec`, `designer` and `verifier`, differing
-only in their role file and their lane. The other five files build, harden or set up the
-repository; no agent runs in them.
+There are **six agent roles** carried by **three** workflows: `orchestrator.yaml`,
+`reviewer.yaml`, and `agent.yaml` — which runs `spec`, `designer`, `verifier` and `harness`,
+differing only in their role file and their lane. `harness` is dispatched by `evals.yaml`,
+not by the orchestrator, and changes the other agents' instructions. Its stricter rules are
+in `PLAN.md` ("Harness lane"), `.github/evals/README.md` ("The harness loop") and
+`.github/harness/` (`fence.sh` and `brief.py`). The other seven files build, harden, set up
+or measure the repository; no agent does work in them (`evals.yaml`'s probes run a role's harness
+read-only, to measure it).
 
 ## The whole loop
+
+**Since 2026-12-13 nothing in the loop waits for the owner.** An approved PR by the agent
+app merges itself (`reviewer.yaml`, `merge` job); the orchestrator decides stuck and blocked
+issues and open design questions in `Decision:` comments; and a bot PR that changes anything
+outside its role's lane (an allowlist from `CLAUDE.md`, "Lanes", plus `.gitignore`) is
+refused before review. The merge is made with `GITHUB_TOKEN`, which starts no `push` run, so
+the `merge` job dispatches `ci` and `docs` on `main` itself (`gds` keeps its nightly run). Agent pushes go out
+as `claude[bot]` (`agent.yaml` checks out with `persist-credentials: false`), so gap 3 below
+describes the history, not the current push identity. Where older text in this file mentions
+the owner, read it as history.
 
 ```mermaid
 flowchart TD
@@ -36,16 +51,16 @@ flowchart TD
     orch["orchestrator.yaml"]
     owner(["owner adds a label by hand"]) --> agent
     orch -->|"adds label agent:ROLE"| agent
-    agent["agent.yaml: spec, designer or verifier"]
+    agent["agent.yaml: spec, designer, verifier or harness"]
     agent -->|"pushes a branch, opens a PR"| pr(["pull request"])
     pr --> checks["ci.yaml"]
     checks --> rw["rework.yaml"]
     rw -->|"ci red: dispatches the agent"| agent
     rw -->|"ci green: dispatches the reviewer"| rev["reviewer.yaml"]
     rev -->|"request_changes: dispatches the agent"| agent
-    rev -->|"approve: labels status:owner, pings"| gate(["owner merges"])
+    rev -->|"approve"| gate(["merges itself"])
     agent -->|"outcome: blocked"| blocked(["draft PR, status:blocked, orchestrator decides"])
-    agent -->|"4th attempt"| stuck(["status:stuck, owner pinged"])
+    agent -->|"4th attempt"| stuck(["status:stuck, orchestrator decides"])
     gate --> done(["issue closed"])
 ```
 
@@ -70,10 +85,17 @@ identifies the agent PR by its head branch, and dispatches the next actor within
 | `rework.yaml` | `ci` red | dispatch `agent.yaml` on the PR's issue, same role |
 | `rework.yaml` | `ci` green | dispatch `reviewer.yaml` on that PR |
 | `reviewer.yaml` | `request_changes` | dispatch `agent.yaml`, same role |
-| `reviewer.yaml` | no verdict at all — a crash, a timeout | ping the owner and stop; nothing is charged to the issue |
-| `reviewer.yaml` | `approve` | label the PR `status:owner` and ping the owner |
+| `reviewer.yaml` | no verdict at all — a crash, a timeout | comment and stop; the `unstick` job in `orchestrator.yaml` re-queues the review; nothing is charged to the issue |
+| `reviewer.yaml` | `approve` | squash-merge the PR (checks are already green), then run `ci` and `docs` on `main` |
 
-So the owner's queue is only ever PRs that are green **and** approved.
+So a PR reaches `main` only when it is green **and** approved, with no human in the loop
+(since 2026-12-13). An agent PR may change only the lane its branch prefix names, an
+allowlist from `CLAUDE.md` ("Lanes") plus `.gitignore`; any other path, renames included, is
+refused before review. So a `verifier/` branch touching `rtl/`, a `designer/` branch touching
+`spec/`, and any bot PR touching `Makefile`, `README.md` or `docs/` other than `docs/info.md`
+are all refused. The prefix is the agent's own choice, so this keeps the protected files out
+of reach but does not by itself prove which role wrote a PR; `agent.yaml`'s read fences and
+the reviewer's lane check keep designer and verifier apart.
 
 **The verdict half lives in `reviewer.yaml`, not in `rework.yaml`.** A reviewer run reaches
 `workflow_run` with no reliable handle on its PR: a run `rework.yaml` dispatched points at the
@@ -108,7 +130,7 @@ Four details carry the design:
 - **Only a real `request_changes` sends the agent back.** A reviewer that finished without a
   verdict — an OIDC 401, a timeout — did not judge the work, and charging that to the issue's
   three attempts would march a sound PR to `status:stuck` with nothing wrong in it. That case
-  pings the owner and stops. Nor is a draft ever reviewed: a `[blocked]` PR is deliberately
+  comments and stops; the `unstick` job in `orchestrator.yaml` re-queues the review. Nor is a draft ever reviewed: a `[blocked]` PR is deliberately
   incomplete, and `request_changes` on it would send the agent back at unchanged issue text.
 - **The reviewer had to become dispatch-only.** It was `pull_request_target`, and no such run
   was created for either of the agent's `GITHUB_TOKEN` pushes on `spec/3-workload-study` (gap 3
@@ -117,7 +139,8 @@ Four details carry the design:
 
 **The loop cannot run away**, and the attempt counter is the only thing making that true, so
 two rules protect it. `agent.yaml` counts `Attempt N/3` comments on the issue and, past the
-cap, labels it `status:stuck` and pings the owner instead of running. A blocked outcome
+cap, labels it `status:stuck` instead of running, and the orchestrator's step 2 rewrites,
+splits or closes it. A blocked outcome
 withdraws its own attempt comment — free to report a wall — and that is a hole in the bound
 unless the PR really is a draft: a non-draft PR left red would come back through `ci` red →
 agent → blocked → counter reset, forever. So the withdrawal happens only when a draft PR for
@@ -143,7 +166,7 @@ stateDiagram-v2
     running --> running: rework, PR red or request_changes
     running --> stuck: 3 attempts used
     running --> closed: PR merged — the label is not cleared
-    stuck --> [*]: owner decides
+    stuck --> [*]: orchestrator decides
     closed --> [*]
 ```
 
@@ -151,11 +174,13 @@ stateDiagram-v2
 |---|---|
 | `status:ready` | Fully specified, waiting for dispatch. |
 | `status:running` | An agent has it. |
-| `status:stuck` | 3 attempts used; the owner is pinged. |
+| `status:stuck` | 3 attempts used; the orchestrator rewrites, splits or closes it. |
 | `status:blocked` | An agent reported the issue cannot be done as written. The orchestrator's step 3 decides. |
-| `status:owner` | On a PR: green and approved, waiting for the owner. |
+| `status:owner` | Retired (2026-12-13): approved PRs now merge themselves. |
 | `agent:spec` / `agent:designer` / `agent:verifier` | Dispatch. Adding it **starts a run**. |
-| `spec:behaviour` | A spec PR that waits for the owner. |
+| `spec:behaviour` | A spec PR that changes behaviour; merges on reviewer approval. |
+| `harness` | The nightly evals loop's issue for the harness agent. Filed and dispatched by `evals.yaml` only; closed by its PR's merge, by the harness agent when it declines (as completed), or by `evals.yaml` when stale (as not planned). |
+| `harness:owner` | A harness change outside the harness lane, for the owner. |
 
 On the label path, adding `agent:<role>` is the only thing that starts work — a manual
 `workflow_dispatch` is the other way in, and bypasses the guard entirely; see the trust
@@ -168,31 +193,34 @@ the orchestrator's step 1 now counts only runs that started an agent. See gap 6.
 
 ```mermaid
 flowchart TD
-    a["1. Budget: count agent runs in the last 24h that started an agent"] --> d["2. Stuck check: 3 attempts and no merged PR, label status:stuck, ping owner"]
-    d --> c["3. Blocked: read each status:blocked reason — file the prerequisite, rewrite the issue, or ask the owner. Never re-dispatch unchanged"]
+    a["1. Budget: count agent runs in the last 24h that started an agent"] --> d["2. Stuck check: 3 attempts and no merged PR, label status:stuck, then rewrite, split or close it"]
+    d --> c["3. Blocked: read each status:blocked reason — file the prerequisite, rewrite the issue, or decide the open question. Never re-dispatch unchanged"]
     c --> b{"at AGENT_RUNS_PER_DAY?"}
     b -->|"yes — skip steps 4 and 5"| g
     b -->|no| e["4. Rework: backstop for what rework.yaml's events missed"]
-    e --> f["5. Dispatch: status:ready, oldest milestone first, one issue per role. A parked status:running issue holds its role's slot — say so"]
+    e --> f["5. Dispatch: status:ready, PLAN.md's Focus list first, then oldest milestone, one issue per role. A parked status:running issue holds its role's slot — say so"]
     f --> g["6. Plan ahead: file missing issues from PLAN.md and merged spec only"]
     g --> h["7. Spec batch: keep one PR open from spec-provisional to main"]
+    h --> i["8. Stalled PRs: unstick job re-dispatches reviews; orchestrator sends conflicts and lane refusals back"]
+    i --> mainh["9. main health: a red ci, docs or gds run on main becomes an issue"]
+    mainh --> j["10. Questions addressed to the owner: decide them in a Decision: comment"]
 ```
 
 Two consequences worth internalising:
 
 - **One issue per role at a time.** If a spec issue is already `status:running`, no other spec
   issue is dispatched, however many are `status:ready`. Seven queued spec issues therefore
-  take about seven daily runs — and an issue parked on an owner decision holds the slot
-  indefinitely, which is why step 5 now says so out loud when it happens.
+  take about seven daily runs — and an issue whose PR has stalled holds the slot until the `unstick` job or step 8
+  moves it.
 - **Scope is not invented.** Step 6 may only draw on `PLAN.md` and requirements already merged
   into `spec/` on `main`.
 
 **On Sundays it has a second mode.** `orchestrator.yaml` branches on the day of the week — or
 on the `digest` boolean of a manual dispatch — and opens a `Digest YYYY-Www` issue: merged PRs
-per milestone, milestone status, agent runs against budget, open `status:stuck` issues, spec
-PRs awaiting the owner, and **every `## Weakened properties` section merged that week**. That
-last one matters: `CLAUDE.md` requires a PR that removes or loosens a property to declare it,
-and the digest is the only place those declarations reach a human.
+per milestone, milestone status, agent runs against budget, open `status:stuck` issues, every
+`Decision:` the orchestrator made, and **every `## Weakened properties` section merged that
+week**. That last one matters: `CLAUDE.md` requires a PR that removes or loosens a property to
+declare it, and the digest is where those declarations are collected.
 
 ## Inside a worker agent run
 
@@ -202,7 +230,7 @@ flowchart TD
     guard -->|"label not agent:*, or sender or issue author not trusted"| skip(["skipped"])
     guard -->|pass| count["count previous Attempt comments"]
     count --> n{"attempt > 3?"}
-    n -->|yes| stuck["label status:stuck, ping owner, stop"]
+    n -->|yes| stuck["label status:stuck, stop; the orchestrator decides"]
     n -->|no| post["comment: Attempt N/3 with the run URL"]
     post --> model{"which model?"}
     model -->|"spec, or 3rd attempt"| opus["Opus"]
@@ -271,11 +299,11 @@ flowchart TD
     q -->|"no — it only removes ambiguity"| clar["commit to spec-provisional"]
     q -->|"yes, or unsure"| beh["branch spec/ISSUE-slug, PR to main, label spec:behaviour"]
     clar --> read["designer and verifier read spec from spec-provisional,<br/>so they proceed immediately"]
-    beh --> ownr["waits for the owner; CODEOWNERS enforces it"]
+    beh --> ownr["merges when the reviewer approves it"]
 ```
 
-"When unsure which kind a change is, it is a behaviour change." Clarifications flow without
-the owner; behaviour changes are an owner gate.
+"When unsure which kind a change is, it is a behaviour change." Clarifications batch to
+`main` through the reviewer; behaviour changes get their own PR and their own review.
 
 ## The reviewer, and why it looks strange
 
@@ -342,8 +370,10 @@ counts `agent.yaml` runs in the last 24 hours — those not rejected by the work
 against the repository variable `AGENT_RUNS_PER_DAY` (default 6, set under Settings → Secrets
 and variables → Actions → Variables) and stops dispatching once it is reached.
 
-Model choice is automatic: `spec` always runs on Opus; `designer` and `verifier` run on Sonnet
-and escalate to Opus on their third attempt.
+Model choice is automatic: `spec` and `harness` always run on Opus; `designer` and `verifier`
+run on Sonnet and escalate to Opus on their third attempt. A harness run is dispatched by
+`evals.yaml`, not by the orchestrator's step 5, so like rework it bypasses the
+`AGENT_RUNS_PER_DAY` gate while still counting toward it.
 
 CI is paced too. `ci` runs on every pull request that is not a draft — the blocked protocol
 leans on that, and all three role files tell an agent so — and on `main`, but `gds` — hardening plus
@@ -384,7 +414,7 @@ git history and the open issues before trusting it.
    files, and `outcome: blocked` labels the issue `status:blocked`, withdraws the attempt
    comment so the block is free, and opens a draft `[blocked]` PR that `ci` skips and
    `rework.yaml` leaves alone. The orchestrator's step 3 decides: file the prerequisite,
-   rewrite the issue, or ask the owner. Issue #8 is the case that motivated it — a designer
+   rewrite the issue, or decide the open question. Issue #8 is the case that motivated it — a designer
    run that concluded `success`, opened no PR, and stranded its issue for a day, because the
    issue as written required `make ci` green while forbidding the `test/` edit that would
    make it so.
@@ -428,8 +458,9 @@ git history and the open issues before trusting it.
      `rework.yaml` never wakes, the new head carries no `reviewer` status, and there is no
      other door back in — one round and done, which is the outcome the loop exists to fix. The
      first green agent PR after `rework.yaml` merges is the test. If it stalls after one round,
-     this is why, and the manual nudge is `gh workflow run ci.yaml --ref <branch>` or a push
-     from an identity that is not `GITHUB_TOKEN`.
+     this is why, and the manual nudge (for the owner; the orchestrator's token cannot
+     dispatch, #87) is `gh workflow run ci.yaml --ref <branch>` or a push from an identity
+     that is not `GITHUB_TOKEN`.
    - **Why the halves of one push differ is unexplained.** The same `git push` started a
      `pull_request` run and no `push` run. Suppression accounts for the second and not the
      first. Recorded as an observation, not a mechanism; nothing above depends on a reason.

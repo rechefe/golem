@@ -1,11 +1,14 @@
-# Worker agents (spec / designer / verifier).
+# Worker agents (spec / designer / verifier), and the harness agent.
 # Started by adding the label `agent:<role>` to an issue, or manually from the Actions tab.
 #
 # Security:
 #  - Runs only when the label was added by an allowed actor AND the issue was written by one,
 #    so text from strangers never becomes a prompt. `workflow_dispatch` skips that `if:`, so
-#    for dispatched runs (rework.yaml, reviewer.yaml, as github-actions[bot]) this rests on
-#    the author checks in those two callers. A new dispatcher must check the author too.
+#    for dispatched runs (rework.yaml, reviewer.yaml, evals.yaml, as github-actions[bot]) this
+#    rests on those callers: the first two check the author, and evals.yaml dispatches only on
+#    an issue it filed itself. A new dispatcher must check the author too.
+#  - `Skill` is allowed here only: skills under `.claude/skills/` are in the harness lane, so
+#    the reviewer, the orchestrator and the probes never get the tool that would run one.
 #  - The Claude token lives in the `agents` environment, readable only from `main`.
 #  - claude-code-action re-checks that the actor has write access (bots only via allowed_bots).
 #
@@ -25,7 +28,7 @@ on:
       role:
         description: Agent role
         type: choice
-        options: [spec, designer, verifier]
+        options: [spec, designer, verifier, harness]
       issue:
         description: Issue number
         type: number
@@ -66,7 +69,10 @@ jobs:
         run: |
           if [ "$EVENT" = workflow_dispatch ]; then role="$IN_ROLE"; issue="$IN_ISSUE"
           else role="${LABEL#agent:}"; issue="$EV_ISSUE"; fi
-          case "$role" in spec|designer|verifier) ;; *) echo "unknown role '$role'"; exit 1;; esac
+          case "$role" in spec|designer|verifier|harness) ;; *) echo "unknown role '$role'"; exit 1;; esac
+          # The harness agent starts only from a dispatch (evals.yaml, reviewer.yaml, rework.yaml,
+          # each after checking the issue), never from a label an agent could add.
+          if [ "$role" = harness ] && [ "$EVENT" != workflow_dispatch ]; then echo "harness runs only by dispatch"; exit 1; fi
           echo "role=$role" >> "$GITHUB_OUTPUT"
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
 
@@ -93,12 +99,13 @@ jobs:
           n=$((prev + 1))
           if [ "$n" -gt 3 ]; then
             gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --add-label status:stuck --remove-label "agent:$ROLE,status:running" || true
-            gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "@rechefe stuck after 3 attempts. Latest failure: $RUN_URL"
+            gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "Stuck after 3 attempts. The orchestrator decides next: rewrite, split or close. Latest failure: $RUN_URL"
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "Attempt $n/3: $ROLE agent. Run: $RUN_URL"
-          # Sonnet for volume; after two red attempts, escalate designer/verifier to Opus.
-          if [ "$ROLE" = spec ] || [ "$n" -ge 3 ]; then model=opus; else model=sonnet; fi
+          # Sonnet for volume; after two red attempts, escalate designer/verifier to Opus. Spec
+          # and harness write rules others build on, so they run on Opus throughout.
+          if [ "$ROLE" = spec ] || [ "$ROLE" = harness ] || [ "$n" -ge 3 ]; then model=opus; else model=sonnet; fi
           echo "n=$n" >> "$GITHUB_OUTPUT"
           echo "model=$model" >> "$GITHUB_OUTPUT"
           echo "go=true" >> "$GITHUB_OUTPUT"
@@ -107,27 +114,33 @@ jobs:
         if: steps.attempt.outputs.go == 'true'
         with:
           fetch-depth: 0
+          # Do not leave GITHUB_TOKEN in git config. checkout v7 stores it behind an
+          # `includeIf.gitdir` entry, which claude-code-action v1.0.231 does not remove (it
+          # clears `include.path` only), so the agent's `git push` went out as
+          # github-actions[bot] and GitHub held the resulting PR runs at `action_required`
+          # (#54). Without it, git uses the action's App token and pushes as claude[bot].
+          persist-credentials: false
 
       - name: Set up OCaml
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         uses: ocaml/setup-ocaml@93303b622b2522e4411e295f9e77411a24912ac7 # v3.9.0
         with:
           ocaml-compiler: "5.3"
           dune-cache: true
 
       - name: Install Hardcaml
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         run: opam install -y dune hardcaml.v0.17.1 hardcaml_waveterm ppx_hardcaml ppx_expect ppx_jane
 
       - name: Install OSS CAD Suite
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         uses: YosysHQ/setup-oss-cad-suite@c7845bc0d335c8076aa22047e85972caa8a916df # v4.1.0
         with:
           # Authenticated release lookup: shared runner IPs hit the unauthenticated API limit.
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install cocotb
-        if: steps.attempt.outputs.go == 'true'
+        if: steps.attempt.outputs.go == 'true' && steps.ctx.outputs.role != 'harness'
         run: pip install -r test/requirements.txt
 
       - name: Lane read restrictions
@@ -136,12 +149,24 @@ jobs:
         env:
           ROLE: ${{ steps.ctx.outputs.role }}
         run: |
+          # Anchor each fence to the checkout root with Claude Code's `//` absolute-path form
+          # ($GITHUB_WORKSPACE starts with `/`). `./test/**` also matched `rtl/test/**`, the
+          # designer's own tests, and locked the designer out of them (#48).
+          root="/$GITHUB_WORKSPACE"
           case "$ROLE" in
-            designer) deny='"Read(./formal/**)" "Read(./test/**)"' ;;
-            verifier) deny='"Read(./rtl/**)"' ;;
+            designer) deny="\"Read($root/formal/**)\" \"Read($root/test/**)\"" ;;
+            verifier) deny="\"Read($root/rtl/**)\"" ;;
             *)        deny='' ;;
           esac
           echo "deny=$deny" >> "$GITHUB_OUTPUT"
+
+      # Copied out before the agent runs: the agent switches the checkout to its own branch,
+      # and the telemetry script must be main's copy, not that branch's. It does not stop an
+      # agent with Bash from rewriting the copy itself (.github/evals/README.md says so).
+      - name: Stash the telemetry script
+        if: steps.attempt.outputs.go == 'true'
+        # Never fails the run: telemetry is not worth an agent attempt.
+        run: mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/" || true
 
       - name: Run agent
         if: steps.attempt.outputs.go == 'true'
@@ -172,12 +197,19 @@ jobs:
             and return `outcome: blocked` with that blocker as `reason`. A blocked outcome is
             a result, not a failure: it costs no further attempt and the orchestrator picks it
             up. Returning `outcome: done` on work you could not finish does cost one.
+
+            Before you return, add a `retro` for the harness agent, about this run only:
+            `friction` is what cost you time or caused a mistake (an unclear or missing
+            instruction, a wrong assumption, a tool or check that surprised you), and
+            `harness_fix` is the change to CLAUDE.md, your role file or a skill that would have
+            prevented it. Write "none" for either when nothing applies. Facts, not feelings;
+            one or two sentences each.
           claude_args: >-
             --model ${{ steps.attempt.outputs.model }}
             --max-turns 200
-            --allowedTools "Bash,Read,Edit,Write,Glob,Grep,TodoWrite"
+            --allowedTools "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Skill"
             ${{ steps.lane.outputs.deny && format('--disallowedTools {0}', steps.lane.outputs.deny) || '' }}
-            --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["done","blocked"]},"reason":{"type":"string"},"pr":{"type":"string"}},"required":["outcome","reason"]}'
+            --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["done","blocked"]},"reason":{"type":"string"},"pr":{"type":"string"},"retro":{"type":"object","properties":{"friction":{"type":"string"},"harness_fix":{"type":"string"}},"required":["friction","harness_fix"]}},"required":["outcome","reason"]}'
 
       # A blocked outcome is the agent saying the issue cannot be done as written. It is a
       # result, so it must not look like a failed attempt: the issue goes to `status:blocked`
@@ -217,7 +249,7 @@ jobs:
           $reason
 
           This did not consume an attempt. The orchestrator will decide on its next run whether
-          to rewrite the issue, file the issue this one depends on, or hand it to @rechefe."
+          to rewrite the issue, file the issue this one depends on, or decide the open question."
           # Withdraw this run's attempt comment so the block is free -- but only once a draft
           # PR actually says so. The attempt cap is the only bound on the rework loop, and a
           # `blocked` that resets the counter while leaving a *non-draft* PR open would let
@@ -230,7 +262,7 @@ jobs:
                     and (.body | test(\"[Cc]loses #$ISSUE([^0-9]|\$)\")))] | length")
           if [ "$drafts" = 0 ]; then
             gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body \
-              "The block above has no draft PR stating it, so this attempt stands. @rechefe the agent should have opened a draft \`[blocked]\` PR, or marked its existing one a draft."
+              "The block above has no draft PR stating it, so this attempt stands. The agent should have opened a draft \`[blocked]\` PR, or marked its existing one a draft."
             exit 0
           fi
           # `--slurp` for the same reason as above; `// empty` because `last | .id` on an
@@ -255,3 +287,35 @@ jobs:
           if [ "$OK" != true ] && [ "$BLOCKED" != true ]; then
             gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --remove-label status:running --add-label status:ready || true
           fi
+
+      # Numbers only (tokens, turns, tool counts, outcome): no prompt, tool input or tool
+      # output, so the artifact is safe on a public repository. `evals.yaml` reads it nightly.
+      # Runs with no token in its environment.
+      - name: Record run metrics
+        if: always() && steps.attempt.outputs.go == 'true'
+        continue-on-error: true
+        env:
+          EXEC: ${{ steps.claude.outputs.execution_file }}
+          EVAL_WORKFLOW: agent
+          EVAL_ROLE: ${{ steps.ctx.outputs.role }}
+          EVAL_ISSUE: ${{ steps.ctx.outputs.issue }}
+          # EVAL_PR comes from the agent's own `pr` output, read by extract.py.
+          EVAL_ATTEMPT: ${{ steps.attempt.outputs.n }}
+          EVAL_MODEL: ${{ steps.attempt.outputs.model }}
+          EVAL_CONCLUSION: ${{ steps.claude.outputs.conclusion }}
+          EVAL_RESULT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/metrics"
+          python3 -I "$RUNNER_TEMP/golem-evals/extract.py" "${EXEC:-}" "$RUNNER_TEMP/metrics/agent.json" || true
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && steps.attempt.outputs.go == 'true'
+        # Telemetry never fails the job (in reviewer.yaml a failed job would skip the merge).
+        continue-on-error: true
+        with:
+          name: metrics
+          # The one file, not the directory: nothing else a run leaves there is uploaded.
+          path: ${{ runner.temp }}/metrics/agent.json
+          retention-days: 90
+          if-no-files-found: ignore
+          overwrite: true

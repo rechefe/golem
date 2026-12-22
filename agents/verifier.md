@@ -5,9 +5,11 @@ You prove the design meets the spec. Treat the design as a black box: you know i
 behaviour (from the spec). You are **adversarial**: your job is to find the input sequence
 that breaks it.
 
+<!-- owner:begin -->
 **Lane**: `formal/`, `test/`.
 The designer's lane (`rtl/`) is closed to you: its OCaml sources stay unread, so your
 properties encode the spec, not the implementation. In `src/*.v` read only module headers.
+<!-- owner:end -->
 
 ## Steps
 
@@ -63,5 +65,5 @@ Do it like this:
 3. Return `outcome: blocked` with that same blocker as `reason`.
 
 The orchestrator reads it on its next run and either files the prerequisite issue, rewrites
-this one, or puts the question to the owner. Do not re-attempt an issue whose text has not
+this one, or decides the open question itself. Do not re-attempt an issue whose text has not
 changed.

@@ -1,32 +1,776 @@
 # Tiny Tapeout top level (`TOP`)
 
-Status: **v1, gate wiring.** Exposes the UART transmitter directly on pins so the flow can
-be tested on a real board. Replaced by the SPI host interface and sequencer pins at MAS v1.
+Status: **v2, the MAS v1 top level.** Fixes the pin map, the clock, the reset, the input
+synchronisers and the pad latency constants that every other block is written against. It
+replaces the v1 gate wiring (`TOP-PIN-001`, **Withdrawn**), which exposed the UART transmitter
+directly on pins to prove the flow.
 
 Module name: `tt_um_rechefe_golem` (Tiny Tapeout standard ports).
 
+**Applicability during the transition.** The requirements below describe the top level once the
+host link (`HST-*`), the sequencer (`SEQ-*`) and the data path (`FIF-*`) blocks exist. Until
+they are instantiated the top level still carries the v1 gate wiring; see
+**Withdrawn requirements** at the end of this file for the criterion that sorts the
+requirements, exactly which five that wiring contradicts, and what may still be built against
+it.
+
+## Interface
+
+The Tiny Tapeout standard ports, and nothing else. Widths are fixed by Tiny Tapeout.
+
+| Port      | Dir | Width | Description                                                     |
+|-----------|-----|-------|-----------------------------------------------------------------|
+| `clk`     | in  | 1     | The only clock. Rising edge. 48 MHz (`TOP-CLK-002`).             |
+| `rst_n`   | in  | 1     | Active-low external reset. Source of `clear` (`TOP-RST-001`).    |
+| `ena`     | in  | 1     | Tile enable. Gates nothing (`TOP-ENA-001`).                      |
+| `ui_in`   | in  | 8     | Dedicated inputs: host link (`[2:0]`) and input-only protocol pins (`[7:3]`). |
+| `uo_out`  | out | 8     | Dedicated outputs: `ATTN` (`[0]`), MISO (`[3]`), output-only protocol/trace pins. |
+| `uio_in`  | in  | 8     | Bidirectional pin array, input side. The protocol pin array.     |
+| `uio_out` | out | 8     | Bidirectional pin array, output data.                            |
+| `uio_oe`  | out | 8     | Bidirectional pin array, output enable. 1 = drive, 0 = input.    |
+
+## Definitions
+
+- *Edge e*, *value at edge e*: as `README.md` defines them, for `clk`.
+- *Cycle c*: the interval between edge `c` and edge `c+1`. A port, pad or internal signal
+  *carries* a value *during cycle c* when it holds that value for the whole of that interval.
+  A signal carrying a value during cycle `c` is the value that a flip-flop reading it captures
+  at edge `c+1` — "carries during cycle `c`" and `README.md`'s "value at edge `c+1`" are the
+  same statement, and this file uses cycles because pad latency is counted in them.
+- *Pad*: the chip pin outside the Tiny Tapeout mux. `uo_out`, `uio_out` and `uio_oe` reach
+  their pads, and `ui_in` and `uio_in` come from theirs, through the mux and the pad cells
+  only — combinational wiring Golem does not build and this file charges no cycle for.
+- *External input*: a bit of `ui_in`, a bit of `uio_in`, or `rst_n`. `ena` and `clk` are not
+  external inputs; `TOP-ENA-001` and `TOP-CLK-001` cover them.
+- *Core*: every block inside `tt_um_rechefe_golem`, i.e. everything after an input
+  synchroniser and before an output register.
+- *Far end*: the device at the other end of a protocol link — an SPI slave, an SWD target, an
+  I2C peripheral. Not built by us and not modelled by any requirement here except
+  `TOP-LAT-003`.
+
+### Named constants
+
+| Constant | Value | Meaning                                                               |
+|----------|-------|-----------------------------------------------------------------------|
+| `L_out`  | 1 cycle | Core writes a pin value during cycle `c`; the pad carries it during cycle `c+1` (`TOP-LAT-001`). |
+| `t_co`   | 1 cycle | Budgeted **assumption** about the far end's clock-to-out (`TOP-LAT-003`). |
+| `L_in`   | `d` cycles, `d` = 2 at reset | Pad carries a value during cycle `c`; the core reads it during cycle `c+d` (`TOP-LAT-002`). |
+| `L_rt`   | `L_out + t_co + L_in` = 4 cycles at `d` = 2 | Pad round trip: drive a pin, read the far end's answer (`TOP-LAT-004`). |
+
+## Pin map
+
+The host link needs no bidirectional pin — `CSn`, `SCK` and `MOSI` are inputs and `MISO` is an
+output — so all eight `uio` stay free for protocols. The assignment is chosen so that both demo
+board generations can drive the link with a **hardware** SPI peripheral rather than bit-banging
+it.
+
+| Signal    | TT pin      | RP2040 demo board      | RP2350 demo board v3 |
+|-----------|-------------|------------------------|----------------------|
+| Host CSn  | `ui_in[0]`  | GPIO9 `SPI1_SS_N`      | GPIO17 `SPI0.cs`     |
+| Host SCK  | `ui_in[1]`  | GPIO10 `SPI1_SCLK`     | GPIO18 `SPI0.sck`    |
+| Host MOSI | `ui_in[2]`  | GPIO11 `SPI1_TX`       | GPIO19 `SPI0.tx`     |
+| Host MISO | `uo_out[3]` | GPIO8 `SPI1_RX`        | GPIO36 `SPI0.rx`     |
+| `ATTN`    | `uo_out[0]` | —                      | —                    |
+
+MISO is `uo_out[3]` and not `uo_out[0]` because `uo_out[0]` is GPIO5 = `SPI0_SS_N` on the
+RP2040 board, which is not a receive-capable pin; with MISO there the host would have to
+bit-bang the whole link.
+
 ## Requirements
 
-### TOP-CLK-001 — Clock and reset
+### TOP-CLK-001 — One clock domain
 
-**Statement**: `clk` drives every block's `clock`. Every block's `clear` is `not rst_n`.
+**Statement**: `clk` is the only clock on the chip. Every flip-flop in
+`tt_um_rechefe_golem` is clocked by the rising edge of `clk`. No block derives, divides, gates
+or inverts a clock, and no signal crosses from one clock domain to another, because there is
+only one.
 
-**Acceptance**: holding `rst_n = 0` for one edge puts the UART into its UTX-RST-001 state.
+**Acceptance**: a clock report over the synthesised netlist names exactly one clock net,
+`clk`, driving every flip-flop; the netlist contains no clock-gate, clock-divider and no
+clock-inverter cell, and every **assertion** in `formal/` proves unbounded with no multi-clock
+assumption.
 
-### TOP-PIN-001 — Gate pin map
+**Note**: the last clause is about assertions alone. A `cover` job is bounded by construction —
+`formal/uart_tx.sby` runs its covers at `depth 40` — so "proves unbounded" is not a thing a
+cover can satisfy, and a clause that demanded it of every property would be false as soon as
+the first reachability cover was written.
 
-**Statement**: The UART transmitter is wired as follows, with `divisor = 433`
-(115200 baud at a 50 MHz clock).
+**Note**: this is the verification thesis, not an implementation preference. One domain is
+what keeps every proof unbounded and cheap. It is also what forces `TOP-CLK-003`
+(`SCK` is data) and `TOP-SYN-001` (every input is synchronised).
 
-| Pin          | Signal         |
-|--------------|----------------|
-| `ui_in[7:0]` | UART `data`    |
-| `uio_in[0]`  | UART `valid`   |
-| `uo_out[0]`  | UART `tx`      |
-| `uo_out[1]`  | UART `ready`   |
+**Note**: this requirement is `TOP-CLK-001` amended. In v1 it also carried `clear = not rst_n`;
+that half is now `TOP-RST-001`, stated cycle-exactly. No behaviour named by the v1 text is
+dropped.
 
-All other `uo_out` bits are 0. `uio_oe = 0` (all bidirectional pins are inputs) and
-`uio_out = 0`.
+### TOP-CLK-002 — Core clock frequency is 48 MHz
 
-**Acceptance**: a byte presented on `ui_in` with `uio_in[0] = 1` appears on `uo_out[0]` as
-an 8N1 frame at 434 cycles per bit.
+**Statement**: the target frequency of `clk` is 48 MHz, a period of 20.833 ns. Every cycle
+count in this directory is a count of `clk` cycles and converts to time at that period; every
+frequency this directory derives is derived from 48 MHz.
+
+**Acceptance**: `info.yaml` declares `clock_hz: 48000000`, `src/config.json` sets
+`CLOCK_PERIOD` to 20.833 ns **or shorter**, and the GDS closes timing at the period it sets.
+
+**Note**: the bound on `CLOCK_PERIOD` is an upper bound because `CLOCK_PERIOD` is the static
+timing constraint, not a declaration of operating speed. A longer period closes timing more
+easily and at a lower frequency, so any `CLOCK_PERIOD` above 20.833 ns leaves a chip that is
+not shown to run at 48 MHz; tightening it below 20.833 ns for margin is always conformant.
+
+**Note**: 48 MHz and not 50 because USB low speed is 1.5 Mbit/s, which is exactly 32 cycles per
+bit at 48 MHz and 33.33 at 50. A fractional divider at 50 MHz places edges ±1.5 % of a bit time
+from nominal, the entire low-speed tolerance before the host's own error. Every other workload
+is indifferent.
+
+### TOP-CLK-003 — No external input is a clock or an asynchronous reset
+
+**Statement**: no external input drives any flip-flop's clock pin, clock enable, or
+asynchronous set or reset. In particular the host's `SCK` (`ui_in[1]`) is
+sampled as data in the `clk` domain and is never a clock: the host link oversamples it rather
+than being clocked by it.
+
+**Acceptance**: in the synthesised netlist no flip-flop has a connected asynchronous set or
+reset pin, and no path from `ui_in`, `uio_in` or `rst_n` reaches any flip-flop's clock pin,
+clock-enable pin or asynchronous set or reset pin.
+
+**Note**: that those inputs reach *only* flip-flop **data** pins — that none of them reaches the
+core through combinational logic instead of a synchroniser — is `TOP-SYN-001`'s Acceptance, not
+this one's. This requirement is about clock and asynchronous-reset pins alone, so that the two
+can be checked, and fail, independently.
+
+### TOP-CLK-004 — Minimum host `SCK` level width, and hence maximum `SCK` frequency
+
+**Statement**: the host holds each `SCK` level — high and low alike — for at least 4 `clk`
+cycles, measured at the `SCK` pad; hence an `SCK` period spans at least 8 `clk` cycles and
+`SCK` does not exceed `clk` / 8 = 6 MHz. A host that presents a shorter level, at any
+frequency and any duty cycle, violates this requirement; Golem is not required to transfer
+correctly when it does.
+
+**Acceptance**: a cocotb test drives a host transfer at exactly 4 `clk` cycles per `SCK` level
+and reads back a known register correctly; the `HST-*` properties are proven with `SCK`
+otherwise free under exactly this Statement as the assumption — each level held for at least 4
+`clk` cycles — so the assumption admits every `SCK` waveform this Statement declares legal and
+no other.
+
+**Note**: the obligation is stated on the level width and not on the period alone because a
+period bound admits an arbitrarily short level. A host at 6 MHz with a 1:7 duty cycle obeys an
+8-cycle period while presenting a one-cycle, 20.833 ns high level, which a depth-2
+synchroniser (`TOP-SYN-002`) may sample once or not at all: Golem would drop bits against a
+host the spec called compliant. 4 cycles per level is the bound the `HST-*` proofs need, so it
+is the bound the Statement places on the host.
+
+**Note**: this is a bound on the host, which owns the link clock, and is the price of
+`TOP-CLK-001`. It bounds only the host link. It is unrelated to the SCK a sequencer *generates*
+when Golem emulates an SPI master, which `TOP-LAT-004` bounds instead.
+
+### TOP-RST-001 — `clear` is the synchronised `rst_n`, inverted
+
+**Statement**: every block's `clear` is the logical inverse of `rst_n` after that input's
+synchroniser (`TOP-SYN-002`): synchronous and active high, as `README.md` defines. For every
+cycle `c` in which the `rst_n` pad carries 0, `clear` carries 1 during cycle `c+2`; for every
+cycle `c` in which it carries 1, `clear` carries 0 during cycle `c+2`. One `clear` drives every
+block; there is no second, local or asynchronous reset anywhere (`TOP-CLK-003`).
+
+**Acceptance**: with the `rst_n` pad driven low for at least two cycles and then high, `clear`
+carries 1 during exactly the cycles two after each cycle in which the pad carried 0, every block
+is in its own reset state at the following edge (for the gate block, `UTX-RST-001`), and no
+block leaves reset earlier.
+
+**Note**: the floor of two pad-low cycles is a floor on this line's own stimulus and not on the
+Statement, whose per-cycle rule holds for a pad-low pulse of any length, one cycle included. Two
+is what this check needs to be a legal check: it reads a `UTX-*` check on the trace it presents,
+so that trace is a trace presented to a checker of the gate block, and `uart_tx.md`'s
+`UTX-RST-002` asks every such trace to carry `clear = 1` at two consecutive sampled edges before
+the first `UTX-*` check read on it. Two pad-low cycles `c` and `c+1` put `clear = 1` during
+cycles `c+2` and `c+3`, which is those two edges; one pad-low cycle puts `clear = 1` during one
+cycle only, so a harness built to the one-cycle floor would read `UTX-RST-001` on a trace
+`UTX-RST-002` leaves unanchored. The anchor needs the second cycle, the gate block's reset
+latency does not (`UTX-RST-001` reaches its reset state from one asserted edge), and this line
+asks for the anchor's floor because it is the larger of the two.
+
+**Note**: `rst_n` is an external input, so `TOP-SYN-001` applies to it and `clear` is `L_in` = 2
+cycles behind the pin on both edges. A requirement elsewhere in this directory that says
+"`clear = not rst_n`" means it after the synchroniser, which is the only `rst_n` the core sees.
+The two cycles cost nothing: the demo board holds the button far longer, and nothing is
+required to react to reset faster than it is required to react to any other input.
+
+### TOP-RST-002 — `uio_oe` is zero after reset
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled, `uio_oe = 8'h00`,
+and it stays so until a `SEQ-*` pin-configuration write enables an output. Every bidirectional
+pin is therefore an input out of reset and Golem drives nothing it has not been told to drive.
+
+**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uio_oe = 8'h00` at edge
+e+1 and at every edge after it at which no pin-configuration write has occurred.
+
+**Note**: Tiny Tapeout forces no value on `uio_oe`, and an unselected tile's pins float. The
+reset value has to be a requirement or it is an accident of whatever the RTL happens to do.
+
+### TOP-RST-003 — `uio_out` is zero after reset
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled, `uio_out = 8'h00`,
+and it stays so until a sequencer drives a pin or a `SEQ-*` pin-configuration write changes it.
+
+**Acceptance**: as `TOP-RST-002`, for `uio_out`.
+
+### TOP-RST-004 — `ATTN` is low after reset
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled, `uo_out[0]`
+(`ATTN`) = 0, and it stays so until an event the `FIF-*` block defines raises it. Reset raises
+no attention.
+
+**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[0] = 0` at edge e+1
+and at every edge after it until the first `ATTN` cause fires.
+
+### TOP-RST-005 — MISO is low after reset
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled, `uo_out[3]`
+(MISO) = 0. The `HST-*` block owns MISO from the first host transfer onwards and takes this as
+its idle value.
+
+**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[3] = 0` at edge e+1
+and at every edge after it at which `CSn` has not been low since the reset.
+
+### TOP-RST-006 — The synchroniser chains carry no required value at reset
+
+**Statement**: the flip-flops of the synchroniser chains (`TOP-SYN-001`) are the one state in
+this file with no required reset value: `clear` may or may not be wired to the stages of a
+protocol pin's chain and no requirement in this directory depends on which. The `rst_n` chain's
+two stages take no reset at all, because they are the source of `clear` and cannot be reset by
+it. Consequently the core's view of a protocol input pin during the first `d` cycles after an
+edge at which `clear = 1` was sampled is a pad value sampled *before* that edge, a power-up
+value, or — where `clear` is wired to the stages — the value that reset loads into them, and no
+requirement in this file constrains it.
+
+**Acceptance**: no `TOP-*` property constrains the value of a synchroniser stage; no `TOP-*`
+property reads a protocol input pin's synchronised value during the first `d` cycles after an
+edge at which `clear = 1` was sampled; and in the synthesised netlist neither stage of the
+`rst_n` chain has a connected set, reset or clock-enable pin.
+
+**Note**: every other piece of state here has its reset value pinned down as a requirement
+(`TOP-RST-002` … `TOP-RST-005` and `TOP-RST-007`, which between them cover every bit of every
+output port `TOP-LAT-001` requires a register on) because Tiny Tapeout forces nothing. The
+chains are the exception, and saying so is the requirement: an unreset chain is only a hazard if
+something reads it, and nothing does. For `rst_n` there is no choice to make — a chain that
+reset itself from its own output would never leave reset — so `TOP-RST-001`'s per-cycle
+guarantee, `clear` carrying 1 during cycle `c+2` for every cycle `c` in which the pad carries 0,
+is the whole of what reset guarantees, and it does not depend on the chain's power-up value.
+
+### TOP-RST-007 — The output-only protocol and trace pins are low after reset
+
+**Statement**: at every edge after an edge at which `clear = 1` was sampled,
+`uo_out[7:4] = 4'h0` and `uo_out[2:1] = 2'b00`, and they stay so until `SEQ-*` — the only block
+that may drive them (`TOP-PIN-006`) — changes one of them, by a pin-configuration write, a pin
+drive or a trace output.
+
+**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[7:4] = 4'h0` and
+`uo_out[2:1] = 2'b00` at edge e+1 and at every edge after it at which no pin-configuration write
+has occurred and `SEQ-*` has driven none of those six pins.
+
+**Note**: `uo_out` has no output enable, so every one of its bits drives its pad unconditionally
+and these six leave reset carrying a value visible outside the chip, exactly as `ATTN`
+(`TOP-RST-004`) and MISO (`TOP-RST-005`) do. `uio` is the case that differs: `TOP-RST-002` makes
+every bidirectional pin an input out of reset, so `uio_out`'s reset value never reaches a pad —
+and `TOP-RST-003` pins it regardless. Tiny Tapeout forces nothing on any of them and an
+unselected tile's pins float, so the value has to be a requirement or it is an accident of
+whatever the RTL happens to do.
+
+**Note**: `TOP-LAT-001` makes each of these pins the output of a flip-flop holding the **final**
+pin value, so what this requirement pins is that register, and whatever configuration `SEQ-*`
+places before it — an output invert on these pins, if that block gives them one — is constrained
+only through it: whatever its fields reset to, their composition at these six ports after reset
+is 0. The value is stated here rather than deferred to `SEQ-*`, exactly as `TOP-RST-003` states
+`uio_out`'s rather than deferring it to the block that configures the array.
+
+### TOP-ENA-001 — `ena` gates nothing
+
+**Statement**: no block gates logic on `ena`. It drives no clock enable, no reset, no
+multiplexer select and no output. The chip's behaviour is identical with `ena` tied 0, tied 1
+or free.
+
+**Acceptance**: `ena` appears in the generated Verilog only in the port list of
+`tt_um_rechefe_golem` and in no expression. That is the whole check. Every property in
+`formal/` proving with `ena` left free is a corroboration and not a substitute: it shows that
+no *proven* behaviour depends on `ena`, which leaves anything no property covers free to be
+gated on it.
+
+**Note**: Tiny Tapeout's mux already blocks an unselected tile's outputs. A second enable
+inside the design would only add a state in which the chip is awake and silent, which no
+requirement here would cover.
+
+### TOP-PIN-002 — Host link pins
+
+**Statement**: the host link uses `CSn = ui_in[0]`, `SCK = ui_in[1]`, `MOSI = ui_in[2]` and
+`MISO = uo_out[3]`, each as the **Pin map** table above assigns it. The link uses no `uio` pin.
+
+**Acceptance**: the top level connects the synchronised `ui_in[2:0]` to the `HST-*` block's
+`csn`, `sck` and `mosi` inputs and that block's `miso` output to `uo_out[3]`; a cocotb test that
+drives a mode-0 transfer on those four pins only, with every `uio` held at its reset value,
+reads back a known register.
+
+### TOP-PIN-003 — `ATTN` pin
+
+**Statement**: `ATTN` is `uo_out[0]`. It is an output at all times and the only pin by which
+Golem signals the host without being asked. What raises and clears it is `FIF-*`.
+
+**Acceptance**: the top level connects the `FIF-*` block's `attn` output to `uo_out[0]` and to
+no other pin.
+
+### TOP-PIN-004 — `uio[7:0]` are the protocol pin array
+
+**Statement**: all eight bidirectional pins `uio[7:0]` are the protocol pin array. Each has a
+per-pin output enable, open-drain mode, output invert and input invert; the configuration
+fields, their encodings and their reset values are `SEQ-*`. Every sequencer can sample all
+eight `uio` inputs.
+
+**Acceptance**: `uio_out[n]` and `uio_oe[n]` for every `n` in 0..7 are driven only by the pin
+array of the `SEQ-*` block, and no `uio` bit is reserved by any other block.
+
+**Note**: where each of the four per-pin stages sits in the pin path is a requirement, not an
+implementation choice, because it is what decides whether the stage costs a cycle: output
+enable, open-drain and output invert are before the output register (`TOP-LAT-001`), and input
+invert is after the synchroniser chain (`TOP-SYN-005`). Both cycle counts hold in every
+configuration of all four.
+
+**Note**: the eight `uio` stay free because the host link needs no bidirectional pin
+(`TOP-PIN-002`). Eight is not the binding resource for any protocol Golem targets: the widest
+is 4-wire JTAG at 4 pins (`TCK`, `TMS`, `TDI`, `TDO`), 5 with `TRST`; SPI needs 4, I2C 2, SWD 2
+and UART 2.
+
+### TOP-PIN-005 — `ui_in[7:3]` are input-only protocol pins
+
+**Statement**: `ui_in[7:3]` are protocol input pins. They carry no host link signal, they are
+readable by the sequencers, and like every external input they are synchronised
+(`TOP-SYN-001`) with a per-pin selectable depth (`TOP-SYN-003`).
+
+**Acceptance**: no block other than the pin array of `SEQ-*` reads `ui_in[7:3]`.
+
+### TOP-PIN-006 — `uo_out[7:4]` and `uo_out[2:1]` are output-only protocol and trace pins
+
+**Statement**: `uo_out[7:4]` and `uo_out[2:1]` — every `uo_out` bit except `ATTN` (`[0]`) and
+MISO (`[3]`) — are protocol output and trace pins. They carry no host link signal.
+
+**Acceptance**: no block other than the pin array and the trace outputs of `SEQ-*` drives
+`uo_out[7:4]` or `uo_out[2:1]`.
+
+### TOP-SYN-001 — Every external input is synchronised before use
+
+**Statement**: every external input reaches the core only through a synchroniser chain whose
+first flip-flop takes the input port directly, with no logic between port and data pin. No
+other path from an external input into the core exists, and in particular no combinational
+function of two external inputs is formed before synchronisation.
+
+**Acceptance**: in the synthesised netlist every path from `ui_in`, `uio_in` or `rst_n` reaches
+a flip-flop data pin with no cell in between, and every other reader of those signals reads a
+synchroniser chain output, or the per-pin input invert of one (`TOP-SYN-005`), and nothing else.
+
+**Note**: one clock domain (`TOP-CLK-001`) means no input is in that domain to begin with;
+the host's `SCK` and every protocol pin's far end are asynchronous to `clk`. The synchroniser is
+what makes the rest of the chip a single synchronous design that formal can reason about.
+
+### TOP-SYN-002 — The host link and `rst_n` synchronise at depth 2
+
+**Statement**: the synchroniser chains for `CSn`, `SCK`, `MOSI` and `rst_n` are two flip-flops
+deep. The depth is fixed: these four inputs are not part of the per-pin selectable set in
+`TOP-SYN-003`.
+
+**Acceptance**: the generated Verilog has exactly two flip-flop stages between each of
+`ui_in[2:0]` and `rst_n` and their first reader, and no configuration register can change that
+count.
+
+**Note**: fixed at 2 because the host and the reset button are asynchronous to `clk` by
+construction — nothing Golem drives determines when they change — so depth 1 has no defensible
+case for them, unlike a protocol pin whose far end is clocked by a pin Golem itself drives.
+
+### TOP-SYN-003 — Protocol pin synchroniser depth is selectable per pin
+
+**Statement**: for each of the thirteen protocol input bits — `uio_in[7:0]` and `ui_in[7:3]` —
+the synchroniser depth is selectable as 1 or 2 flip-flops, independently per pin. The depth
+is 2 at every edge after an edge at which `clear = 1` was sampled. The configuration field and
+its encoding are `SEQ-*`.
+
+**Acceptance**: for each of the thirteen bits, with depth 2 selected a pad value carried during
+cycle c is read by the core during cycle c+2, and with depth 1 selected during cycle c+1
+(`TOP-LAT-002`); after reset and before any configuration write, every one of them behaves as
+depth 2. What happens *at* a change of depth is `TOP-SYN-004`, not this requirement.
+
+**Note**: depth 1 exists because of the round trip. A pin whose far end is clocked by an `SCK`
+or `SWCLK` that Golem itself drives is not free-running against `clk`, and one stage of
+metastability filtering buys a cycle back in a loop that must contain the whole trip — 9.6 MHz
+instead of 8 MHz for the single-sequencer SPI master. Depth 2 is the safe default, so reset
+selects it.
+
+### TOP-SYN-004 — A depth change is not transparent
+
+**Statement**: changing a protocol input pin's synchroniser depth (`TOP-SYN-003`) may change
+the value the core reads from that pin without the pad having changed. At depth 2 the core
+reads the chain's second stage and at depth 1 its first; the two stages hold the pad value one
+cycle apart, so they differ during every cycle following one in which the pad toggled.
+Therefore `L_in` for a pin (`TOP-LAT-002`) is defined only across cycles in which that pin's
+depth selection does not change, and no requirement in this file constrains what the core
+reads from a pin during the cycle in which its depth change takes effect. Two obligations are
+`SEQ-*`: the cycle at which a depth write takes effect relative to the write, and the rule
+that keeps the change from presenting the sequencers with an edge the far end never drove —
+whether by restricting the write to a pin that is idle, by holding the discarded stage, or by
+any other means that block states.
+
+**Acceptance**: no `TOP-*` property constrains the synchronised value of a pin during the
+cycle in which its depth change takes effect; and `SEQ-*` carries a requirement that names that
+cycle, together with a property that the core reads only values the pad carried, in the order
+the pad carried them, across a depth change as well as away from one — cycle-exactly: for every
+cycle `k` in which the synchronised value of a pin differs from its value during cycle `k-1`,
+there is a cycle `j` with `j+1 ≤ k ≤ j+2` such that the pad's value during cycle `j` differs
+from its value during cycle `j-1` and the synchronised value during cycle `k` equals the pad's
+value during cycle `j`. That property is required of a cycle `k` only where neither cycle `k`
+nor cycle `k-1` is one of the first `d` cycles after an edge at which `clear = 1` was sampled,
+with `d` = 2, the depth `TOP-SYN-003` leaves selected at every edge after such an edge — the
+window `TOP-RST-006` puts out of contract. `SEQ-PIN-011` carries the property and that
+carve-out.
+
+**Note**: that property must be the general one. The pad *held at a constant value* across a
+depth change is the one case that cannot fail — both stages hold the same value, so every
+implementation passes, including one that ships the phantom edge this requirement exists to
+forbid. The constant pad follows from the general property as a corollary (a constant pad drove
+no transition, so the synchronised value can show none) rather than standing in for it. The
+toggling pad, where the two stages differ, is the only case that discriminates.
+
+**Note**: the window `j+1 ≤ k ≤ j+2` is `L_in` at its two legal values (`TOP-LAT-002`), so the
+property is satisfied by the natural implementation — two chained flip-flops with the depth
+selecting which stage the core reads — under any schedule of depth writes. A write may cost the
+core a pad value (depth 2 → 1 skips one cycle of history) or repeat one (depth 1 → 2 stalls for
+one cycle); what it may not do is show the core a value or an order the pad never carried, which
+is what an implementation that reloads or clears a stage on a depth write would do.
+
+**Note**: the reset carve-out above is not a relaxation this requirement chose but one
+`TOP-RST-006` already forced: it leaves `clear` free to reach the chain stages or not, and over
+the first `d` cycles after a `clear` edge a design on which it does reach them transitions out of
+the loaded value with no pad edge anywhere to witness it. A property quantified over every cycle
+`k` is therefore false of a legal design and depends on the wiring that requirement forbids every
+requirement here to depend on. It is stated over the pair `k` and `k-1`, and not over the window
+alone, because the unwitnessed transition is the one *out of* the window: its own value is the
+first the trace determined while its predecessor's is still the loaded one. `d` is fixed at 2
+rather than read per cycle so that the window has a length a depth selection changing inside it
+cannot move; at depth 1 that gives up cycle `e + 2`, which would be checkable, and `SEQ-PIN-011`'s
+Note owns that cost. `SEQ-PIN-011`'s Notes carry the counterexample and the arithmetic.
+
+**Note**: without this, "depth is selectable 1 or 2" reads as "any implementation is
+conformant" for the transition itself. A configuration write that drops a toggling pin from
+depth 2 to depth 1 otherwise makes the core's view of that pin jump a cycle of history in one
+cycle: one corrupted bit on a sampled data line, or a phantom edge on a pin a sequencer
+branches on. The mechanism is the sequencer's, but the hole is this file's to close.
+
+### TOP-SYN-005 — Input invert is applied after the synchroniser chain
+
+**Statement**: the per-pin input invert of the protocol pin array (`TOP-PIN-004`) is applied to
+the chain output the depth selection (`TOP-SYN-003`) has chosen, after the last synchroniser
+stage. It is combinational and no flip-flop sits between it and the core, so `L_in` = `d`
+(`TOP-LAT-002`) with input invert enabled exactly as with it disabled. No invert stage sits
+between a port and its chain's first flip-flop.
+
+**Acceptance**: in the synthesised netlist, for every pin with an input invert, the invert cell
+sits between a synchroniser chain output and that chain's readers and on no path between the
+port and the chain's first flip-flop (`TOP-SYN-001`); and `TOP-LAT-002`'s pad-to-pad count is
+the same with input invert enabled and disabled.
+
+**Note**: this places the stage that `TOP-PIN-004` names, and the placement is forced. At the
+pad, an inverter is a cell between port and synchroniser, which `TOP-SYN-001`'s Acceptance
+forbids on all thirteen selectable pins — a designer implementing input invert there would fail
+that netlist check. Inside the chain it would be unpriced: nothing would say whether an inverted
+pin costs a cycle, and so whether `L_rt` is 4 or 5 on it. After the chain it is a function of an
+already-synchronised value and no number in the **Named constants** table moves. This is the
+input-side counterpart of the output-side stage order in `TOP-LAT-001`.
+
+### TOP-LAT-001 — Registered pin outputs, `L_out` = 1 cycle
+
+**Statement**: every bit of `uo_out`, `uio_out` and `uio_oe` is the output of a flip-flop
+clocked by `clk`; no combinational path runs from any input port to any output port. That
+flip-flop holds the **final** pin value: the output invert and open-drain stages of the pin
+array (`TOP-PIN-004`) are computed before it, never between it and the port, so adding or
+configuring them costs no cycle. A value the core computes during cycle `c` is captured at edge
+`c+1` and carried on the pad during cycle `c+1` and until the output register next changes.
+`L_out` = 1 cycle, counted from the cycle in which the core computes the value to the first
+cycle in which the pad carries it.
+
+**Acceptance**: every output port of the generated Verilog is driven directly by a flip-flop,
+with no invert, open-drain or multiplexer cell between that flip-flop and the port, and a
+cocotb test that writes a pin at a known cycle observes the change on that port exactly one
+cycle later — the same count with output invert enabled and with open-drain enabled.
+
+**Note**: the stage order is a requirement and not a confirmation. If invert or open-drain sat
+after the output register, `L_out` would be 2 and every number in the **Named constants** table
+would move.
+
+### TOP-LAT-002 — Synchronised pin inputs, `L_in` = the synchroniser depth
+
+**Statement**: an external input whose synchroniser depth is `d` (`TOP-SYN-002`,
+`TOP-SYN-003`) and whose pad carries a value throughout cycle `c` is captured by the first
+stage at edge `c+1` and is readable by the core during cycle `c+d`. `L_in` = `d` cycles:
+2 at the reset default and 1 where depth 1 is selected. `d` is the depth selected throughout
+the cycles counted; across a cycle in which the depth changes, `L_in` is undefined
+(`TOP-SYN-004`).
+
+**Acceptance**: through a named core path that carries the synchronised value of the input pin
+under test to a named output pin and that costs `N` cycles of its own — `N` stated by the block
+that provides the path — a cocotb test that changes that input pad at a known cycle boundary
+observes the output pad change exactly `d + N + L_out` = `d + N + 1` cycles later, with input
+invert enabled and with it disabled (`TOP-SYN-005`). A check must name the path it used and the
+`N` that path's own block states; no requirement in this file provides a path, so no check may
+assume `N` = 0.
+
+**Acceptance (`N`-free form, and the one that runs on the transitional top level)**: the
+pad-to-pad timing of a *fixed* core path shifts later by exactly `d` cycles when synchronisers
+are added to the inputs it reads, and by exactly 1 cycle when that `d` changes from 1 to 2 —
+a difference, which cancels `N` whatever it is. Concretely for the transitional top level: the
+gate wiring's `ui_in`/`uio_in[0]` → `uo_out[0]` frame timing, whose core path is
+`golem_uart_tx`'s own and is unchanged by the synchronisers, moves later by exactly
+`L_in + L_out` = 3 cycles and by nothing else once the registers and chains land; `L_out` = 1 is
+fixed independently by `TOP-LAT-001`'s netlist clause, so the measured shift of 3 gives
+`L_in` = 2. The `d` = 1 leg of both forms is checkable only once the depth configuration of
+`TOP-SYN-003` exists.
+
+**Note**: the Acceptance is stated pad to pad because "the core reads it" is not observable at
+the chip boundary — a test sees a synchronised value only after an output register
+(`TOP-LAT-001`), one cycle further on. A test written to observe `L_in` directly would assert
+`d` where the pad-to-pad truth is `d + N + 1`.
+
+**Note**: `N` is carried as a term rather than assumed zero because no path from a synchroniser
+output to an output register exists for free, and because which path a check used decides the
+count. `SEQ-PIN-013` provides one and states its `N`: `MOV pins, pins` is one instruction that
+reads and writes within its own tick, `N` = 0. A second route exists — the three instructions
+`IN pins, 1`, `MOV osr, isr`, `OUT pins, 1` — and `SEQ-PIN-013`'s Note costs it at 2 ticks, but
+in a Note, which is explanatory and never a check, and in ticks rather than cycles. That route
+therefore has no stated `N` for a check to cite under the Acceptance above, and a check wanting
+it needs the `N`-free form or a `SEQ-*` Statement that states its cost. A test that runs it
+against a `d + 1` count measures `d + 3` and reports this requirement violated when `L_in` was
+exactly right, which is why a check must name its path rather than assume one. Today there is no
+such path at all: `uo_out[0]` and `uo_out[1]` carry the gate's `tx` and `ready` and every other
+output bit is tied to a constant. That is why the `N`-free form is the one a designer runs now.
+
+### TOP-LAT-003 — `t_co` = 1 cycle, budgeted for the far end
+
+**Statement**: Golem budgets one `clk` cycle — 20.833 ns at 48 MHz — for the far end's
+clock-to-out: the delay from the far end seeing the edge Golem drove to its response being
+stable on the pad. `t_co` is an **assumption about a device Golem does not build**, not a
+property of Golem: nothing in this repository implements or constrains it. A far end slower
+than one cycle needs a longer bit period — a slower `SCK` or `SWCLK` — not a different program.
+
+**Acceptance**: no property or test constrains `t_co`; the check is on the assumption's users.
+Every far-end model in `test/` changes its outputs no sooner than one full `clk` cycle after the
+edge that drove it, and every requirement or program listing that samples a pin Golem has just
+driven places the sample no earlier than `L_out + t_co + L_in` cycles after the driving cycle
+(`TOP-LAT-004`).
+
+**Note**: `t_co` is named rather than assumed zero because an earlier derivation of `L_rt` left
+it out and so required a slave to change MISO in no time at all. A constant that belongs to the
+other device has to appear in the spec to be visible when it is wrong.
+
+### TOP-LAT-004 — Pad round trip, `L_rt` = `L_out` + `t_co` + `L_in`
+
+**Statement**: the round trip from the core driving a pin to the core being able to read the
+far end's response to it is `L_rt = L_out + t_co + L_in` cycles: **4** cycles at the reset
+synchroniser depth of 2, and 3 where depth 1 is selected for the sampled pin. Concretely, for a
+value the core writes during cycle `c`: the pad carries it during cycle `c+1`
+(`TOP-LAT-001`), the far end's response is stable on the pad from cycle `c+1+t_co` = `c+2`
+(`TOP-LAT-003`), and the core reads that response during cycle `c+2+L_in` = `c+4`
+(`TOP-LAT-002`). No read of the response earlier than cycle `c + L_rt` is correct.
+
+**Acceptance**: through a named core path that carries the synchronised value of the sampled
+pin to a named output pin and that costs `N` cycles of its own — `N` stated by the block that
+provides the path, as in `TOP-LAT-002` — a cocotb test in which the far-end model changes its
+output exactly one cycle after the driving edge shows that output pad carrying the response from
+cycle `c + L_rt + N + L_out` — `c+5+N` with depth 2 and `c+4+N` with depth 1 — and carrying the
+pre-response value during every earlier cycle. The check must name the path and its `N`.
+
+**Note**: as in `TOP-LAT-002`, the count is given pad to pad because the cycle in which "the
+core reads" a value is not observable at the chip boundary; the trailing `L_out` is the output
+register of `TOP-LAT-001`, which is also the `L_out` already inside `L_rt` for the *driving*
+direction, counted once there and once again on the way back out. `N` is the observing path's
+own cost and is zero for no path this file provides.
+
+**Note**: this check needs both a far-end model and a core path that drives a pin and samples
+it, so it runs only once `SEQ-*` exists; the file's transition classification lists it as not
+yet instantiable for that reason. The sequencer program that provides the path states its `N`,
+and `L_rt` is then the measured count minus `N` minus `L_out`.
+
+**Note**: `L_rt` caps the pin rate only for a program loop that must contain the whole trip,
+and the ceilings follow from `L_rt` and the clock alone. A loop that drives one `SCK` level,
+drives the other and samples the far end's answer no earlier than `L_rt` cycles after the edge
+that drove it is `L_rt + 2` cycles long: 6 cycles per bit at depth 2 (48 / 6 = **8 MHz**) and 5
+at depth 1 (48 / 5 = **9.6 MHz**) for a single-sequencer SPI master. SWD's read turnaround gives
+the trip a whole bit period instead of half of one, so 4 cycles per bit (48 / 4 = **12 MHz**)
+already satisfies `L_rt` = 4. Breaking the trip across loop iterations takes it out of the loop
+entirely and the ceiling becomes the per-bit instruction count: 4 cycles (12 MHz) pipelined and
+2 (24 MHz) split across two sequencers. These numbers are consequences for the `SEQ-*` programs
+that use them and are proven there, not here.
+
+**Note**: `L_out` and `L_in` are ours to measure and `t_co` stays a stated assumption. The
+designer confirms the first two against the real silicon.
+
+## Withdrawn requirements
+
+### TOP-PIN-001 — Gate pin map — **Withdrawn 2026-12-13**
+
+Superseded by `TOP-PIN-002` … `TOP-PIN-006`. `spec/README.md` requires the ID to be marked
+**Withdrawn** with its date and never deleted or renumbered; keeping the text verbatim as well is
+this file's own choice, so a reader of the transitional wiring's citations can see what they cite:
+
+> **Statement**: The UART transmitter is wired as follows, with `divisor = 433`
+> (115200 baud at a 50 MHz clock).
+>
+> | Pin          | Signal         |
+> |--------------|----------------|
+> | `ui_in[7:0]` | UART `data`    |
+> | `uio_in[0]`  | UART `valid`   |
+> | `uo_out[0]`  | UART `tx`      |
+> | `uo_out[1]`  | UART `ready`   |
+>
+> All other `uo_out` bits are 0. `uio_oe = 0` (all bidirectional pins are inputs) and
+> `uio_out = 0`.
+>
+> **Acceptance**: a byte presented on `ui_in` with `uio_in[0] = 1` appears on `uo_out[0]` as
+> an 8N1 frame at 434 cycles per bit.
+
+It existed to prove the Hardcaml → formal → GDS flow end to end. The ID is not reused and the
+gate wiring is not a live requirement: no new behaviour may be built against it, and the
+`UTX-*` requirements it exposed are checked at `golem_uart_tx`'s own ports.
+
+**What the transitional wiring cites while it lives.** `rtl/src/top.ml` and `test/test.py`
+describe the gate wiring and nothing else, so they cite this ID. Citing it with its marker —
+`TOP-PIN-001 (Withdrawn 2026-12-13)` — is how a reader tells transitional wiring from a live
+requirement; today they cite it bare (`rtl/src/top.ml:29`, `test/test.py:9,64`), a correction
+owed in the designer's and the verifier's lanes rather than here. Retiming or re-dividing that
+wiring is a change *to* withdrawn wiring and not new behaviour: the 48 MHz divisor (#8, and #85
+for the test that checks it) replaces `divisor = 433` / 434 cycles per bit above with the 48 MHz
+value and cites this ID for the wiring and `TOP-CLK-002` for the frequency. Both citations
+disappear when the wiring does.
+
+**One more citation moves with this file.** `test/test.py:53` cites `TOP-CLK-001 / UTX-RST-001`
+for "after reset the line idles high and ready is set". The reset half of `TOP-CLK-001` is now
+`TOP-RST-001`, so that citation reads `TOP-RST-001 / UTX-RST-001` from here on; the test itself
+is unchanged and the file is the verifier's. It was noted on #25, which closed on 2026-12-16,
+and again on #85, which replaces it. `rtl/src/top.ml:36`'s `TOP-CLK-001` on `clock = i.clk` is
+still the right ID.
+
+The wiring may remain in the RTL until the `HST-*`, `SEQ-*` and `FIF-*` blocks are instantiated,
+so that `main` keeps a submittable GDS (`PLAN.md`). While it does, this file's 26 live
+requirements divide three ways, by this criterion:
+
+- **Contradicted by the gate wiring** — some clause of its check is runnable today and *fails*
+  because of that wiring. A clause that constrains which blocks may drive or read a named pin is
+  runnable today, because the gate drives and reads pins; a clause that constrains where a
+  missing block's port goes is not.
+- **Not yet instantiable** — every clause of its check either names a block that does not exist
+  or has nothing in the repository to range over, so running it today proves nothing. A clause
+  that can only pass vacuously is not a check.
+- **Checkable against the transitional top level**, and therefore designer work now rather than
+  later — at least one clause is runnable today and not vacuous.
+
+A requirement that qualifies under both the first and the third is listed as contradicted. Where
+only part of a check is runnable, the requirement sits in the bucket of its runnable part and the
+clause that waits is named below. The three buckets are disjoint and cover all 26.
+
+- **Contradicted by the gate wiring**, and so not checked until it is gone, five: `TOP-RST-004`,
+  whose `ATTN` pin carries the gate's `tx`, which idles high; `TOP-RST-007`, whose `uo_out[1]`
+  carries `golem_uart_tx`'s `ready` = `~busy` (`rtl/src/top.ml:44`, `src/golem.v:81,173`), which
+  is 1 out of reset — the other five of its six pins are tied to 0 and conform, and it is the
+  same `ready` wiring that breaks `TOP-PIN-006`; `TOP-PIN-004`, whose `uio_out` and
+  `uio_oe` are driven by the top level's constant ties rather than only by the `SEQ-*` pin array;
+  `TOP-PIN-005`, whose input-only protocol pins are read by the gate as `data`
+  (`rtl/src/top.ml:38`); and `TOP-PIN-006`, whose output-only protocol pins include `uo_out[1]`,
+  driven by `golem_uart_tx`'s `ready` (`rtl/src/top.ml:44`). The last three are the same negative
+  check in three directions — who may drive or read these pins — and the same wiring breaks all
+  of them.
+- **Not yet instantiable**, eight: `TOP-CLK-004`, `TOP-PIN-002`, `TOP-PIN-003`, `TOP-RST-006`,
+  `TOP-SYN-004`, `TOP-SYN-005`, `TOP-LAT-003` and `TOP-LAT-004`. `TOP-PIN-003`'s check constrains
+  only where `FIF-*`'s `attn` port goes, which is why it is here and not with `TOP-PIN-004` —
+  nothing about it is falsifiable before that block exists, even though `uo_out[0]` carries the
+  gate's `tx` (that is `TOP-RST-004`'s contradiction, already listed). `TOP-LAT-003` is here
+  rather than met: its prohibition on constraining `t_co` holds today only because there is no
+  far-end model in `test/` and no program that samples a just-driven pin, which is a vacuous
+  pass, not a check. `TOP-RST-006` is here for that same reason, in each of its three clauses:
+  `formal/` holds `uart_tx.sby` and `uart_tx_props.v` and nothing else, so the two clauses
+  quantifying over `TOP-*` properties range over an empty set, and `main` has no `rst_n` chain at
+  all (`rtl/src/top.ml:37` wires `clear = ~:(i.rst_n)`), so its netlist clause has no stage to
+  look at for a connected reset pin. What that requirement asks of the designer is therefore not
+  "meet this today" but "when you build the chain `TOP-SYN-002` requires, leave its two stages
+  unreset", which is why it is absent from the unmet table below. `TOP-SYN-004` is here partly for
+  the same reason: its first clause ("no `TOP-*` property constrains the synchronised value of a
+  pin during the cycle in which its depth change takes effect") is that same negative over that
+  same empty set, on top of the depth configuration it waits on.
+- **Checkable against the transitional top level**, thirteen: `TOP-CLK-001` … `TOP-CLK-003`,
+  `TOP-RST-001`, `TOP-RST-002`, `TOP-RST-003`, `TOP-RST-005`, `TOP-ENA-001`, `TOP-SYN-001`,
+  `TOP-SYN-002`, `TOP-SYN-003`, `TOP-LAT-001` and `TOP-LAT-002`. Three are runnable in part only:
+  `TOP-SYN-003`'s reset default (every protocol pin behaves as depth 2 before any configuration
+  write) is runnable and its depth-1 selection is not; `TOP-LAT-002`'s `N`-free form at `d` = 2 is
+  runnable and its `d` = 1 leg is not — both wait on the depth configuration, which is `SEQ-*`;
+  and `TOP-LAT-001`'s generated-Verilog clause (every output port driven directly by a flip-flop,
+  with no invert, open-drain or multiplexer cell after it) is runnable, while its cocotb clause
+  needs a core that writes a pin on command and waits on `SEQ-*` too. The unmet table below cites
+  the runnable clause in each case. That first clause is stated on the *generated Verilog*, as its
+  Acceptance says, and not on the synthesised netlist: #57 reports 22 of the 24 output registers
+  folding to ties under `yosys synth`, because each one's data input equals its reset value, so
+  the two readings differ materially and the Acceptance's is the one that holds.
+
+Of that last group, these seven `main` does **not** meet as of 2026-12-16, listed rather than
+counted so the list stays checkable against the repo. Every row fails non-vacuously: each names
+something in the repository today that the requirement's check reads and rejects, which is what
+separates this table from the bucket above it.
+
+| ID | How `main` fails it | Filed as |
+|---|---|---|
+| `TOP-CLK-002` | `info.yaml` declares `clock_hz: 50000000`. (`src/config.json`'s `CLOCK_PERIOD: 20` already conforms — the bound is an upper one.) | #8 |
+| `TOP-RST-001` | `rst_n` drives `clear` directly, so `clear` follows the pad in the same cycle, not two behind. | unfiled |
+| `TOP-SYN-001` | `ui_in` and `uio_in[0]` reach `golem_uart_tx`'s data path with no synchroniser. | unfiled |
+| `TOP-SYN-002` | None of the four fixed-depth inputs has a chain at all. | unfiled |
+| `TOP-SYN-003` | No protocol input pin has a chain, so none of the thirteen has the depth-2 reset default. | unfiled |
+| `TOP-LAT-001` | `uo_out[0]` and `uo_out[1]` are *inverted* register outputs (`golem_uart_tx`'s `tx` and `ready`) and `uo_out[7:2]`, `uio_out` and `uio_oe` are tied to constants. No input port reaches an output port combinationally today, but no output port is driven *directly* by a flip-flop either. | unfiled |
+| `TOP-LAT-002` | No external input has a synchroniser, so no input has a depth `d` for `L_in` to equal, and the gate's pad-to-pad frame timing has not shifted. | unfiled |
+
+**Unfiled** means exactly that: as of 2026-12-16 no issue *asks* for the work those six rows
+need, and this table names none. The column names the issue whose text asks for a row's work,
+which is why #52 is not in it: #52 (and #80, which continues it at the 48 MHz timing closure)
+asks the designer to *measure* `L_out` and `L_in` separately and report them — the constants in
+`TOP-LAT-001` and `TOP-LAT-002`, against RTL and GDS that exist — and asks for no chain, no
+`rst_n` chain, no depth default and no output register.
+
+Most of it is being built anyway, by a PR opened against that issue. PR #57
+(`designer/52-pad-latency`, `Closes #52`, open and mergeable as of 2026-12-16) found neither
+constant measurable on the gate wiring without first building what measures them, so it builds
+that on the transitional top level: the depth-2 `rst_n` chain whose stages take no reset, with
+`clear` from its output (`TOP-RST-001`, `TOP-RST-006`); depth-2 chains on `ui_in` and `uio_in[0]`
+with the first stage on the port (`TOP-SYN-001`, `TOP-SYN-002`); and a flip-flop on all 24 output
+bits of the generated Verilog (`TOP-LAT-001`), from which it measures `L_out` = 1 and `L_in` = 2
+by the `N`-free form (`TOP-LAT-002`). It is ordered to merge *after* this file — `TOP-RST-001` is
+what makes a `clear` two cycles behind the pad legal, where v1's `TOP-CLK-001` on `main` accepts
+the UART's reset state after one edge of `rst_n = 0` and three are then needed — so five of these
+six rows are expected to flip to met one PR after this one: `TOP-RST-001`, `TOP-SYN-001`,
+`TOP-SYN-002`, `TOP-LAT-001` and `TOP-LAT-002`. The same PR moves `TOP-RST-006` out of the
+**not yet instantiable** bucket, which is the other half of what the chain it builds settles: once
+there is an `rst_n` chain, that requirement's netlist clause has two stages to inspect, and #57
+leaves them unreset, so it arrives checkable and met in the same PR rather than appearing in this
+table. None of the five **contradicted**
+requirements flips with it: what that PR registers and synchronises is the same gate wiring, and
+it clears `uo_out` to the gate's idle value (`tx` = 1, `ready` = 1) rather than to 0, so
+`uo_out[0]` still contradicts `TOP-RST-004` and `uo_out[1]` still contradicts `TOP-RST-007` and
+`TOP-PIN-006`.
+
+What remains of this body of `rtl/` work after that PR is `TOP-SYN-003` alone, in two parts: the
+chains on `uio_in[7:1]`, the seven of the thirteen protocol input bits nothing reads today, which
+#57 leaves to the pin array (`TOP-PIN-004`) because a chain on an unread input is dead logic
+synthesis removes; and the depth-1 selection, which is `SEQ-*` configuration state. Both are
+outside this file's lane, so they travel as an `agent:designer` issue with an `agent:verifier`
+issue for the same ID (`CLAUDE.md`, **Lanes**). Neither is filed while these requirements live
+only on this branch: scope for a new issue "comes only from `PLAN.md` and requirements merged
+into `spec/` on `main`", so filing them is the orchestrator's **Plan ahead** step once they are
+on `main` (`agents/orchestrator.md`, step 6) — scoped to the rows still unmet against `main` at
+that moment, not to this list of six, which #57 is expected to have cut to one.
+
+The other six — `TOP-CLK-001`, `TOP-CLK-003`, `TOP-RST-002`, `TOP-RST-003`, `TOP-RST-005` and
+`TOP-ENA-001` — `main` meets today.
+
+Meeting the seven moves the gate's waveform at the chip boundary later by `L_in` on its inputs
+and `L_out` on its outputs, and changes no `UTX-*` requirement: all of those are stated at
+`golem_uart_tx`'s own ports, which these registers sit outside. A top-level test that counts
+cycles from `ui_in` to `uo_out` is retimed by the same amounts — and that retiming is itself
+`TOP-LAT-002`'s `N`-free check, so the same measurement that keeps `test/test.py` passing is the
+one that proves `L_in` = 2.

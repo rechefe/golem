@@ -1,0 +1,14 @@
+{
+  "_doc": "Token budgets, in weighted tokens (Sonnet-input-token equivalents: priced by each run's own cost, so Opus and Sonnet runs compare; within a model cache write x1.25, cache read x0.1, output x5). `understand` is what one run that edits spends before its first edit; `answer` is one whole probe run; `implement` is everything one issue's runs spend, summed, per merged PR; `run` (reviewer, orchestrator) is per run. null means not set yet: the scorecard then proposes a number (the p75 of the window) and leaves the token part out of the health score. Set them from the first week's scorecard. The owner sets this file; no agent lane reaches .github/.",
+  "window_days": 7,
+  "roles": {
+    "spec":         {"understand": null, "implement": null},
+    "designer":     {"understand": null, "implement": null},
+    "verifier":     {"understand": null, "implement": null},
+    "harness":      {"understand": null, "implement": null},
+    "reviewer":     {"run": null},
+    "orchestrator": {"run": null}
+  },
+  "probe": {"answer": null},
+  "health": {"healthy": 80, "watch": 60}
+}

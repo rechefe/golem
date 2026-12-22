@@ -45,7 +45,12 @@ splits the problem:
 
 ### Definition of done (per block)
 
-1. Every requirement ID in the block's spec is covered by at least one property or test.
+1. Every requirement ID in the block's spec is covered by at least one property or test. A
+   trace-anchor requirement (one that states which traces a harness may present, such as a
+   reset sequence, or the absence of an assumption on named ports) has no property of its own:
+   it is covered by the harness assumption, stimulus or absence of an assumption that
+   discharges it, which cites the requirement ID in a comment in `test/` or `formal/`, as
+   `CLAUDE.md` asks of every check.
 2. Properties are proven unbounded, or to a stated depth justified in the spec.
 3. Mutation-kill rate >= 95%; every surviving mutant is explained.
 4. The reviewer agent has grilled it and passed it.
@@ -60,20 +65,77 @@ splits the problem:
 | verifier     | Sonnet; Opus after 2 red CI runs       | `formal/`, `test/`                     |
 | reviewer     | Opus                                   | PR reviews only                        |
 | orchestrator | Sonnet                                 | issues and labels only                 |
+| harness      | Opus                                   | `CLAUDE.md` and the spec, designer, verifier and orchestrator role files and `agents/README.md` (outside owner blocks), `.claude/skills/` |
 
 Designer and verifier work from the same spec in separate runs and never read each other's
 lane. Mismatches become spec clarifications. Role instructions live in `agents/`.
 
-### Owner gates (the only things that reach the owner)
+### No owner gates (since 2026-12-13)
 
-- Behaviour-changing spec PRs to `main` (enforced by CODEOWNERS on `spec/`).
-- An issue stuck after 3 failed attempts (label `status:stuck`).
-- Weakened or deleted properties: listed in the weekly digest, no ping.
+The project runs fully autonomously; nothing waits for the owner.
+
+- Every PR by the agent app, behaviour-changing spec PRs and the spec batch included, merges
+  when `ci` is green and the reviewer approves (`reviewer.yaml`). A human's PR is reviewed the
+  same way and then waits for a human to merge it.
+- An issue stuck after 3 failed attempts, a blocked issue, and any open design question are
+  decided by the orchestrator, which records each one in a `Decision:` comment.
+- Weakened or deleted properties: listed in the weekly digest.
+- An agent PR may change only one role's lane, chosen by its branch prefix (`spec/`,
+  `designer/`, `verifier/`, and `harness/` below), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/`;
+  designer `rtl/`, `src/*.v`, `src/config.json`, `info.yaml`, `docs/info.md`; verifier
+  `formal/`, `test/`; plus `.gitignore` for every role. `reviewer.yaml` refuses a PR with any
+  other path (renames included), so the `Makefile` that defines the required checks and
+  everything else at the repo root stay out of their reach, and the agents' own rules are
+  open only to the harness lane, under the rules below. The prefix
+  is the agent's own choice, so the fence does not prove a designer PR came from a designer
+  run; keeping designer and verifier apart rests on `agent.yaml`'s read fences and on the
+  reviewer's lane check.
+- **Harness lane (since 2026-12-19, owner's choice).** One agent may change the other agents'
+  instructions: the harness agent (`agents/harness.md`), on `harness/` branches. Its lane is
+  `CLAUDE.md` and the role files except `reviewer.md` and its own, each outside its
+  `<!-- owner:begin -->` blocks (in `CLAUDE.md` the role pointer, the lanes, the spec rule, the
+  working rules, the trust boundary and secrets; in `agents/orchestrator.md` its harness carve-out; in the spec, designer and verifier
+  role files their **Lane** line), and
+  `.claude/skills/`. Before review, `reviewer.yaml` refuses a harness PR over 5 files or 150
+  lines, one that touches an owner block, or one with no `## Evidence` section; the reviewer
+  then applies a harness checklist (recurring evidence, cause, nothing loosened). An approved
+  harness PR merges like any agent PR. `evals.yaml` files its issue from the nightly
+  scorecard and the agents' retros, one open at a time; repository variable
+  `HARNESS_AGENT=off` stops it. `PLAN.md`, `.github/`, the `Makefile` and the reviewer stay
+  the owner's. Since a branch prefix is the agent's own choice, the fence also ties a harness
+  PR to a harness issue: it must close an open issue that `evals.yaml` filed as one (author
+  `github-actions[bot]`, and every `harness` label event by `github-actions[bot]`, neither of
+  which an agent can forge), from the branch `harness/<that issue>-...`. That narrows, but
+  does not close, the gap the other prefixes have: a worker run that read an open harness
+  issue's number could still use it while it is open, and the reviewer's harness checklist
+  stands behind that. Skills under `.claude/skills/` can be run only by worker runs; the
+  reviewer, the orchestrator and the probes never get the `Skill` tool, and the reviewer
+  reads every skill PR as instructions to itself. A harness run counts toward
+  `AGENT_RUNS_PER_DAY` like any agent run: one harness issue at a time, each up to three Opus
+  agent runs and their Opus reviews, and a night that finds nothing worth changing still
+  costs one run.
 
 ### Budget
 
 Half of a $100 Max plan's weekly usage; the orchestrator paces to ~1/7 of that per day.
 CI runs on free GitHub-hosted runners (public repo).
+
+## Focus (set by the owner on 2026-12-19)
+
+The milestone dates below have passed with only the UART TX built. Until the submission, the
+orchestrator dispatches in this order before anything else:
+
+1. The 48 MHz retarget (designer; #8, or whatever issue step 2 rewrites it into), which #80
+   and the pin-latency work wait on.
+2. #10: the sequencer core and instruction set (spec), then its designer and verifier issues.
+3. #9: the host SPI link (spec), then its designer and verifier issues.
+4. #11 program memory, #12 data path, #13 MAC-assist units, in that order.
+
+Paused, not cancelled: emet notation polish, the traceability matrix and `mcy` mutation-score
+tooling, and citation or wording issues. They run only when a role has no Focus issue ready,
+and emet grows only where a Focus block's properties need it. The Definition of done below
+still holds: a Focus block is done only once items 1 to 5 are met, so the paused tooling comes
+back as soon as a Focus block needs it to be called done.
 
 ## Milestones
 
