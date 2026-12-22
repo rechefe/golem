@@ -170,6 +170,22 @@ Confirmed the concern the issue raised, and issue **#55** (emit the pair encodin
   instead *drives* its `active` from the accept edge and never asserts anything about overlap.
   Untested; it is where the next round should start. Tracked as **issue #156**, with these
   measurements in it.
+- **The "joint discovery" hypothesis above does not survive testing.** Splitting the isolated
+  `UTX-HSK-002`-alone copy (83 latches) further, by demoting *one* of the stuck pair to a `cover`
+  so `abc pdr` only has to prove the other: `__overlap` alone (its own check turned into a
+  `cover`) still ends `DONE (TIMEOUT)` at 300 s, and the check alone (`__overlap` turned into a
+  `cover`) also still times out at 300 s -- neither is individually easy, so the obstacle is not
+  specifically PDR needing to discover the two as *one* joint invariant; each already needs
+  whatever invariant is missing on its own. Re-run both to 1500 s and the original pair to 1800 s
+  to see whether either converges given enough wall time alone: inconclusive as committed here
+  (still running past this round's time budget; `abc pdr`'s own per-frame bad-cube-queue column
+  was still fluctuating in the hundreds to low thousands at the 300 s mark on all three, not
+  monotonically draining toward zero the way a near-converging run usually shows). Also untried
+  here for lack of time, not ruled out: the OSS CAD Suite also ships `rIC3` (a portfolio IC3/BMC
+  solver), selectable as a drop-in `.sby` `[engines]` swap (`prove: btor rIC3`) with no compiler
+  change -- a single run against the isolated copy started a ~16-way engine portfolio competing
+  with the three `abc pdr` runs above for this machine's 4 cores and was killed unscored; it
+  deserves its own run, not sharing a box with three other PDR instances.
 - This is not a `make ci` regression: the generated `prove` job still is not wired into
   `make formal` (§2, issue #50), and the `cover` task -- BMC, not PDR -- re-ran in the same
   session as a PASS in 1 s with all 12 cover statements reached, none unreached. But it is the
