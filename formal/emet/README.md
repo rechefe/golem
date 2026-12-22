@@ -70,10 +70,9 @@ add:
   sim formal` -- `emet` before `sim`/`formal`, since both harnesses consume its output.
 - `SBY_JOBS` to pick up `formal/emet/generated/*.sby` alongside the hand-written
   `formal/*.sby`, with `make formal`'s recipe `cd`ing to each job's own directory
-  (`dirname`) rather than assuming every job lives flat in `formal/`. **Not until #76/#55
-  land**: the generated `prove` task cannot pass as committed (§4), so wiring it into
-  `make formal` before then turns the check red on the day it lands. The `cover` task passes
-  today and could be wired first.
+  (`dirname`) rather than assuming every job lives flat in `formal/`. #76 and #55 (the pair
+  encoding, §4) have both landed now, so this is no longer blocked on the compiler emitting a
+  counter PDR cannot close -- see §4 for where the generated `prove` task stands today.
 - `make clean` to keep deleting SymbiYosys's work directories without deleting this
   compiler's own source tree: today `find formal -mindepth 1 -maxdepth 1 -type d -exec rm -rf
   {} +` takes `formal/emet/` with it (`! -name emet`, plus a separate sweep of
@@ -119,57 +118,49 @@ the `make clean` hazard, is tracked on **issue #50** for the owner.
 
 ## 4. Proof feasibility of the emitted counters
 
-Confirmed the concern the issue raised. Against `spec/uart_tx.md` as #21 converts it:
+Confirmed the concern the issue raised, and issue **#55** (emit the pair encoding `emet.md`'s
+"Counter encoding" specifies, for a count that matches its periodic form) has now landed:
 
 - The hand-written `formal/uart_tx_props.v` (the `(bit, sub)` pair `emet.md` mentions) proves
   the whole block unbounded in ~53s (`abc pdr`).
-- The emet-compiled monitor's flat `UTX-HSK-003` counter (`10 * T + 1`, 20 bits, the exact
-  example the issue names) does **not** converge: isolated to that one property alone, `abc pdr`
-  neither proves nor refutes it within 5 minutes; the full 7-property monitor was killed at the
-  8-minute mark still expanding frames, no proof and no counterexample either way. (The `cover`
-  task is unaffected -- BMC-based reachability, not PDR -- and passes in under a second,
-  including every `__fired` non-vacuity check.)
-
-This is exactly the fallback PLAN.md names: "proven to a stated depth, justified in the spec" --
-except that `spec/uart_tx.md` itself takes the *other* fallback: its own preamble states no
-**Proof bound** (`spec/README.md`, "Conventions"), so every `UTX-*` check, including the three
-wide counters here, is committed to an *unbounded* proof, and a stated depth is not a route this
-block spec allows. The compiler emits the counter literally as `emet.md` specifies it (the
-spec's pseudocode is the language's semantics, not an implementation suggestion the compiler is
-free to improve on), so closing this gap is not a compiler fix made freely -- it is `emet.md`'s
-own fallback: issue **#76**'s counter-encoding work (spec: periodic counts and the pair
-encoding, `emet.md`, "Counter encoding") has since landed on `main` via PR #56, as normative
-text and not as open work, and `spec/README.md`'s "Proof obligations"/"Proof bound" convention
-it names is what forecloses a `smtbmc` bounded run here as a second way out -- `uart_tx.md`'s
-"no Proof bound" line means that road is not open for this block, only the encoding is. What
-remains is purely the compiler side: issue **#55** (emit the pair encoding this `emet.md`
-section already specifies, for a count that matches its periodic form) is still open, and its
-draft **#58** is still correctly blocked, now on this branch landing (`formal/emet/` is not on
-`main` until PR #30 merges) rather than on the spec, which already has. Until #55 lands, a unit
-whose counters are this wide should keep its hand-written `formal/*.sby` alongside the generated
-one rather than replace it. The generated `prove` job's `timeout` (§3) is the harness-side half
-of this: it makes the non-convergence a red check that names the job instead of a silent hang,
-without pretending the property is proven.
+- Before #55, the emet-compiled monitor's flat `UTX-HSK-003` counter (`10 * T + 1`, 20 bits, the
+  exact example the issue names) did **not** converge: isolated to that one property alone,
+  `abc pdr` neither proved nor refuted it within 5 minutes; the full 7-property monitor was
+  killed at the 8-minute mark still expanding frames. (The `cover` task was unaffected --
+  BMC-based reachability, not PDR -- and passed in under a second throughout.)
+- With #55, the compiler now recognises all three of `UTX-HSK-002`, `UTX-HSK-003` and
+  `UTX-FRM-001` as periodic in `T` and emits the pair encoding for each (`compiled.encodings`
+  reports `pair` for all three; `test_a_periodic_property_emits_no_register_wider_than_its_sample`
+  pins it down) -- `L_q` 4 bits wide (`bits_for(10)`), `L_r`/`L_p` 17 bits (`T`'s own width),
+  never the 20-bit `L_t`/`L_n` the flat counter needed. The 20-bit-times-17-bit product the flat
+  counter's `UTX_HSK_003__range0` and `L_n` computation needed is gone from the generated text
+  entirely.
+- **Not yet re-measured to a conclusion under `abc pdr` on the full monitor.** A same-session
+  `abc pdr` run on the regenerated `emet_utx.v` (both the full 7-property module and
+  `UTX-HSK-003` isolated, mirroring the methodology above) proved a handful of outputs quickly
+  but was still timing out on 2-4 of them past 90s-160s of wall clock, unlike the hand-written
+  monitor's ~53s for the whole block -- so something besides the counter's own width may still
+  be costing PDR here (the `L_r == L_p` compare, the retire/busy interaction, or simply more
+  total assertions in one AIG). This is themselves not a `make ci` regression -- the generated
+  `prove` job still is not wired into `make formal` (§2, issue #50) -- but the next agent to
+  touch this file should re-run `sby -f formal/emet/generated/emet_utx.sby prove` and update this
+  paragraph with a real number rather than reuse the number above, which predates #55.
 
 **#55 is not only a counter width.** The same section that specifies the pair encoding also
-specifies the periodic count's check, and that half bites under the flat counter too:
-`emet.md`, "The period is an obligation", replaces `count >= 1` with `(<X>) >= 1` for a count
-of the form `k * X + c`, and "It goes by the count's form, not by which counter the property
-got" closes the escape — a periodic count still carries `(<X>) >= 1` even when it counts in
-`L_t`/`L_n`. The compiler emits the flat `!L_fire || (L_count >= 1)` for all three of
-`UTX-HSK-002`, `UTX-HSK-003` and `UTX-FRM-001`, so `UTX_HSK_003__range0` reads `10*T + 1 >= 1`
-— satisfied at `T = 0`, which is exactly the case `emet.md` calls out as "a genuine
-strengthening" for `c = 1`. That is in #55's body already and out of #88's scope, but it is a
-check weaker than the spec asks for, not a representation choice, and this section used to read
-as though only the width were left.
+specifies the periodic count's check: `emet.md`, "The period is an obligation", replaces
+`count >= 1` with `(<X>) >= 1` for a count of the form `k * X + c`, and "It goes by the count's
+form, not by which counter the property got" closes the escape -- a periodic count still carries
+`(<X>) >= 1` even when it falls back to `L_t`/`L_n` (an unrecognised `$t`/`$n` form elsewhere in
+the property, `_dollar_rows_covered` in `compile_unit.py`). Both the pair path and the flat
+fallback now emit this strengthened check; neither emits the old `count >= 1`, which "a genuine
+strengthening" called for.
 
 Re-measured after every round that changed the emitted arithmetic -- the operand-widening fix
 (§7), the reset-anchoring fix (§3, B1) and the structural-width fix (§7, which moves
 `UTX-HSK-003`'s count wire to 22 bits and its `L_t`/`L_n` to 20): the four requirements that
 converge still converge, `abc pdr`, in under a second with the three wide-counter properties
 removed -- `UTX-RST-001` (both properties), `UTX-IDL-001`, `UTX-HSK-001`, `UTX-HSK-004`. The
-`cover` task still passes with all 12 cover statements reached, none unreached. The three
-wide-counter properties still do not converge inside the job's `timeout 600`.
+`cover` task still passes with all 12 cover statements reached, none unreached.
 
 ## 5. Traceability
 

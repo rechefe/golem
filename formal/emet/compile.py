@@ -43,6 +43,12 @@ def main():
     for r in results:
         if r.compiled is None:
             continue
+        # spec/emet.md, "Counter encoding": "the compiler reports the
+        # encoding it chose for each property" -- one line per property
+        # whose count is periodic (a non-periodic count has no choice to
+        # report).
+        for label, encoding in sorted(r.compiled.encodings.items()):
+            print(f"emet: {r.compiled.module_name}.{label}: {encoding} encoding")
         output.write_monitor(generated, r.compiled)
         (generated / f"{r.compiled.module_name}_formal.v").write_text(
             output.formal_harness(r.unit, r.compiled, r.spec_file)
