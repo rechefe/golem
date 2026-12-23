@@ -66,7 +66,11 @@ belong to block specs that do not exist yet (`PMM-*`, `FIF-*`, `MAC-*`). What th
 the **name and width of every signal an `HST-*` requirement mentions**. How those signals are
 partitioned into Hardcaml modules is the designer's lane.
 
-Signals marked *per sequencer* exist once per sequencer; `s` is the sequencer index, `0` to `N-1`.
+Signals marked *per sequencer* exist once per sequencer and the **Width** column gives one
+sequencer's copy; `s` is the sequencer index, `0` to `N-1`. `run` and `srst` are the two signals
+this file states as a single `N`-wide bus instead, one bit per sequencer, because each is the
+value of one register of the map (`HST-CTL-001`, `HST-CTL-002`) and `seq.md`'s own table carries
+the per-sequencer view of the same wires at width 1.
 
 | Signal | Dir | Width | Peer | Description |
 |--------|-----|-------|------|-------------|
@@ -77,8 +81,8 @@ Signals marked *per sequencer* exist once per sequencer; `s` is the sequencer in
 | `mosi` | in | 1 | `TOP-*` | Host data in: the synchronised `ui_in[2]`. |
 | `miso` | out | 1 | `TOP-*` | Host data out → `uo_out[3]`. **The output of `TOP-LAT-001`'s output register, which is this block's** (see the Note). |
 | `attn` | out | 1 | `TOP-*` | → `uo_out[0]`, registered as `miso` is (`TOP-PIN-003`). |
-| `run` | out | `N` | `SEQ-*` | *Per sequencer.* `SEQ-EXE-005`'s `run`, driven by `RUN` (`HST-CTL-001`). |
-| `srst` | out | `N` | `SEQ-*` | *Per sequencer.* Per-sequencer reset, driven by `SRST` (`HST-CTL-002`). |
+| `run` | out | `N` | `SEQ-*` | One bus, **not** per sequencer: bit `s` is sequencer `s`'s `SEQ-EXE-005` `run`, driven by `RUN` (`HST-CTL-001`). |
+| `srst` | out | `N` | `SEQ-*` | One bus, **not** per sequencer: bit `s` is sequencer `s`'s per-sequencer reset, driven by `SRST` (`HST-CTL-002`). |
 | `cfg_addr` | out | 7 | `SEQ-*`, `MAC-*` | The map address a configuration write is to. |
 | `cfg_wdata` | out | 8 | `SEQ-*`, `MAC-*` | The byte that write carries. |
 | `cfg_we` | out | 1 | `SEQ-*`, `MAC-*` | 1 at the edge at which that byte is written (`HST-MAP-004`). This is `seq.md`'s `cfg_*` port. |
@@ -378,6 +382,13 @@ and the following transfer returns the word after it.
 completed. The alternative — committing the bits received, zero-filled — would make a host's cable
 glitch write a register it never named.
 
+**Note**: the last Acceptance clause is a check on `FIF-*` as much as on this block. "The following
+transfer returns the word after it" holds only if the pop at byte index 0 has advanced the FIFO's
+head by that transfer's capture cycle, and this carve-out is what lets that cycle be the *next
+transfer's* command byte's byte-commit edge rather than a byte index 3 three bytes later — as
+little as 68 `clk` cycles after the pop, the tightest `HST-FRM-002` admits. That is the bound
+`HST-FIO-002`'s last Note states, and this clause is the case that sets it.
+
 ### HST-FRM-008 — `mosi` is ignored during a read's data bytes
 
 **Statement**: in a transfer with `rw` = 1, the bits of data byte `j` are sampled and numbered as
@@ -454,9 +465,12 @@ host reading back what it clocked out would otherwise see undefined bits. It is 
 **Statement**: data byte `j` of a read carries the value the addressed register held **during cycle
 `E`**, where `E` is the byte-commit edge of the byte before it — the command byte's for `j` = 0 and
 data byte `j-1`'s otherwise — unless that address is a window address (`HST-WIN-001`), in which
-case the window's own requirement gives the capture: `RXD<s>` captures one 32-bit word during the
-cycle `E` that precedes its byte index 0, and all four of that word's bytes carry that one capture
-(`HST-FIO-002`), whose pop sits at a later edge than the capture.
+case the window's own requirement gives the capture. The map's nine window addresses are of three
+kinds and each kind answers it: `RXD<s>` captures one 32-bit word during the cycle `E` that
+precedes its byte index 0, and all four of that word's bytes carry that one capture
+(`HST-FIO-002`), whose pop sits at a later edge than the capture; `TXD<s>` and `PMEM_DATA` are WO,
+so every byte of a read of either returns `0x00` and the capture cycle decides nothing
+(`HST-FIO-001`, `HST-PGM-002`, `HST-MAP-003`).
 The eight bits the host samples for that byte are that one value. Changes the register makes while
 the byte's own bits are being presented do not reach the host and are not lost: the next read of
 that address returns the value at its own capture cycle.
@@ -520,7 +534,9 @@ named register's row marks reserved. The four:
 - **RO** — a read returns the value the register's requirement names; a write changes nothing and
   asserts no strobe.
 - **RW** — a write stores the byte in a register this block holds (`HST-FRM-005`); a read returns
-  what was last stored, or the reset value if nothing was (`HST-RDL-003`).
+  the value that register holds at the capture edge (`HST-RDL-003`), which is what was last stored,
+  the reset value if nothing was, or the value the register's own requirement has since advanced it
+  to — `PMEM_PTR` being the one RW register of the map that advances itself (`HST-PGM-001`).
 - **W1C** — a read returns the bits the register's requirement names and **never** clears them; a
   write of 1 to a bit requests that bit's clear at the byte-commit edge and a write of 0 to a bit
   requests nothing.
@@ -620,8 +636,8 @@ at every edge at which `srst[s]` = 1 is sampled, and at every edge after it unti
 after `clear` — `PC` = `5'd0`, `X` = `Y` = `OSR` = `ISR` = 0, `isc` = 0, `osc` = 32, at the start
 of the instruction its `PC` addresses with no delay tick outstanding — and no instruction is
 applied at such an edge whatever `run[s]` carries, so such an edge is not a tick edge for that
-sequencer. `seq.md` has no such input today and the request is filed against it as issue #129;
-until that lands, `srst` is specified at this block's ports and nowhere else.
+sequencer. `seq.md` carries it as `SEQ-RST-007`, the requirement issue #129 asked of it, so the
+effect is checked there and this file states only the register and the port.
 
 **Note**: a level rather than a self-clearing one-shot, because a one-shot needs a width and a
 sequencer mid-instruction needs the reset held long enough to be seen at an edge it can be seen at,
@@ -828,18 +844,20 @@ word, so a host reading whole words loses none; a read transfer whose command by
 `RXD3` and which ends with no data byte at all asserts no pop; and a write transfer to `RXD3`
 asserts no pop.
 
-**Note**: the capture and the pop are one byte apart, the next capture three bytes after the pop,
-and no one of the three edges can move. The capture is at cycle `E`
-because the first of the four bytes has to be on `miso` two cycles after the preceding byte's last
-sample cycle (`HST-RDL-001`), which is cycle `E+1`. The pop cannot be at edge `E+1`, where an
-earlier draft of this requirement put it: a strobe at edge `E+1` carries 1 during cycle `E`
+**Note**: the capture and the pop are one byte apart, the next capture — in a burst that runs on to
+a second word — three bytes after the pop, and no one of the three edges can move. The capture is
+at cycle `E` because the first of the four bytes has to be on `miso` two cycles after the preceding
+byte's last sample cycle (`HST-RDL-001`), which is cycle `E+1`. The pop cannot be at edge `E+1`,
+where an earlier draft of this requirement put it: a strobe at edge `E+1` carries 1 during cycle `E`
 (**Definitions**), and during cycle `E` this block cannot yet know whether a byte index 0 follows
 at all — `csn` still carries 0 (`HST-FRM-002`, clause 3) and the next sample cycle is at least 8
 cycles away (clause 1), so the end of the transfer and a further word are indistinguishable then.
 Byte index 0's own byte-commit edge is the earliest edge at which the question is settled, and it
 is settled by then because all eight of that byte's bits have been sampled. Margin is not the
-constraint either way: `C` is 24 bit times, and so at least 192 cycles (clause 1), before the next
-capture at the byte-commit edge of byte index 3.
+constraint either way: the two candidate edges are one byte apart, so each leaves `FIF-*` the same
+time to answer a pop to within one byte time, whichever edge the next capture falls on. How much
+time that is is the bound the last Note below states, and it is not the 24 bit times a burst that
+runs on to byte index 3 leaves, because a burst need not run on.
 
 **Note**: the price of popping at `C` rather than at the word's end is the one exception
 `HST-FRM-007` records: a read transfer that ends after byte index 0's byte-commit edge and before
@@ -850,12 +868,23 @@ very edge of the next word's capture, making the captured value turn on how fast
 next word to the head, which is `FIF-*`'s and which this file deliberately does not specify
 (**What this file does not specify**).
 
-**Note**: what the three edges ask of `FIF-*` is one bound and no more — that a pop at edge `C`
-has brought the next word to `host_rx_data[s]` by the next capture cycle, which is 24 bit times
-and so at least 192 `clk` cycles later (`HST-FRM-002`, clause 1). The Acceptance above is what
-checks it, a burst that returns two words in order being false if the head arrives late. Nothing
-in this file needs a pop answered faster than that, and what buys the 24 bit times is exactly that
-a word's pop sits three bytes before the *next* word's capture (issue #12).
+**Note**: what the three edges ask of `FIF-*` is one bound and no more — that a pop sampled at edge
+`C` has brought the next word to `host_rx_data[s]` by the **next capture cycle, whichever of
+clause 1's three edges that cycle belongs to**, and that cycle can be as little as **68 `clk`
+cycles after `C`**. The tightest case is not the byte index 3 one, which leaves 24 bit times and so
+at least 192 cycles (`HST-FRM-002`, clause 1): a read transfer that ends just after byte index 0's
+byte-commit edge is exactly the case `HST-FRM-007`'s carve-out admits, and there the next capture
+is the *next transfer's* command byte's byte-commit edge. The four clauses of `HST-FRM-002` put
+that edge no earlier than 68 cycles after `C` — 4 cycles of `CSn` held low after the last `SCK`
+rising edge (clause 3), 4 cycles of `CSn` high between the transfers (clause 4), 4 cycles of `CSn`
+setup before the next transfer's first `SCK` rising edge (clause 3), then 7 `SCK` periods of 8
+cycles each from bit 1 to bit 8 of the command byte (clause 1) — the two synchroniser delays
+cancelling, since both byte-commit edges sit 3 cycles after the pad rising edge that produces them
+(**Definitions**). So the bound is 68 cycles and no more is asked: `FIF-*` has the 68 edges after
+the edge at which it samples `host_rx_pop[s]` = 1 to present the next word, and need never answer a
+pop faster than that (issue #12). Two Acceptances check it between them — the one above, where a
+burst returning two words in order is false if the head arrives late in the 24-bit-time case, and
+`HST-FRM-007`'s truncated-read clause, which is the 68-cycle case itself.
 
 ### HST-ATN-001 — `ATTN_CAUSE`: set while the cause holds, cleared by writing 1
 
@@ -1045,6 +1074,6 @@ Named so that no reader has to infer it from silence:
   the tick generator's divider and the deadline timer. `MAC-*`, issue #13. A natural split is
   8 bytes per sequencer, but this file fixes only the region.
 - **The effect of `srst` on sequencer state** — stated here as an obligation (`HST-CTL-002`) and
-  checked in `seq.md`, which has no such input yet.
+  checked in `seq.md` as `SEQ-RST-007`.
 - **The host SDK** — `PLAN.md` co-simulates it against the RTL; it is not part of MAS v1 and not
   this file (issue #9, **Explicitly out of scope**).

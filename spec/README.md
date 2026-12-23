@@ -356,14 +356,17 @@ commit edge, register write, strobe and `miso` update is placed relative to one.
 its own edge, so "a rising edge of `sck`" is not a trigger any property can carry and the transition
 cannot be reconstructed from a port, there being no registered copy among them. Test 4. It reaches
 `HST-FRM-001` and `HST-FRM-003` … `HST-FRM-008`, all three `HST-RDL-*`, both `HST-PGM-*`, both
-`HST-FIO-*`, `HST-WIN-001` and the write half of every `HST-MAP-*`, `HST-CTL-*`, `HST-STA-*` and
-`HST-ATN-*`.
+`HST-FIO-*`, `HST-WIN-001`, the write half of every `HST-MAP-*`, `HST-CTL-*`, `HST-STA-*` and
+`HST-ATN-*`, and both `HST-RST-*`, whose Acceptance lines read the reset values back over a
+transfer and whose abandonment clause is about the bytes and strobes of a transfer in progress.
 
 The remaining shapes, each by its Statement:
 
 - **State internal to the block** — the bit numbering, the byte boundary, the current address, the
   direction, a window's byte index, the shift registers, and `ATTN_CAUSE`'s latch, which a host
-  reaches only one bit per `SCK` edge over a transfer. None is a port. Test 3.
+  reaches only one bit per `SCK` edge over a transfer. None is a port. Test 3. This is also the
+  rest of both `HST-RST-*`: the link state `HST-RST-001` resets is this same list, and of the five
+  registers `HST-RST-002` names only `RUN` and `SRST` reach a port at all.
 - **A bound on the host** — `HST-FRM-002`'s four clauses, of which `top.md` carries the first as
   `TOP-CLK-004`'s Statement, the other three being new here. Test 2: an obligation on the
   environment, which these checks take as an assumption and emet cannot write. `TOP-CLK-004`'s
