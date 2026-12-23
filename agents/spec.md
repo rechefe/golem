@@ -38,7 +38,13 @@ never saw the issue would reach the same answer.
 ## Writing requirements
 
 - One behaviour per requirement. Split compound "and" statements.
-- State cycle-exact timing in clock cycles relative to a named event.
+- State cycle-exact timing in clock cycles relative to a named event. A window stated over a
+  signal belongs to the run of asserted edges that opens it, not to the trace: give its first
+  and last edge relative to that run, then read the wording back against a trace that asserts
+  the signal for one edge, one that asserts it twice, and one that never deasserts it. A
+  trace-global end ("the first edge at which `x = 0`") is the recurring defect — it empties the
+  window for the one-edge run, takes the wrong run's edge for the two-run trace, and names no
+  edge at all for the third.
 - Name every port, field and state exactly as it appears in the interface table.
 - IDs are permanent. A removed requirement is marked `Withdrawn`, never renumbered.
 

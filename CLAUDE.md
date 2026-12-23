@@ -48,7 +48,41 @@ make formal   # every SymbiYosys job in formal/
 make ci       # all of the above, as CI runs it
 ```
 
-Tools: OCaml 5.3 + Hardcaml v0.17 via opam; Yosys, SymbiYosys, Icarus, mcy via OSS CAD Suite.
+Tools: OCaml 5.3 + Hardcaml v0.17 via opam; Yosys, SymbiYosys, mcy via OSS CAD Suite.
+
+`make sim` needs Icarus from apt, ahead of the OSS CAD Suite on `PATH`. The suite's own `vvp`
+carries a `PYTHONHOME` that cocotb's embedded interpreter cannot use, so an unprefixed run
+fails with `ModuleNotFoundError: No module named 'pygpi'` on an unmodified tree — that failure
+is the environment, not your change, and the fix is not `ICARUS_BIN_DIR` (setting it mangles
+the compile command instead of erroring):
+
+```
+sudo apt-get install -y iverilog        # once per container
+PATH=/usr/bin:$PATH make sim            # or make ci: /usr/bin holds no Yosys,
+                                        # so formal still finds the suite's
+```
+
+CI does not hit this: its `sim` job installs apt Icarus and cocotb with no suite on `PATH`,
+and its `formal` job installs the suite with no cocotb.
+
+## Continuing a branch you did not cut
+
+A retry, a rework or a cleared `[blocked]` draft puts you on an existing branch, and that
+branch can be older than the work your issue builds on: PRs here squash-merge and the head
+branch is deleted on merge, so a branch cut from another PR's head finds that PR's work on
+`main` as one squashed commit. Before you read a file on it, run `git fetch origin main` — the
+checkout's `origin/main` is current only at run start, and a prerequisite PR can merge mid-run
+— then `git log --oneline --left-right origin/main...HEAD`, and bring the branch up to date, or
+you read a spec section or a source file as it was before its prerequisite landed.
+
+`git merge origin/main` is the fix in both cases, a squash-merged base included: the duplicated
+changes conflict once and stay resolved, and a branch that already has an open PR still takes a
+plain `git push` afterwards. (`reviewer.yaml` retargets such a PR to `main` when its base merges
+and comments asking for exactly that merge.) Rebasing or resetting a pushed branch needs a
+force-push instead, so keep those for a branch with no PR yet, where they buy one clean commit:
+`git rebase --onto origin/main <the commit your first one sits on>`, or reset to `origin/main`
+and reapply your own diff as a patch. If `gh pr create` then fails with `No commits between …`,
+the base it picked is the deleted branch: pass `--base main`.
 
 ## Working rules
 
