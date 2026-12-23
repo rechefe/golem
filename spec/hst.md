@@ -404,8 +404,12 @@ every register equal.
 
 **Statement**: let `p` be a sample cycle of a transfer. The `miso` port carries from cycle `p+2`
 the bit `HST-RDL-002` assigns to the transfer's next bit position, and holds it until the first of
-cycle `p'+2` for the next sample cycle `p'` and cycle `c+1` for the first cycle `c` after `p` in
-which `csn` carries 1. `miso` changes during no other cycle. Referred to the pads: the pad's rising
+three cycles: cycle `p'+2` for the next sample cycle `p'`, cycle `c+1` for the first cycle `c`
+after `p` in which `csn` carries 1, and cycle `d+1` for the first cycle `d` at or after `p-1` in
+which `clear` carries 1. `miso` changes during no other cycle. The third of the three is where this
+requirement stops binding altogether rather than merely ending a hold: `clear` abandons the
+transfer, and from cycle `d+1` on it is `HST-RST-001` that says what `miso` carries — `miso` = 0 —
+whether `d+1` falls inside the hold or before it begins. Referred to the pads: the pad's rising
 edge for bit `n` was during cycle
 `p-2` (`TOP-LAT-002` at `d` = 2) and `miso` reaches `uo_out[3]` with no further cycle
 (**Interface**), so for a pad rising edge during cycle `r` the pad carries the next bit from cycle
@@ -413,9 +417,22 @@ edge for bit `n` was during cycle
 
 **Acceptance**: with an `SCK` pad rising edge at a known cycle `r` inside a read transfer, a cocotb
 test observes `uo_out[3]` carrying the previous bit through cycle `r+3` and the next bit from cycle
-`r+4`, at the fastest legal `SCK` — `HST-FRM-002`'s 4-cycle levels — and at a slower one; and the
+`r+4`, at the fastest legal `SCK` — `HST-FRM-002`'s 4-cycle levels — and at a slower one; the
 generated Verilog
-has exactly one flip-flop between the link state and `uo_out[3]` (`TOP-LAT-001`).
+has exactly one flip-flop between the link state and `uo_out[3]` (`TOP-LAT-001`); and with
+`clear` = 1 sampled at an edge `f` inside a read byte, `uo_out[3]` carries 0 during cycle `f` and
+every cycle after it rather than holding its bit to the next sample cycle.
+
+**Note**: the third terminator is the one case this Statement would otherwise contradict, and the
+arithmetic behind it is the output register's. `clear` carrying 1 during cycle `d` is sampled at
+edge `d+1`, which loads 0 into the register `miso` is the output of, so `miso` carries 0 from cycle
+`d+1` — the same cycle `HST-RST-001`'s "`miso` = 0 at edge `e+1`" names, read at `e` = `d+1`.
+Without that terminator, a `clear` sampled mid-byte of a read would leave this requirement
+demanding the bit be held to cycle `p'+2` and `HST-RST-001` demanding 0 from cycle `d+1`, some
+cycles earlier, which no design satisfies — and a mid-read `clear` is a trace `HST-RST-001`'s own
+Acceptance mandates ("from any state, including … mid-byte of a read").
+`HST-RDL-002` needs no such clause: `HST-RST-001` sets the direction to write, and its "in a
+transfer with `rw` = 0 it carries 0 throughout" then agrees with `miso` = 0.
 
 **Note**: the four cycles are `L_in` = 2 on the way in, one edge to commit the bit and update the
 link state — the commit edge of `HST-FRM-005`, which is also where the address register and the
@@ -638,7 +655,9 @@ has two halves and they have **different edge ranges**, on purpose. The **value*
 per *run* of `srst[s]` — a maximal set of consecutive edges at which `srst[s]` = 1 is sampled — and
 that window is every edge of the run **but its first**, plus the first edge after that run at which
 `srst[s]` = 0 is sampled; a run of `n` edges therefore opens a window of `n` edges, and a one-edge
-assertion opens the one-edge window {the edge after it}. At every edge of such a window sequencer
+assertion opens the one-edge window {the edge after it}. In a trace whose `srst[s]` does not fall
+again there is no such following edge, so that run's window has no last edge and runs to the end of
+the trace — `seq.md` carries that case in the same words. At every edge of such a window sequencer
 `s` holds the state `SEQ-RST-001` and `SEQ-RST-002` give it after `clear` — `PC` = `5'd0`,
 `X` = `Y` = `OSR` = `ISR` = 0, `isc` = 0, `osc` = 32, at the start of the instruction its `PC`
 addresses with no delay tick outstanding. The run's first edge is outside that window because this
@@ -680,7 +699,7 @@ followed by a second read with no write between returns the same byte twice.
 ### HST-STA-001 — `SSTAT<s>`, park and stall
 
 **Statement**: `SSTAT<s>` at `0x08 + 2s` is RO and holds no state of its own. Bit 0 is `parked[s]`,
-bit 1 is `stalled[s]`, bits 5 down to 2 are `stall_cause[s][0]` to `stall_cause[s][3]` — tick,
+bit 1 is `stalled[s]`, bits 2 up to 5 are `stall_cause[s][0]` to `stall_cause[s][3]` — tick,
 delay, wait and fifo, in the bit order `SEQ-EXE-004` fixes, so bit 2 is tick and bit 5 is fifo —
 and bits 7 and 6 are reserved. Each bit carries the value of the named input during the cycle
 `HST-RDL-003` captures the byte at. What sets each of them is `FIF-*`'s (issue #12).

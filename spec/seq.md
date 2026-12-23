@@ -57,8 +57,8 @@ It does **not** own, and names only across an interface:
 |---------|--------------|----------------------------------------------|
 | `TOP-*` | `top.md`     | The pads, the clock, `clear`, `L_out`, `L_in`, `L_rt`. |
 | `PMM-*` | issue #11    | Instruction memory: 32 words × 16 bits per sequencer, read combinationally at `PC`, the load path, park-and-reload. |
-| `FIF-*` | issue #12    | The TX and RX FIFOs, backpressure, the status bits (`parked`, `stalled` and why, levels, sticky overflow and underflow) and `ATTN`. |
-| `HST-*` | issue #9     | The host SPI link and the register map the configuration registers below are written through, including each one's address and the per-sequencer `run` and `srst` controls. |
+| `FIF-*` | issue #12    | The TX and RX FIFOs, backpressure, and the status bits (`parked`, `stalled` and why, levels, sticky overflow and underflow). The levels and sticky bits that three of `ATTN_CAUSE`'s four conditions read are its (`HST-ATN-002`); the register itself is not. |
+| `HST-*` | `hst.md`     | The host SPI link and the register map the configuration registers below are written through, including each one's address, the per-sequencer `run` and `srst` controls, and `ATTN`: the cause register, the mask and the pin's value (`HST-ATN-001` … `HST-ATN-003`). |
 | `MAC-*` | issue #13    | The six MAC-assist units: the tick generator that drives `tick_en`, the stuffer that stalls it, the CRC whose register `MOV` reads, the eight MAC flags, the `maccfg` bits and the deadline timer. |
 
 ## Parameters and named constants

@@ -287,8 +287,11 @@ register (`TOP-LAT-001`) and carries the expression's value from the following c
 off-by-one `HST-ATN-003`'s Note works through at the `attn` port.
 
 **Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
-Note gives. The register is `FIF-*`'s (issue #12), which has no spec yet, so for this pin the
-window is stated here and nowhere else until that block arrives.
+Note gives. The cause register and the mask are `HST-*`'s — `ATTN_CAUSE` is `HST-ATN-001` and
+`ATTN_MASK` is `HST-ATN-003` — so this window is **not** stated here alone: `HST-ATN-003`'s
+Statement states it at the `attn` port and closes "which is `TOP-RST-004` read at this port". Read
+the two together. The port-level half is the one stated **in cycles** rather than at edges, for the
+off-by-one `HST-ATN-003`'s first Note works through and the amendment Note above restates.
 
 ### TOP-RST-005 — MISO is low after reset
 
@@ -300,8 +303,9 @@ its idle value.
 and at every edge after it at which `CSn` has not been low since the reset.
 
 **Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
-Note gives. The register is `HST-*`'s (issue #9), so this pin stands with `ATTN` rather than with
-`uio_out`: stated here and nowhere else until that block arrives.
+Note gives. The register is `HST-*`'s, so this pin stands with `ATTN` rather than with `uio_out`:
+`hst.md` states the same window at the `miso` port, in `HST-RST-001`'s Statement, which closes "the
+last of which is `TOP-RST-005` read at this port". Read the two together, as with `ATTN`.
 
 ### TOP-RST-006 — The synchroniser chains carry no required value at reset
 
