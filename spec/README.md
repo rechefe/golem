@@ -366,7 +366,9 @@ The remaining shapes, each by its Statement:
   direction, a window's byte index, the shift registers, and `ATTN_CAUSE`'s latch, which a host
   reaches only one bit per `SCK` edge over a transfer. None is a port. Test 3. This is also the
   rest of both `HST-RST-*`: the link state `HST-RST-001` resets is this same list, and of the five
-  registers `HST-RST-002` names only `RUN` and `SRST` reach a port at all.
+  registers `HST-RST-002` names only `RUN` and `SRST` appear at a port bit for bit — `ATTN_CAUSE`
+  and `ATTN_MASK` reach `attn` through the masked OR alone, and `PMEM_PTR` reaches `pmem_waddr`
+  only at a `pmem_we` edge, so neither value is readable from a port at an arbitrary edge.
 - **A bound on the host** — `HST-FRM-002`'s four clauses, of which `top.md` carries the first as
   `TOP-CLK-004`'s Statement, the other three being new here. Test 2: an obligation on the
   environment, which these checks take as an assumption and emet cannot write. `TOP-CLK-004`'s
