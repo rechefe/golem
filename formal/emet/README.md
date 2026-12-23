@@ -73,10 +73,12 @@ add:
   (`dirname`) rather than assuming every job lives flat in `formal/`. **Not yet for the `prove`
   task**: #76 and #55 (the pair encoding) have both landed and the 20-bit counter is gone, but
   the generated `prove` task still cannot pass as committed -- it ends `DONE (TIMEOUT)` with six
-  of eighteen assertions unproved (§4, measured after #55; root-causing it is **issue #156**) --
-  so wiring the generated jobs in today turns `make formal`, and so `make ci`, red. What changed
-  with #55 is the *cause*, not the status. The `cover` task does pass (§4) if it is worth wiring
-  the two tasks in separately.
+  of eighteen assertions unproved -- so wiring the generated jobs in today turns `make formal`,
+  and so `make ci`, red. §4 now says *why* (issue #156, closed): with `divisor` a free input PDR
+  cannot relate the monitor's counters to the DUT's; tie `divisor` and the whole monitor proves in
+  3 s. Clearing it is **issue #164**. The `cover` task does pass (§4) if it is worth wiring the
+  two tasks in separately. `formal/emet/experiments/`, §4's instrument, must stay out of any glob
+  that feeds `make formal`: its jobs are *expected* to time out.
 - `make clean` to keep deleting SymbiYosys's work directories without deleting this
   compiler's own source tree: today `find formal -mindepth 1 -maxdepth 1 -type d -exec rm -rf
   {} +` takes `formal/emet/` with it (`! -name emet`, plus a separate sweep of
@@ -154,43 +156,124 @@ Confirmed the concern the issue raised, and issue **#55** (emit the pair encodin
   against 206 for the full monitor's job) still ends `DONE (TIMEOUT)` at 300 s, with that
   property's `__range0` proved and its check and `__overlap` open. The hand-written
   `formal/uart_tx_props.v` job is 105 latches by the same count and proves the *whole* block in
-  50 s in the same session. One pair-encoded property is
-  therefore still harder for PDR than the hand-written model of the same `(bit, sub)` shape, and
-  the counter's width does not explain it.
-- **Two hypotheses, one of them already dead.** The latched arithmetic is *not* the cause: the
-  hand-written model copies `divisor` straight into a 16-bit `m_div` where the pair latches
-  `L_p <= ((divisor + 1)) - 1` through a 17-bit add and subtract that `opt -full` does not fold,
-  but hand-folding that latch to `{1'b0, divisor}` in the isolated copy above changes nothing --
-  same `DONE (TIMEOUT)` at 300 s, same two outputs open. What is left to try is the obligation
-  the hand-written monitor does not carry at all: for every one of the three, the stuck pair is
-  *the property and its `__overlap`*, and `__overlap` (`!(L_fire && L_busy && !L_retire)`) asks
-  PDR to prove that no second firing can start while one is live -- which for `UTX-HSK-002` is
-  `UTX-HSK-002` itself (`ready` is low while busy), so the two must be found as one joint
-  invariant relating `L_r`/`L_q` to the DUT's own `cycle`/`bit_index`. The hand-written model
-  instead *drives* its `active` from the accept edge and never asserts anything about overlap.
-  Untested; it is where the next round should start. Tracked as **issue #156**, with these
-  measurements in it.
-- **The "joint discovery" hypothesis above does not survive testing.** Splitting the isolated
-  `UTX-HSK-002`-alone copy (83 latches) further, by demoting *one* of the stuck pair to a `cover`
-  so `abc pdr` only has to prove the other: `__overlap` alone (its own check turned into a
-  `cover`) still ends `DONE (TIMEOUT)` at 300 s, and the check alone (`__overlap` turned into a
-  `cover`) also still times out at 300 s -- neither is individually easy, so the obstacle is not
-  specifically PDR needing to discover the two as *one* joint invariant; each already needs
-  whatever invariant is missing on its own. Re-run both to 1500 s and the original pair to 1800 s
-  to see whether either converges given enough wall time alone: inconclusive as committed here
-  (still running past this round's time budget; `abc pdr`'s own per-frame bad-cube-queue column
-  was still fluctuating in the hundreds to low thousands at the 300 s mark on all three, not
-  monotonically draining toward zero the way a near-converging run usually shows). Also untried
-  here for lack of time, not ruled out: the OSS CAD Suite also ships `rIC3` (a portfolio IC3/BMC
-  solver), selectable as a drop-in `.sby` `[engines]` swap (`prove: btor rIC3`) with no compiler
-  change -- a single run against the isolated copy started a ~16-way engine portfolio competing
-  with the three `abc pdr` runs above for this machine's 4 cores and was killed unscored; it
-  deserves its own run, not sharing a box with three other PDR instances.
+  50 s (5-14 s on the box this round's table was measured on, over two runs -- wall-clock figures
+  compare within a round, not across rounds). So the obstacle is not the size of the AIG: the smaller job is the
+  one that does not close. (It is not "one pair-encoded property is harder than the hand-written
+  model of the same
+  `(bit, sub)` shape" either -- the `handwritten` row of the table below cuts the hand-written
+  monitor down to the same single property and it does not close in 300 s either.)
+- **The latched arithmetic is not the cause.** The hand-written model copies `divisor` straight
+  into a 16-bit `m_div` where the pair latches `L_p <= ((divisor + 1)) - 1` through a 17-bit add
+  and subtract that `opt -full` does not fold, but hand-folding that latch to `{1'b0, divisor}`
+  in the isolated copy above changes nothing -- same `DONE (TIMEOUT)` at 300 s, same two outputs
+  open.
+
+### The measurements, and how to re-run them
+
+`formal/emet/experiments/utx_convergence.sby` is this section's instrument, one task per row of
+the table below. It reads `generated/` verbatim -- no hand-edited copy of the monitor exists
+anywhere any more -- and cuts the design down with `chformal`, which keeps a labelled
+assertion's own name (`UTX_HSK_002`, `UTX_HSK_002__overlap`, …) all the way through `prep`, so a
+selection can remove, assume or keep exactly one obligation. It reproduces the figures this
+section recorded from those copies: 83 latches for the `UTX-HSK-002`-alone job against 206 for
+the whole monitor's, and 105 for the hand-written job. It is **not** part of `make formal` and
+must not be wired into it -- several tasks are *expected* to end `DONE (TIMEOUT)`; that is the
+measurement. Run one at a time, from the job's own directory, with the work directory outside
+the tree (a run directory under `formal/emet/experiments/` is not covered by `.gitignore`):
+
+```
+cd formal/emet/experiments
+sby -f -d /tmp/g156/<task> utx_convergence.sby <task>
+```
+
+All of the below on one otherwise-idle 4-core box, `abc pdr` unless the row says otherwise, each
+task run alone (a contended run measures the contention -- that is what made a prior round's
+parallel runs unscorable):
+
+| task | what it asks PDR to prove | latches | result |
+|------|---------------------------|---------|--------|
+| `isolated_long` | `UTX-HSK-002`'s check + `__overlap` + `__range0`, alone | 83 | `TIMEOUT` at 1800 s (`isolated` is the same job stopped at 300 s) |
+| `assume_overlap` | the check, with `__overlap` *assumed* | 82 | `TIMEOUT` at 301 s |
+| `assume_check` | `__overlap`, with the check *assumed* | 81 | **`PASS`, under 1 s** |
+| `fixed_divisor` | as `isolated`, with `divisor` tied to 2 | 82 | **`PASS`, under 1 s** |
+| `whole_fixed` | all 18 assertions, with `divisor` tied to 2 | 205 | **`PASS`, 3 s** |
+| `fixed_cover` | `cover` mode at `divisor = 2` (non-vacuity) | 205 | 11 of 12 covers reached, 1 s |
+| `handwritten` | the hand-written monitor's `UTX-HSK-002`, alone | 79 | `TIMEOUT` at 300 s |
+| `hand_pair` | hand-written `UTX-HSK-002` + global `UTX-HSK-004` | 82 | `TIMEOUT` at 300 s |
+| `formal/uart_tx.sby prove` | the hand-written monitor, all 7 assertions | 105 | **`PASS`, 14 s** (5 s on a repeat under `make formal`) |
+| `ric3` | as `isolated`, under `rIC3` instead of `abc pdr` | 83 | `TIMEOUT` at 300 s |
+
+- **Root cause: the symbolic bit period, not the encoding.** Tie `divisor` to a constant
+  (`utx_fixed_divisor.v`, a wrapper around the generated harness) and *every* assertion closes:
+  the isolated property in under a second, the whole 18-assertion monitor in **3 s**. Nothing the
+  compiler emits is unprovable at a fixed period, and the pair encoding is not what is stuck. What
+  `abc pdr` cannot do is relate the monitor's within-period counter `L_r` and whole-period counter
+  `L_q` to the DUT's own counters when `T = divisor + 1` comes from a free 16-bit input: the
+  invariant it
+  would have to discover is an equality between two counters against a symbolic bound, and it
+  expands frames on it indefinitely. The PASS is not vacuous -- `fixed_cover` reaches 11 of the
+  12 covers at `divisor = 2`, `UTX_HSK_002__fired` (the retire edge, a complete frame) among them
+  at step 33. The one miss is `UTX_HSK_002_cover_shortest_bit`, which asks for `T == 1`, i.e.
+  `divisor = 0`, unreachable by construction once `divisor` is tied to 2.
+- **`UTX-HSK-002`'s `__overlap` is a corollary of its own check, not a second obstacle.** Assume
+  the check and `__overlap` falls out in under a second (`assume_check`): `L_fire` requires
+  `ready`, and the check is `!ready` throughout `L_live`, so no second firing can start while one
+  is live. Only `UTX-HSK-002` was isolated, so that is one measurement about one of the three
+  pairs; for the other two it is an argument and not a measurement. All three fire on the same
+  `accept` and `UTX-HSK-002` is the one that claims `ready` is low across the frame, so in the
+  *whole* monitor its check is what rules out a second firing for all three -- including
+  `UTX-HSK-003`, whose window runs one edge further, to k+10T+1, because that edge is its own
+  `L_retire` and `__overlap` exempts a firing that retires. On that reading the six open outputs
+  are three hard checks and three free riders rather than six independent obstacles; earlier
+  rounds of this section counted six.
+- **"PDR must discover the check and its `__overlap` as one joint invariant" is ruled out, and the
+  round before this one did not actually rule it out.** Demoting one of the two to a `cover` and
+  asserting only the other does not test that hypothesis (reviewer finding B1 on PR #157): because
+  `__overlap` follows from the check, dropping either *obligation* leaves the same missing
+  *lemma*, so two timeouts are exactly what the hypothesis predicts. The discriminating experiment
+  is to hand PDR the lemma instead of taking away the obligation, which is what `assume_overlap`
+  does -- and the check still ends `TIMEOUT` at 301 s with `__overlap` free. Joint discovery is
+  not the obstacle; the check alone is.
+- **Nor is any of this specific to the emet monitor.** `handwritten` cuts `formal/uart_tx_props.v`
+  down to its own `UTX-HSK-002` -- the same claim, about the same DUT, from the monitor that
+  proves the whole block in seconds -- and it does not close in 300 s either. The hand-written job's
+  advantage is not a better counter: it is that all seven of its assertions constrain **one**
+  reference model, so every clause PDR learns for one of them is a clause about the same
+  `active`/`m_bit`/`m_sub` latches. The generated monitor gives each property its own private copy
+  of the counter (`UTX_HSK_002_q/r/p`, `UTX_HSK_003_q/r/p`, `UTX_FRM_001_q/r/p` are three
+  independent 38-bit replicas of the same count over the same trigger), so its 18 assertions
+  cannot support each other that way. `hand_pair` rules out the obvious single missing lemma --
+  the *global* `UTX-HSK-004` (`!active => ready`, the converse half, which the hand-written file
+  carries and emet's local `stable` form does not): adding it to `UTX-HSK-002` and nothing else
+  still times out, so it is the whole set that carries the hand-written proof, not one partner.
+- **Not an engine and not wall-clock.** The OSS CAD Suite's `rIC3` (a portfolio IC3 solver,
+  selectable as a drop-in `[engines]` swap with no compiler change) was the one untried thing
+  this issue's own text pointed at: on its own uncontended run against the isolated job it ends
+  `DONE (TIMEOUT)` at 300 s like `abc pdr`. Nor does `abc pdr` want for time -- `isolated_long`
+  gives it 1800 s on the 83-latch job and ends `TIMEOUT` as well.
 - This is not a `make ci` regression: the generated `prove` job still is not wired into
   `make formal` (§2, issue #50), and the `cover` task -- BMC, not PDR -- re-ran in the same
   session as a PASS in 1 s with all 12 cover statements reached, none unreached. But it is the
   reason §2's `SBY_JOBS` bullet still carries a blocker: #55 removed the counter width as the
   cause and did not make the `prove` task pass.
+
+**What would make the generated `prove` task pass**, now that the cause is known, is one of three
+things, and none of them is this issue's to pick:
+
+1. **One shared pattern state per (trigger, period) group** in the compiler, so the three
+   `UTX`-periodic properties constrain one count instead of three replicas of it, the way the
+   hand-written model's seven assertions constrain one model. This is the only lever inside
+   `formal/emet/` and it is a guess with evidence behind it, not a measurement: the table above
+   shows the shared-model job proving and the replicated one not, but nothing here has built the
+   shared version and measured it.
+2. **A helper invariant** relating `L_q`/`L_r` to the design, emitted beside the check for PDR to
+   use. emet cannot express one today (it has no `assume`, deliberately -- §3), and anything that
+   reads the DUT's internal counters stops being a black-box property.
+3. **Restricting `divisor` in the generated harness**, which is what every PASS in the table rests
+   on. That is a *weakening* -- the proof would hold for one bit period and not for the 65536 the
+   spec allows -- so it needs a decision and a `## Weakened properties` note, not a quiet patch.
+
+Filed as **issue #164**.
 
 **#55 is not only a counter width.** The same section that specifies the pair encoding also
 specifies the periodic count's check: `emet.md`, "The period is an obligation", replaces

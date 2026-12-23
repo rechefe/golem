@@ -1,0 +1,109 @@
+# Diagnostic jobs for issue #156: why the generated UTX `prove` task does not converge.
+#
+# NOT part of `make formal`, and never to be wired into it: several tasks below are
+# *expected* to end `DONE (TIMEOUT)` -- that is the measurement. They exist so that every
+# number in `formal/emet/README.md` §4 can be re-run instead of rebuilt by hand. Run one at a
+# time (PDR is not cheap and a contended run measures the contention), from this directory,
+# with the work directory outside the tree:
+#
+#   cd formal/emet/experiments
+#   sby -f -d /tmp/g156/<task> utx_convergence.sby <task>
+#
+# Every task reads `../generated/` verbatim -- no hand-edited copy of the monitor -- and cuts
+# the design down with `chformal`, which keeps a labelled assertion's own name through `prep`.
+# `UTX-HSK-002` ("`ready = 0` at edges k+1 .. k+10T", spec/uart_tx.md) is the property §4
+# isolates: its check and its `__overlap` are two of the six assertions the generated `prove`
+# task leaves open.
+#
+#   isolated        UTX-HSK-002 alone (check + __overlap + __range0), `abc pdr`. Reproduces
+#                   §4's isolation measurement (82 latches, vs 206 for the whole monitor).
+#   assume_overlap  as `isolated`, but __overlap is an `assume`: does the check prove once PDR
+#                   is *given* the no-overlap invariant instead of having to find it?
+#   assume_check    as `isolated`, but the check is an `assume`: the mirror question.
+#   fixed_divisor   as `isolated`, with `divisor` tied to 2 (`utx_fixed_divisor.v`): is the
+#                   obstacle the two counters, or the *symbolic* bit period?
+#   fixed_cover     the same tied-divisor design in `cover` mode, with the monitor's covers
+#                   left in: the non-vacuity check for `fixed_divisor`'s PASS.
+#   whole_fixed     the whole 18-assertion monitor with `divisor` tied to 2.
+#   handwritten     the control: the hand-written `formal/uart_tx_props.v`, cut down to its own
+#                   UTX-HSK-002 the same way. Same claim about the same DUT, a different
+#                   monitor -- and that monitor's whole job proves in ~50s (`formal/uart_tx.sby
+#                   prove`), so this is the measurement that says whether isolation is fair.
+#   hand_pair       the hand-written monitor's UTX-HSK-002 *and* UTX-HSK-004 (its global form,
+#                   `!active => ready` -- the converse half), nothing else.
+#   ric3            as `isolated`, but the OSS CAD Suite's `rIC3` in place of `abc pdr`.
+#   ric3_full       the whole 18-assertion monitor under `rIC3`.
+#   isolated_long   as `isolated` with 1800s instead of 300s.
+#
+# The tags after each task name drive the `[script]` section: `emetsrc` reads the generated
+# monitor, `topformal` tops out at the generated harness, `tied` tops out at the tied-divisor
+# wrapper, `emetiso`/`handiso` cut the design down to that monitor's own UTX-HSK-002, `iso` is
+# the part of that cut both share, and `prv` is every task that proves rather than covers.
+[tasks]
+isolated:       prv emetsrc topformal emetiso iso
+assume_overlap: prv emetsrc topformal emetiso iso
+assume_check:   prv emetsrc topformal emetiso iso
+fixed_divisor:  prv emetsrc tied emetiso iso
+fixed_cover:    emetsrc tied
+whole_fixed:    prv emetsrc tied
+handwritten:    prv hand handiso iso
+hand_pair:      prv hand iso
+ric3:           prv emetsrc topformal emetiso iso
+ric3_full:      prv emetsrc topformal
+isolated_long:  prv emetsrc topformal emetiso iso
+
+[options]
+prv: mode prove
+fixed_cover: mode cover
+fixed_cover: depth 40
+isolated: timeout 300
+assume_overlap: timeout 300
+assume_check: timeout 300
+fixed_divisor: timeout 300
+whole_fixed: timeout 600
+handwritten: timeout 300
+hand_pair: timeout 300
+ric3: timeout 300
+ric3_full: timeout 600
+isolated_long: timeout 1800
+
+[engines]
+isolated: abc pdr
+assume_overlap: abc pdr
+assume_check: abc pdr
+fixed_divisor: abc pdr
+whole_fixed: abc pdr
+handwritten: abc pdr
+hand_pair: abc pdr
+isolated_long: abc pdr
+ric3: aiger rIC3
+ric3_full: aiger rIC3
+fixed_cover: smtbmc boolector
+
+[script]
+read -formal golem.v
+emetsrc: read -formal emet_utx.v
+emetsrc: read -formal emet_utx_formal.v
+tied: read -formal utx_fixed_divisor.v
+hand: read -formal uart_tx_props.v
+topformal: prep -top emet_utx_formal
+tied: prep -top utx_fixed_divisor
+hand: prep -top uart_tx_formal
+# Keep the isolated property's assertions, drop every other property's and every `cover`
+# (prove mode ignores covers, but their logic still holds latches), then prune the latches
+# that only fed the dropped ones -- the same reduction §4's hand-edited copy got from `prep`.
+# The harness's own reset `assume` is a $check cell too and is deliberately not selected.
+emetiso: chformal -assert -remove t:$check c:UTX_HSK_002 %d c:UTX_HSK_002__overlap %d c:UTX_HSK_002__range0 %d
+handiso: chformal -assert -remove t:$check c:UTX_HSK_002 %d
+hand_pair: chformal -assert -remove t:$check c:UTX_HSK_002 %d c:UTX_HSK_004 %d
+iso: chformal -cover -remove t:$check
+assume_overlap: chformal -assert -assert2assume c:UTX_HSK_002__overlap
+assume_check: chformal -assert -assert2assume c:UTX_HSK_002
+iso: opt_clean
+
+[files]
+../../../src/golem.v
+../../uart_tx_props.v
+../generated/emet_utx.v
+../generated/emet_utx_formal.v
+utx_fixed_divisor.v
