@@ -23,6 +23,10 @@ let default_inputs (i : _ Seq_array.I.t) =
   i.run_s1 := Bits.gnd;
   i.run_s2 := Bits.gnd;
   i.run_s3 := Bits.gnd;
+  i.srst_s0 := Bits.gnd;
+  i.srst_s1 := Bits.gnd;
+  i.srst_s2 := Bits.gnd;
+  i.srst_s3 := Bits.gnd;
   i.tick_en_s0 := Bits.vdd;
   i.tick_en_s1 := Bits.vdd;
   i.tick_en_s2 := Bits.vdd;
@@ -173,4 +177,35 @@ let%expect_test "SEQ-IRQ-001/SEQ-IRQ-004: a flag one sequencer sets is visible t
   let o : _ Seq_array.O.t = Cyclesim.outputs ~clock_edge:After sim in
   printf "irq_flags=%s\n" (Bits.to_string !(o.irq_flags));
   [%expect {| irq_flags=00010000 |}]
+;;
+
+let%expect_test "SEQ-RST-007: sequencer 0's srst leaves pin_out and irq_flags alone while \
+                  sequencer 2 drives them (the cross-sequencer \"nothing else\" case)" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_array.I.t = Cyclesim.inputs sim in
+  (* Sequencer 0's SET group is pin 0, and it drives it high before its srst rises. *)
+  i.cfg_we_s0 := Bits.vdd;
+  i.cfg_wdata_s0 := b 46 (cfg_set_group ~base:0 ~width:1);
+  Cyclesim.cycle sim;
+  i.cfg_we_s0 := Bits.gnd;
+  i.run_s0 := Bits.vdd;
+  i.instr_s0 := b 16 (set_ ~dst:0 ~imm:1);
+  Cyclesim.cycle sim;
+  (* Sequencer 0's srst rises; sequencer 2 sets an irq flag at the same edge. Neither pin_out
+     (SEQ-PIN-012: held until another write reaches it, and srst is a writer of no pin) nor
+     irq_flags (SEQ-RST-005, SEQ-IRQ-004: srst is not one of the five writers) owes anything to
+     sequencer 0's reset. *)
+  i.srst_s0 := Bits.vdd;
+  i.run_s2 := Bits.vdd;
+  i.instr_s2 := b 16 (irq ~clear:0 ~wait:0 ~i:4);
+  Cyclesim.cycle sim;
+  Cyclesim.cycle sim;
+  let o : _ Seq_array.O.t = Cyclesim.outputs ~clock_edge:After sim in
+  printf
+    "pin_out_bit0=%b irq_flags=%s pc_s0=%d\n"
+    (Bits.to_bool (Bits.select !(o.pin_out) 0 0))
+    (Bits.to_string !(o.irq_flags))
+    (Bits.to_int !(o.pc_s0));
+  [%expect {| pin_out_bit0=true irq_flags=00010000 pc_s0=0 |}]
 ;;

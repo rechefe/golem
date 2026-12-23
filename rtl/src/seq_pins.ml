@@ -62,7 +62,11 @@ let create
      TOP-RST-006 both leave that choice open, and clearing them keeps the post-reset state
      defined within SEQ-RST-006's three-edge anchor. -- *)
   (* SEQ-PIN-011: neither stage is loaded, cleared or held by a write to SDEPTH - [sdepth]
-     reaches only the output mux below, never a stage's data, enable, set or reset. *)
+     reaches only the output mux below, never a stage's data, enable, set or reset. Its
+     excluded window is [clear]'s alone (TOP-RST-006): SEQ-RST-007's srst is a writer of no
+     field of either Configuration registers table, SDEPTH included, and this module has no
+     per-sequencer input at all - a sequencer's srst reaches neither [cfg] nor a chain stage
+     here, so no second excluded window arises from it. *)
   let read_bits =
     List.init 13 ~f:(fun idx ->
       let stage1 = reg spec (bit prot_in idx) -- sprintf "sync1_%d" idx in

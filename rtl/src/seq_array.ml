@@ -1,7 +1,7 @@
 (* The PHY sequencer block: [N] = 4 sequencers (SEQ-* "Parameters and named constants"), the
    shared protocol pin array (seq_pins.ml) and the shared IRQ flags (SEQ-IRQ-001..004). Spec:
    spec/seq.md. Not yet wired into the chip top (top.ml): PMM-* (issue #11), FIF-* (issue #12),
-   HST-* (issue #9) and MAC-* (issue #13) do not exist, so this module's [instr]/[run]/
+   HST-* (issue #9) and MAC-* (issue #13) do not exist, so this module's [instr]/[run]/[srst]/
    [tick_en]/FIFO/MAC ports are exactly the Interface table's per-sequencer signals, left for
    those issues to drive once they land. It is generated to src/golem.v (rtl/bin/generate.ml)
    as its own top-level circuit, standing alongside [tt_um_rechefe_golem] rather than inside it.
@@ -33,6 +33,10 @@ module I = struct
     ; run_s1 : 'a
     ; run_s2 : 'a
     ; run_s3 : 'a
+    ; srst_s0 : 'a
+    ; srst_s1 : 'a
+    ; srst_s2 : 'a
+    ; srst_s3 : 'a
     ; tick_en_s0 : 'a
     ; tick_en_s1 : 'a
     ; tick_en_s2 : 'a
@@ -114,13 +118,14 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
      SEQ-IRQ-004 names. Built below once every sequencer's [irq_we]/[irq_idx]/[irq_val] is
      known, via a forward reference resolved by [irq_flags_wire]. -- *)
   let irq_flags_wire = wire 8 in
-  let per_seq idx ~instr ~run ~tick_en ~cfg_we ~cfg_wdata ~tx_data ~tx_empty ~rx_full ~input_space =
+  let per_seq idx ~instr ~run ~srst ~tick_en ~cfg_we ~cfg_wdata ~tx_data ~tx_empty ~rx_full ~input_space =
     Seq_core.hierarchical
       ~instance:(sprintf "seq%d" idx)
       scope
       { Seq_core.I.clock = i.clock
       ; clear = i.clear
       ; run
+      ; srst
       ; tick_en
       ; instr
       ; cfg_we
@@ -143,6 +148,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
       0
       ~instr:i.instr_s0
       ~run:i.run_s0
+      ~srst:i.srst_s0
       ~tick_en:i.tick_en_s0
       ~cfg_we:i.cfg_we_s0
       ~cfg_wdata:i.cfg_wdata_s0
@@ -156,6 +162,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
       1
       ~instr:i.instr_s1
       ~run:i.run_s1
+      ~srst:i.srst_s1
       ~tick_en:i.tick_en_s1
       ~cfg_we:i.cfg_we_s1
       ~cfg_wdata:i.cfg_wdata_s1
@@ -169,6 +176,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
       2
       ~instr:i.instr_s2
       ~run:i.run_s2
+      ~srst:i.srst_s2
       ~tick_en:i.tick_en_s2
       ~cfg_we:i.cfg_we_s2
       ~cfg_wdata:i.cfg_wdata_s2
@@ -182,6 +190,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
       3
       ~instr:i.instr_s3
       ~run:i.run_s3
+      ~srst:i.srst_s3
       ~tick_en:i.tick_en_s3
       ~cfg_we:i.cfg_we_s3
       ~cfg_wdata:i.cfg_wdata_s3

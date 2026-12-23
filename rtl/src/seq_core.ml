@@ -1,8 +1,9 @@
 (* PHY sequencer core: one sequencers datapath and control. Spec: spec/seq.md, the SEQ-*
    requirements. This module owns the architectural state (SEQ-REG-001..007), the eight-opcode
    decode and semantics (SEQ-ENC, SEQ-JMP, SEQ-WAI, SEQ-IN, SEQ-OUT, SEQ-SET-001, SEQ-FIO,
-   SEQ-MOV, SEQ-IRQ groups), the stall logic (SEQ-EXE-004) and this sequencers own reset
-   (SEQ-RST-001, SEQ-RST-002). The pin array (seq_pins.ml) owns the synchroniser chains,
+   SEQ-MOV, SEQ-IRQ groups), the stall logic (SEQ-EXE-004) and this sequencers own reset, both
+   the shared [clear] (SEQ-RST-001, SEQ-RST-002) and its own per-sequencer [srst]
+   (SEQ-RST-007). The pin array (seq_pins.ml) owns the synchroniser chains,
    per-pin configuration and the composition across sequencers (SEQ-PIN group); this module
    reads the already-synchronised, already-inverted 16-bit input pin space it is handed and
    emits its own write requests rather than touching a pin register directly.
@@ -44,6 +45,10 @@ module I = struct
     { clock : 'a
     ; clear : 'a (* TOP-RST-001, via SEQ-RST-002/003 *)
     ; run : 'a (* HST-*s register; this block only reads it (SEQ-RST-001, SEQ-EXE-005). *)
+    ; srst : 'a
+      (* HST-*s register (HST-CTL-002, issue #9); this block only reads it and applies the
+         architectural-reset effect SEQ-RST-007 states (SEQ-RST-007, SEQ-EXE-004,
+         SEQ-EXE-005). *)
     ; tick_en : 'a (* MAC-*s tick generator (SEQ-EXE-001s "tick edge"). *)
     ; instr : 'a [@bits 16] (* PMM-*, read combinationally at [pc] (SEQ-ENC-001). *)
     ; cfg_we : 'a
@@ -122,6 +127,15 @@ let low_bits_mask32 amt6 = ~:(log_shift sll (ones 32) amt6)
 let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   let ( -- ) = Scope.naming scope in
   let spec = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
+  (* SEQ-RST-007: srst is this sequencer's own synchronous reset of its architectural state
+     and of that state alone - no field of either Configuration registers table (SEQ-RST-003),
+     no pin value or direction (SEQ-RST-004, SEQ-PIN-012) and no irq_flags bit (SEQ-RST-005) is
+     a writer this requirement adds, so [cfg] below stays on [spec] ([clear] alone) and only the
+     architectural registers move to [arch_spec]. Since [srst] is this one sequencer's own
+     input, [arch_spec]'s window is scoped to this instance the way the requirement's per-run
+     window is - no extra bookkeeping is needed to keep one sequencer's srst from reaching
+     another's state. *)
+  let arch_spec = Reg_spec.create ~clock:i.clock ~clear:(i.clear |: i.srst) () in
   let open Always in
   (* -- Configuration registers (SEQ-RST-003: every field resets to 0). -- *)
   let cfg = reg spec ~enable:i.cfg_we i.cfg_wdata -- "cfg" in
@@ -143,18 +157,23 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   let autopush_en = field Cfg.autopush_lo 1 in
   let pull_thresh6 = n_field_to_amount pull_thresh in
   let push_thresh6 = n_field_to_amount push_thresh in
-  (* -- Architectural state (SEQ-REG-001..004), reset by SEQ-RST-001/002. -- *)
-  let pc = Variable.reg spec ~width:5 in
+  (* -- Architectural state (SEQ-REG-001..004), reset by SEQ-RST-001/002 and, per sequencer, by
+     SEQ-RST-007's srst - both via [arch_spec]'s combined clear. -- *)
+  let pc = Variable.reg arch_spec ~width:5 in
   (* SEQ-REG-002: X and Y, written by SET/OUT/MOV/JMP x-- below and by reset. *)
-  let x = Variable.reg spec ~width:32 in
-  let y = Variable.reg spec ~width:32 in
-  let osr = Variable.reg spec ~width:32 in
-  let isr = Variable.reg spec ~width:32 in
-  let osc_spec = Reg_spec.override spec ~clear_to:(of_int ~width:6 32) in
+  let x = Variable.reg arch_spec ~width:32 in
+  let y = Variable.reg arch_spec ~width:32 in
+  let osr = Variable.reg arch_spec ~width:32 in
+  let isr = Variable.reg arch_spec ~width:32 in
+  let osc_spec = Reg_spec.override arch_spec ~clear_to:(of_int ~width:6 32) in
   let osc = Variable.reg osc_spec ~width:6 in
-  let isc = Variable.reg spec ~width:6 in
-  let delay_ctr = Variable.reg spec ~width:5 in
-  let fresh_spec = Reg_spec.override spec ~clear_to:vdd in
+  let isc = Variable.reg arch_spec ~width:6 in
+  (* The outstanding delay and the instruction boundary (SEQ-RST-002's Note, SEQ-RST-007's
+     Statement): not one of the six named registers but reset with them all the same, so a
+     sequencer coming out of either window has no delay tick outstanding and its next applied
+     instruction is its first tick edge. *)
+  let delay_ctr = Variable.reg arch_spec ~width:5 in
+  let fresh_spec = Reg_spec.override arch_spec ~clear_to:vdd in
   let fresh = Variable.reg fresh_spec ~width:1 in
   List.iter
     [ pc, "pc"; x, "x"; y, "y"; osr, "osr"; isr, "isr"; osc, "osc"; isc, "isc"
@@ -217,8 +236,12 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
     |: (opcode ==:. op_mov &: (mov_src ==:. 7 |: (mov_op ==:. 3)))
   in
   let reserved_total = (reserved_field |: side_width_reserved) -- "reserved_total" in
-  (* -- Stalls and tick-edge bookkeeping (SEQ-EXE-004, Definitions: tick edge). -- *)
-  let is_tick_edge = (i.tick_en &: i.run &: ~:(i.clear)) -- "is_tick_edge" in
+  (* -- Stalls and tick-edge bookkeeping (SEQ-EXE-004, Definitions: tick edge). [srst] = 0 is
+     a fourth conjunct of *Tick edge* alongside [clear] = 0 (SEQ-RST-007's fourth Note), so no
+     instruction is applied, no delay tick advances and no side-set/IRQ-wait first-tick-edge
+     write fires at an edge this sequencer's [srst] = 1 is sampled: every downstream signal
+     gated on [is_tick_edge] below (apply_edge, first_edge_eval, ...) is gated on this too. -- *)
+  let is_tick_edge = (i.tick_en &: i.run &: ~:(i.clear) &: ~:(i.srst)) -- "is_tick_edge" in
   let delay_outstanding = delay_ctr.value <>:. 0 in
   let is_eval_edge = is_tick_edge &: ~:delay_outstanding in
   let first_edge_eval = (is_eval_edge &: fresh.value) -- "first_edge_eval" in
@@ -297,10 +320,12 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   (* -- Autopull/autopush actually firing this edge (gated by application happening at all). -- *)
   let autopull_fires = (autopull_due_raw &: ~:(i.tx_empty) &: apply_edge) -- "autopull_fires" in
   let autopush_fires = (autopush_due_tentative &: ~:(i.rx_full) &: apply_edge) -- "autopush_fires" in
-  (* -- stall (SEQ-EXE-004): combinational, priority-ordered, one-hot or 0000. -- *)
+  (* -- stall (SEQ-EXE-004): combinational, priority-ordered, one-hot or 0000. [srst] sits in
+     this clause exactly where [clear] does (SEQ-EXE-004's second Note): a sequencer held in
+     reset is reset, not stalled. -- *)
   let stall =
     mux2
-      (~:(i.run) |: i.clear)
+      (~:(i.run) |: i.clear |: i.srst)
       (zero 4)
       (mux2
          ~:(i.tick_en)

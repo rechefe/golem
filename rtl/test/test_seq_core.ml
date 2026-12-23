@@ -59,6 +59,7 @@ let b n = Bits.of_int ~width:n
 
 let default_inputs (i : _ Seq_core.I.t) =
   i.run := Bits.vdd;
+  i.srst := Bits.gnd;
   i.tick_en := Bits.vdd;
   i.cfg_we := Bits.gnd;
   i.cfg_wdata := b 46 0;
@@ -351,6 +352,65 @@ let%expect_test "SEQ-RST-003: configuration registers read 0 out of reset" =
   run sim prog 18;
   printf "pc=%d\n" (pc sim);
   [%expect {| pc=1 |}]
+;;
+
+let%expect_test "SEQ-RST-007: srst resets PC/X/Y but not configuration (SEQ-RST-003)" =
+  let sim = create_sim () in
+  reset sim;
+  (* OUT_WIDTH = 5 at Cfg.out_width_lo; configuration is unaffected by srst - it is a writer
+     of no field of either Configuration registers table (SEQ-RST-007's "nothing else",
+     SEQ-RST-003). *)
+  write_cfg sim (5 lsl Seq_core.Cfg.out_width_lo);
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  i.instr := b 16 (set_ ~dst:2 ~imm:9 ());
+  Cyclesim.cycle sim;
+  i.instr := b 16 (set_ ~dst:3 ~imm:3 ());
+  Cyclesim.cycle sim;
+  (* srst held for two edges, the second one inside the value window the Statement defines:
+     PC, and X read back combinationally through a MOV pins, x that never commits (own_active
+     is false throughout - apply_edge is gated on srst = 0), both read their reset values,
+     while OUT_WIDTH still reads the configuration write from before. *)
+  i.srst := Bits.vdd;
+  i.instr := b 16 (mov ~dst:0 ~mov_op:0 ~src:1 ());
+  Cyclesim.cycle sim;
+  Cyclesim.cycle sim;
+  let o = before_of sim in
+  printf
+    "pc=%d x_readback=0x%x out_width=%d stall=%s\n"
+    (pc sim)
+    (Bits.to_int !(o.own_data))
+    (Bits.to_int !(o.own_width))
+    (Bits.to_string !(o.stall));
+  [%expect {| pc=0 x_readback=0x0 out_width=5 stall=0000 |}]
+;;
+
+let%expect_test "SEQ-RST-007/SEQ-EXE-004: srst suppresses tx_pop and reports no stall; falling \
+                  it applies address 0 (SEQ-RST-007's second Note)" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  (* A PULL that would ordinarily fire (TX FIFO non-empty) instead applies nothing while srst
+     is held: no instruction is applied, stall reads 0000 rather than one-hot, and tx_pop is 0
+     (SEQ-EXE-004's srst Note, SEQ-RST-007's Acceptance). *)
+  i.tx_empty := Bits.gnd;
+  i.tx_data := b 32 0xABCD;
+  i.srst := Bits.vdd;
+  i.instr := b 16 (fio ~dir:1 ~ifx:0 ~block:1 ());
+  Cyclesim.cycle sim;
+  let held_tx_pop = Bits.to_bool !((before_of sim).tx_pop) in
+  let held_stall = Bits.to_string !((before_of sim).stall) in
+  (* srst falls: the instruction at address 0 - still the PULL above - is applied at this same
+     edge, reading the PC = 0 the window gave it. *)
+  i.srst := Bits.gnd;
+  Cyclesim.cycle sim;
+  printf
+    "while_held=(tx_pop=%b,stall=%s) pc_after_release=%d tx_pop_at_release=%b\n"
+    held_tx_pop
+    held_stall
+    (pc sim)
+    (Bits.to_bool !((before_of sim).tx_pop));
+  [%expect
+    {| while_held=(tx_pop=false,stall=0000) pc_after_release=1 tx_pop_at_release=true |}]
 ;;
 
 let%expect_test "write_cfg round-trips SIDE_WIDTH: a configured side-set is written at the first tick edge" =
