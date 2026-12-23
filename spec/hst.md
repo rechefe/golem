@@ -405,11 +405,11 @@ every register equal.
 **Statement**: let `p` be a sample cycle of a transfer. The `miso` port carries from cycle `p+2`
 the bit `HST-RDL-002` assigns to the transfer's next bit position, and holds it until the first of
 three cycles: cycle `p'+2` for the next sample cycle `p'`, cycle `c+1` for the first cycle `c`
-after `p` in which `csn` carries 1, and cycle `d+1` for the first cycle `d` at or after `p-1` in
+after `p` in which `csn` carries 1, and cycle `k+1` for the first cycle `k` at or after `p-1` in
 which `clear` carries 1. `miso` changes during no other cycle. The third of the three is where this
 requirement stops binding altogether rather than merely ending a hold: `clear` abandons the
-transfer, and from cycle `d+1` on it is `HST-RST-001` that says what `miso` carries — `miso` = 0 —
-whether `d+1` falls inside the hold or before it begins. Referred to the pads: the pad's rising
+transfer, and from cycle `k+1` on it is `HST-RST-001` that says what `miso` carries — `miso` = 0 —
+whether `k+1` falls inside the hold or before it begins. Referred to the pads: the pad's rising
 edge for bit `n` was during cycle
 `p-2` (`TOP-LAT-002` at `d` = 2) and `miso` reaches `uo_out[3]` with no further cycle
 (**Interface**), so for a pad rising edge during cycle `r` the pad carries the next bit from cycle
@@ -424,11 +424,12 @@ has exactly one flip-flop between the link state and `uo_out[3]` (`TOP-LAT-001`)
 instead of holding its bit to cycle `p'+2` for that byte's next sample cycle `p'`.
 
 **Note**: the third terminator is the one case this Statement would otherwise contradict, and the
-arithmetic behind it is the output register's. `clear` carrying 1 during cycle `d` is sampled at
-edge `d+1`, which loads 0 into the register `miso` is the output of, so `miso` carries 0 from cycle
-`d+1` — the same cycle `HST-RST-001`'s "`miso` = 0 at edge `e+1`" names, read at `e` = `d+1`.
+arithmetic behind it is the output register's — `k` rather than `d`, which this file spends on
+`TOP-LAT-002`'s synchroniser depth. `clear` carrying 1 during cycle `k` is sampled at edge `k+1`,
+which loads 0 into the register `miso` is the output of, so `miso` carries 0 from cycle `k+1` — the
+same cycle `HST-RST-001`'s "`miso` = 0 at edge `e+1`" names, read at `e` = `k+1`.
 Without that terminator, a `clear` sampled mid-byte of a read would leave this requirement
-demanding the bit be held to cycle `p'+2` and `HST-RST-001` demanding 0 from cycle `d+1`, some
+demanding the bit be held to cycle `p'+2` and `HST-RST-001` demanding 0 from cycle `k+1`, some
 cycles earlier, which no design satisfies — and a mid-read `clear` is a trace `HST-RST-001`'s own
 Acceptance mandates ("from any state, including … mid-byte of a read").
 `HST-RDL-002` needs no such clause: `HST-RST-001` sets the direction to write, and its "in a
