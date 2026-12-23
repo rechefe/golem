@@ -75,6 +75,17 @@ property UTX-RST-001.ready { at 1 after clear: ready; }
 true at the next edge, so the check lands on the first edge after the *last* edge of a run of
 `clear` — which is what the statement means by "the first edge after".
 
+**Note**: "the first edge after" and not the asserting edge itself, and this block is the worked
+case for why (`README.md`, **Reset**). The flip-flops behind `tx` and `ready` capture their reset
+values *at* the edge at which `clear = 1` is sampled, and a value a flip-flop captures at edge k is
+its value at edge k+1, not at edge k. That is the arithmetic of this file's own frame: for an
+accept edge k, `UTX-FRM-001` puts the start bit on `tx` at edge k+1 and `UTX-HSK-002` drops `ready`
+from edge k+1, both of them values the block decides at edge k. Reset is the same arithmetic, so at
+the asserting edge `tx` and `ready` still carry what the block was doing — mid-frame, `tx = 0` and
+`ready = 0`. A property asserting `tx` at an edge at which `clear = 1` is sampled is therefore not
+a stronger version of this requirement but a false one, and `at 1 after clear` is the offset the
+behaviour has.
+
 ### UTX-RST-002 — Traces begin in reset
 
 **Statement**: In every trace presented to a checker of this block, `clear = 1` is sampled at
