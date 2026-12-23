@@ -1,5 +1,5 @@
 (* The PHY sequencer block: [N] = 4 sequencers (SEQ-* "Parameters and named constants"), the
-   shared protocol pin array (seq_pins.ml) and the shared IRQ flags (SEQ-IRQ-001..004). Spec:
+   shared protocol pin array (seq_pins.ml) and the shared IRQ flags (SEQ-IRQ-001..005). Spec:
    spec/seq.md. Not yet wired into the chip top (top.ml): PMM-* (issue #11), FIF-* (issue #12),
    HST-* (issue #9) and MAC-* (issue #13) do not exist, so this module's [instr]/[run]/[srst]/
    [tick_en]/FIFO/MAC ports are exactly the Interface table's per-sequencer signals, left for
@@ -221,10 +221,10 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
       in
       let any_set = reduce ~f:( |: ) (List.map writes ~f:(fun (we, v) -> we &: v)) in
       let any_clear = reduce ~f:( |: ) (List.map writes ~f:(fun (we, v) -> we &: ~:v)) in
-      (* Set beats clear whoever the other writer is, so no arbitration by sequencer index
-         enters here: a set from any sequencer leaves the flag 1, a clear from any sequencer
-         (or the host) with no set leaves it 0, and with neither it holds. The
-         sequencer-against-sequencer tie this decides is the open question of #138. *)
+      (* SEQ-IRQ-005: set beats clear whoever the other writer is, so no arbitration by
+         sequencer index enters here: a set from any sequencer leaves the flag 1, a clear
+         from any sequencer (or the host) with no set leaves it 0, and with neither it
+         holds. *)
       let next =
         mux2 any_set vdd (mux2 (any_clear |: bit i.irq_host_clr k) gnd (bit irq_flags_wire k))
       in
