@@ -65,6 +65,22 @@ PATH=/usr/bin:$PATH make sim            # or make ci: /usr/bin holds no Yosys,
 CI does not hit this: its `sim` job installs apt Icarus and cocotb with no suite on `PATH`,
 and its `formal` job installs the suite with no cocotb.
 
+## Continuing a branch you did not cut
+
+A retry, a rework or a cleared `[blocked]` draft puts you on an existing branch, and that
+branch can be older than the work your issue builds on: PRs here squash-merge and the head
+branch is deleted on merge. Check both directions before you read a file on it —
+`git log --oneline --left-right origin/main...HEAD` — and bring it up to date first, or you
+read a spec section or a source file as it was before its prerequisite landed.
+
+- Your own commits only, behind `main`: `git merge origin/main`.
+- Cut from another PR's branch that has since merged: `main` holds that PR's work as one
+  squashed commit, so a plain `git rebase` replays the same changes against their own squash
+  and conflicts. Move only your own commits —
+  `git rebase --onto origin/main <the commit the first of them sits on>` — or reset to
+  `origin/main` and reapply your own diff as a patch. If `gh pr create` then fails with
+  `No commits between …`, the base it picked is the deleted branch: pass `--base main`.
+
 ## Working rules
 
 <!-- owner:begin -->
