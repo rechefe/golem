@@ -157,10 +157,10 @@ duty cycle.
 **Note**: this requirement is `TOP-CLK-004` amended: its Acceptance is rewritten and its Statement
 gains the closing pointer to `HST-FRM-002`, which places no obligation this requirement did not
 already place and exists so that a designer reading `top.md` alone does not take these four cycles
-for the whole contract. The bound on the host is untouched. The clause removed read "the `HST-*` properties are proven
-with `SCK` otherwise free under exactly this Statement as the assumption — each level held for at
-least 4 `clk` cycles — so the assumption admits every `SCK` waveform this Statement declares legal
-and no other", and `hst.md` makes both of its halves wrong. There are no `HST-*` **properties**:
+for the whole contract. The bound on the host is untouched. The clause removed read "the `HST-*`
+properties are proven with `SCK` otherwise free under exactly this Statement as the assumption —
+each level held for at least 4 `clk` cycles — so the assumption admits every `SCK` waveform this
+Statement declares legal and no other", and `hst.md` makes both of its halves wrong. There are no `HST-*` **properties**:
 every check in that file is a prose Acceptance line, by decision (`hst.md`, head, and
 `README.md`, "Why `hst.md` is prose"), so a clause quantifying over them could only pass
 vacuously. And what those checks do assume is `HST-FRM-002`'s four clauses, which are *stricter*
