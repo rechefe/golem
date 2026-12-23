@@ -69,17 +69,20 @@ and its `formal` job installs the suite with no cocotb.
 
 A retry, a rework or a cleared `[blocked]` draft puts you on an existing branch, and that
 branch can be older than the work your issue builds on: PRs here squash-merge and the head
-branch is deleted on merge. Check both directions before you read a file on it —
-`git log --oneline --left-right origin/main...HEAD` — and bring it up to date first, or you
-read a spec section or a source file as it was before its prerequisite landed.
+branch is deleted on merge, so a branch cut from another PR's head finds that PR's work on
+`main` as one squashed commit. Before you read a file on it, run `git fetch origin main` — the
+checkout's `origin/main` is current only at run start, and a prerequisite PR can merge mid-run
+— then `git log --oneline --left-right origin/main...HEAD`, and bring the branch up to date, or
+you read a spec section or a source file as it was before its prerequisite landed.
 
-- Your own commits only, behind `main`: `git merge origin/main`.
-- Cut from another PR's branch that has since merged: `main` holds that PR's work as one
-  squashed commit, so a plain `git rebase` replays the same changes against their own squash
-  and conflicts. Move only your own commits —
-  `git rebase --onto origin/main <the commit the first of them sits on>` — or reset to
-  `origin/main` and reapply your own diff as a patch. If `gh pr create` then fails with
-  `No commits between …`, the base it picked is the deleted branch: pass `--base main`.
+`git merge origin/main` is the fix in both cases, a squash-merged base included: the duplicated
+changes conflict once and stay resolved, and a branch that already has an open PR still takes a
+plain `git push` afterwards. (`reviewer.yaml` retargets such a PR to `main` when its base merges
+and comments asking for exactly that merge.) Rebasing or resetting a pushed branch needs a
+force-push instead, so keep those for a branch with no PR yet, where they buy one clean commit:
+`git rebase --onto origin/main <the commit your first one sits on>`, or reset to `origin/main`
+and reapply your own diff as a patch. If `gh pr create` then fails with `No commits between …`,
+the base it picked is the deleted branch: pass `--base main`.
 
 ## Working rules
 
