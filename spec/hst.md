@@ -420,8 +420,8 @@ test observes `uo_out[3]` carrying the previous bit through cycle `r+3` and the 
 `r+4`, at the fastest legal `SCK` — `HST-FRM-002`'s 4-cycle levels — and at a slower one; the
 generated Verilog
 has exactly one flip-flop between the link state and `uo_out[3]` (`TOP-LAT-001`); and with
-`clear` = 1 sampled at an edge `f` inside a read byte, `uo_out[3]` carries 0 during cycle `f` and
-every cycle after it rather than holding its bit to the next sample cycle.
+`clear` = 1 sampled at an edge `f` inside a read byte, `uo_out[3]` carries 0 during cycle `f`
+instead of holding its bit to cycle `p'+2` for that byte's next sample cycle `p'`.
 
 **Note**: the third terminator is the one case this Statement would otherwise contradict, and the
 arithmetic behind it is the output register's. `clear` carrying 1 during cycle `d` is sampled at
