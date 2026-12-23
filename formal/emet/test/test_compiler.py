@@ -57,34 +57,83 @@ def test_compiles_every_uart_requirement(tmp_path):
 
 
 def test_counter_widths_match_worked_example(tmp_path):
-    """spec/emet.md: T is 17 bits (max 65536), 10*T+1 is 20 bits (max 655361)."""
+    """spec/emet.md, "Counter encoding": `10 * T + 1` is periodic in the
+    sample `T` and every `$t`/`$n` in UTX-HSK-003 matches the table (its
+    cover's `$t == $n`), so it compiles to the pair -- `L_q` as wide as the
+    literal `k = 10` (4 bits), `L_r`/`L_p` as wide as `T` (17 bits, T =
+    divisor + 1) -- never the 20-bit `L_t`/`L_n` the flat counter needed for
+    a maximum of 655361."""
     r = compile_one(tmp_path, UTX_MD)
     v = r.compiled.verilog
     assert "reg [16:0] UTX_HSK_002_s_T;" in v   # T = divisor + 1
-    assert "reg [19:0] UTX_HSK_003_t = 0, UTX_HSK_003_n = 0;" in v  # 10*T + 1
+    assert "reg [3:0] UTX_HSK_003_q = 0;" in v  # Wq = bits_for(10)
+    assert "reg [16:0] UTX_HSK_003_r = 0;" in v  # Wx = T's own width
+    assert "reg [16:0] UTX_HSK_003_p = 0;" in v
+    assert "UTX_HSK_003_t" not in v
+    assert "UTX_HSK_003_n" not in v
+    assert "UTX_HSK_003_count" not in v
 
 
-def test_wn_is_the_maximums_width_not_the_counts_own(tmp_path):
-    """The one place width and maximum are allowed to disagree. `10 * T + 1`
-    has "its own 22-bit structural width" (spec/emet.md) and a maximum of
-    655361, so the expression is 22 bits and `L_t`/`L_n` are 20. Narrowing
-    loses nothing: every maximum fits the width its shape gives it."""
+def test_the_encoding_is_reported_for_every_counted_property(tmp_path):
+    """emet.md, "Counter encoding": "the compiler reports the encoding it
+    chose for each property". UTX-HSK-002/003 and UTX-FRM-001 are all periodic
+    in `T` (`README.md`, "Note" under UTX-HSK-003) and every `$t`/`$n`
+    occurrence in each matches the table, so all three report `pair` -- the fix
+    for README.md §4's non-convergent flat `UTX-HSK-003` counter (10*T+1, 20
+    bits, neither proof nor counterexample under `abc pdr` within 5 minutes).
+    `UTX-RST-001.tx`/`.ready` count a literal `1`, which is not `k * X + c`,
+    and report `flat`: an author reads the chosen encoding for every counted
+    property, not only for the ones that happened to match."""
+    r = compile_one(tmp_path, UTX_MD)
+    assert r.compiled.encodings == {
+        "UTX_HSK_002": "pair", "UTX_HSK_003": "pair", "UTX_FRM_001": "pair",
+        "UTX_RST_001_tx": "flat", "UTX_RST_001_ready": "flat",
+    }
+
+
+def test_a_periodic_property_emits_nothing_wider_than_its_sample(tmp_path):
+    """The regression this encoding exists to keep shut: *nothing* a periodic
+    property declares may be as wide as `k * X` (`UTX-HSK-003`'s count reaches
+    655361, 20 bits) -- not just the pair's own `L_q` (as wide as the literal
+    `k`) and `L_r`/`L_p` (as wide as `X` itself), but every `reg` and `wire`
+    the property owns, since a reintroduced `wire [19:0] UTX_HSK_003_count`
+    beside a correct pair is the same 20-bit counter back again."""
+    import re
     r = compile_one(tmp_path, UTX_MD)
     v = r.compiled.verilog
-    assert "wire [21:0] UTX_HSK_003_count = " in v
-    assert "reg [19:0] UTX_HSK_003_t = 0, UTX_HSK_003_n = 0;" in v
-    assert "UTX_HSK_003_n <= UTX_HSK_003_count[19:0];" in v
+    # `X`'s own width, read off its declaration rather than written out a
+    # second time -- `test_counter_widths_match_worked_example` pins the same
+    # fact as a literal, and two copies of a width drift apart.
+    t_decl = re.search(r"reg \[(\d+):0\] UTX_HSK_002_s_T;", v)
+    assert t_decl, "T's own register declaration"
+    t_width = int(t_decl.group(1)) + 1
+
+    periodic = {"UTX_HSK_002", "UTX_HSK_003", "UTX_FRM_001"}
+    decl_re = re.compile(r"^\s*(?:reg|wire)\s+(?:\[(\d+):0\]\s+)?(UTX_\w+)", re.M)
+    paired = set()
+    for m in decl_re.finditer(v):
+        owner = next((p for p in periodic if m.group(2).startswith(p + "_")), None)
+        if owner is None:
+            continue
+        width = int(m.group(1)) + 1 if m.group(1) else 1
+        assert width <= t_width, m.group(0).strip()
+        if m.group(2).endswith(("_q", "_r", "_p")):
+            paired.add(owner)
+    # ... and all three really took the pair, so the bound above is not
+    # vacuously true of a property that quietly dropped its counter.
+    assert paired == periodic
 
 
-def test_sample_used_live_in_count_not_via_stale_register(tmp_path):
-    """The count is evaluated at the firing edge, same edge the sample latches;
-    it must inline the sample's defining expression, not reference the sample's
-    register (which still holds the previous firing's value at that edge)."""
+def test_sample_used_live_in_the_pairs_period_latch_not_via_stale_register(tmp_path):
+    """The pair's `L_p <= (<X>) - 1` substitutes `T`'s own live defining
+    expression at the firing edge (the same rule the flat count's own
+    substitution follows), not `T`'s register, which still holds the
+    previous firing's value until this edge retires."""
     r = compile_one(tmp_path, UTX_MD)
     v = r.compiled.verilog
-    count = "wire [20:0] UTX_HSK_002_count = ((4'd10) * ({{4{1'b0}}, (({1'b0, divisor}) + (1'd1))}));"
-    assert count in v
-    assert "UTX_HSK_002_s_T" not in count
+    latch = "UTX_HSK_002_p    <= ((({1'b0, divisor}) + (1'd1))) - 1'b1;"
+    assert latch in v
+    assert "UTX_HSK_002_s_T" not in latch
 
 
 def test_generated_verilog_is_syntactically_valid_under_both_ifdef_branches(tmp_path):
@@ -427,6 +476,165 @@ def test_wn_comes_from_the_counts_maximum(tmp_path):
     rule would force this to 32+4=36 bits instead."""
     r = compile_prop(tmp_path, "property ABC-XXX-001 { hold 3 * a after clear: y; }")
     assert "reg [5:0] ABC_XXX_001_t = 0, ABC_XXX_001_n = 0;" in r.compiled.verilog
+
+
+def test_wn_is_the_maximums_width_not_the_counts_own(tmp_path):
+    """The one place width and maximum are allowed to disagree ("Maxima are
+    computed the same way"): `10 * a + 1` is a 9-bit expression by shape with
+    a maximum of 151, so the count wire is 9 bits and `L_t`/`L_n` are 8, the
+    narrowing written as a part-select on the named count wire rather than a
+    truncating assignment. `3 * a` above does not exercise this arm -- its
+    shape and its maximum are both 6 bits -- and `10 * T + 1`, the spec's own
+    worked example of the disagreement, is periodic now and so has no flat
+    counter to narrow (`test_counter_widths_match_worked_example`); a port,
+    which is never an `X`, keeps the flat path open to test."""
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { hold 10 * a + 1 after clear: y; }")
+    v = r.compiled.verilog
+    assert "wire [8:0] ABC_XXX_001_count = " in v
+    assert "reg [7:0] ABC_XXX_001_t = 0, ABC_XXX_001_n = 0;" in v
+    assert "ABC_XXX_001_n <= ABC_XXX_001_count[7:0];" in v
+
+
+# ---- periodic counts and the pair encoding (emet.md, "Counter encoding", issue #55) ----
+
+def test_periodic_count_with_c0_uses_the_pair_encoding(tmp_path):
+    """`3 * s` is periodic (k=3, c=0, X=s); the cover's `$t == $n` is the
+    only `$t`/`$n` occurrence, and it matches the table -- row 3, c = 0:
+    `L_q == k-1 && L_r == L_p`."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample s = a + b; hold 3 * s after clear: y; "
+        "cover c: $t == $n; }",
+    )
+    v = r.compiled.verilog
+    assert r.compiled.encodings["ABC_XXX_001"] == "pair"
+    assert "reg [1:0] ABC_XXX_001_q = 0;" in v    # Wq = bits_for(3)
+    assert "reg [4:0] ABC_XXX_001_r = 0;" in v    # Wx = s's own width (a + b)
+    assert "ABC_XXX_001_t" not in v
+    assert "ABC_XXX_001_count" not in v
+    assert "(ABC_XXX_001_q == 2) && (ABC_XXX_001_r == ABC_XXX_001_p)" in v
+
+
+def test_periodic_count_with_c1_uses_the_pair_encoding(tmp_path):
+    """`3 * s + 1` is periodic with c = 1; row 3 for c = 1 is
+    `L_q == k && L_r == 0`."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample s = a + b; at 3 * s + 1 after clear: y; }",
+    )
+    v = r.compiled.verilog
+    assert r.compiled.encodings["ABC_XXX_001"] == "pair"
+    assert "(ABC_XXX_001_q == 3) && (ABC_XXX_001_r == 0)" in v
+
+
+def test_periodic_counts_le_and_gt_table_rows(tmp_path):
+    """The other two rows: `$t <= i * X` -> `L_q < i`, `$t > i * X` ->
+    `L_q >= i`."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample s = a + b; "
+        "hold 4 * s after clear: (y && $t <= 2 * s) || (!y && $t > 2 * s); }",
+    )
+    v = r.compiled.verilog
+    assert r.compiled.encodings["ABC_XXX_001"] == "pair"
+    assert "(ABC_XXX_001_q < 2)" in v
+    assert "(ABC_XXX_001_q >= 2)" in v
+
+
+def test_an_unrecognised_dollar_form_keeps_the_flat_counter(tmp_path):
+    """"The table is a whitelist ... never approximated": `$t < 2 * s` is the
+    strict mirror of row 1 and is not itself a row, so the whole property
+    falls back to the flat counter -- but the period obligation still
+    strengthens its range check to `(<X>) >= 1`, in place of the ordinary
+    count check ("The period is an obligation": "it goes by the count's
+    form, not by which counter the property got")."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample s = a + b; hold 4 * s after clear: $t < 2 * s; }",
+    )
+    v = r.compiled.verilog
+    assert r.compiled.encodings["ABC_XXX_001"] == "flat"
+    assert "ABC_XXX_001_t = 0, ABC_XXX_001_n = 0" in v
+    assert "!ABC_XXX_001_fire || (((({1'b0, a}) + (b))) >= 1)" in v
+    assert "!ABC_XXX_001_fire || ((ABC_XXX_001_count) >= 1)" not in v
+
+
+def test_an_unrecognised_dollar_form_in_a_cover_also_falls_back(tmp_path):
+    """"every occurrence ... anywhere in the property" includes covers: one
+    unmatched `$t` in a cover falls the whole property back to flat, even
+    though the pattern's own condition has none to object to."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample s = a + b; hold 4 * s after clear: y; "
+        "cover c: $t >= 2 * s; }",
+    )
+    assert r.compiled.encodings["ABC_XXX_001"] == "flat"
+
+
+def test_wrong_token_order_is_not_periodic(tmp_path):
+    """"The match is on the token order": `s * 4` is not `4 * s`, so this
+    count keeps the flat counter even though it is the same value -- the
+    compiler does not commute a count before matching it."""
+    r = compile_prop(
+        tmp_path, "property ABC-XXX-001 { sample s = a + b; hold s * 4 after clear: y; }")
+    assert r.compiled.encodings["ABC_XXX_001"] == "flat"
+    assert "ABC_XXX_001_t = 0, ABC_XXX_001_n = 0" in r.compiled.verilog
+
+
+def test_sample_used_live_in_a_flat_count_not_via_stale_register(tmp_path):
+    """The flat path's own live substitution, on the same non-periodic count
+    as the test above: a `<count>` is evaluated at the firing edge, the same
+    edge the sample latches, so it must inline the sample's defining
+    expression and not read `L_s_s`, which still holds the previous firing's
+    value at that edge ("Counts are at least 1"). The pair path's counterpart
+    is `test_sample_used_live_in_the_pairs_period_latch_not_via_stale_register`;
+    this arm stays reachable for every count the table does not cover."""
+    r = compile_prop(
+        tmp_path, "property ABC-XXX-001 { sample s = a + b; hold s * 4 after clear: y; }")
+    v = r.compiled.verilog
+    count = "wire [7:0] ABC_XXX_001_count = (({{3{1'b0}}, (({1'b0, a}) + (b))}) * (3'd4));"
+    assert count in v
+    assert "ABC_XXX_001_s_s" not in count
+    assert "reg [4:0] ABC_XXX_001_s_s;" in v     # the register exists, unread by the count
+
+
+def test_a_port_multiplied_is_not_periodic(tmp_path):
+    """`X` must be a `sample`, "not a port, not a `let`" -- `3 * a` with `a`
+    a port keeps the flat counter and the ordinary count check, unstrengthened
+    (this is `test_wn_comes_from_the_counts_maximum`'s own count, which must
+    stay flat for that test to mean what it says)."""
+    r = compile_prop(tmp_path, "property ABC-XXX-001 { hold 3 * a after clear: y; }")
+    assert r.compiled.encodings["ABC_XXX_001"] == "flat"
+    assert "!ABC_XXX_001_fire || ((ABC_XXX_001_count) >= 1)" in r.compiled.verilog
+
+
+def test_naming_the_whole_count_is_the_escape_from_periodic(tmp_path):
+    """emet.md's own escape: naming the *whole* count with a sample (instead
+    of naming just `X`) is a bare name, not `k * X + c`, so the count stays
+    flat and its range check is the ordinary `count >= 1` -- which a period
+    that may be 0 can still satisfy once `c >= 1`."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample D = 8 * a + 1; hold D after clear: y; }",
+    )
+    v = r.compiled.verilog
+    assert r.compiled.encodings["ABC_XXX_001"] == "flat"
+    assert "!ABC_XXX_001_fire || ((ABC_XXX_001_count) >= 1)" in v
+
+
+def test_pair_encoded_monitor_is_syntactically_valid(tmp_path):
+    """The generated text for the pair path, under both `` `ifdef`` branches
+    -- same shape as `test_generated_verilog_is_syntactically_valid_under_both_ifdef_branches`,
+    exercised here against a periodic property instead of UTX's own."""
+    r = compile_prop(
+        tmp_path,
+        "property ABC-XXX-001 { sample s = a + b; hold 3 * s + 1 after clear: "
+        "$t <= 2 * s ? y : !y; cover c: $t == $n; }",
+    )
+    src = tmp_path / "emet_abc_pair.v"
+    src.write_text(r.compiled.verilog)
+    subprocess.run(["iverilog", "-g2005-sv", "-tnull", "-DEMET_SIM", str(src)], check=True)
+    subprocess.run(["iverilog", "-g2005-sv", "-tnull", str(src)], check=True)
 
 
 # ---- arithmetic really does not wrap (run under iverilog, not just read) ----
