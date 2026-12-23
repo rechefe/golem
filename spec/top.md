@@ -205,25 +205,32 @@ e+1 and at every edge after it at which no pin-configuration write has occurred.
 
 **Note**: the window starts at the edge **after** an edge at which `clear = 1` was sampled, and
 excludes the asserting edge itself, here and in `TOP-RST-003`, `TOP-RST-004`, `TOP-RST-005` and
-`TOP-RST-007`. That is not a concession to the pads and not a latency this file charges: a
-flip-flop that `clear` resets captures `0` *at* the edge at which `clear = 1` is sampled, and the
-value it captures at that edge is its value at edge e+1 — "carries during cycle `e`" and "value at
-edge `e+1`" being the same statement (**Definitions**, *Cycle c*; `README.md`, **Timing**). Its
-value *at* edge e is whatever `uio_oe` was carrying when the reset arrived. `README.md`, **Reset**
-states this for the directory, and `TOP-LAT-001`'s output register adds nothing to it in either
-direction: the register this requirement constrains is the one the block that owns the port clears
-(`seq.md`, **Interface**: the register `TOP-LAT-001` requires **is** that block's, with `pin_out`
-and `pin_oe` wired straight to `uio_out`, `uio_oe` and the `uo_out` bits through the mux and the
-pad cells only), so the asserting edge is the same edge at the port as at `pin_oe`, and it is
-outside the window at both.
+`TOP-RST-007`. That is not a concession to the pads and not a latency this file charges but what a
+synchronous reset does, for the reason `README.md`, **Reset** gives for the whole directory: the
+flip-flop behind `uio_oe` captures `0` *at* the edge at which `clear = 1` is sampled, and the value
+a flip-flop captures at edge e is its value at edge e+1 — "carries during cycle `e`" and "value at
+edge `e+1`" being the same statement (**Definitions**, *Cycle c*). Its value *at* edge e is
+whatever `uio_oe` was carrying when the reset arrived. `TOP-LAT-001`'s output register adds nothing
+to that in either direction: the register this requirement constrains is the one the block that
+owns the port clears (`seq.md`, **Interface**: the register `TOP-LAT-001` requires **is** that
+block's, with `pin_out` and `pin_oe` wired straight to `uio_out`, `uio_oe` and the `uo_out` bits
+through the mux and the pad cells only), so the asserting edge is the same edge at the port as at
+`pin_oe`, and it is outside the window at both.
 
-**Note**: what this leaves unstated at the asserting edge is stated nowhere else either, and that
-is deliberate rather than an omission. `uio_oe` at that edge carries the pre-reset value, which
-depends on what the design was doing, and no requirement in this directory constrains it; a trace
-anchor is what keeps a checker away from it (`SEQ-RST-006`, `uart_tx.md`'s `UTX-RST-002`), not a
-value requirement. A requirement asserting `uio_oe = 8'h00` at the asserting edge would be
-unsatisfiable by any synchronous reset, which is why this window and `TOP-RST-003` to
-`TOP-RST-005` and `TOP-RST-007`'s are not widened to reach it.
+**Note**: so at the asserting edge this requirement pins no value, and that silence is stated here
+rather than left to inference. It is this requirement's silence and not the directory's: at an
+interior `clear` edge `uio_oe` carries whatever that trace's own execution produced, which the
+preceding edges' writes determine — `seq.md`'s `SEQ-PIN-012` holds the direction a sequencer last
+wrote until another write reaches that pin, and `SEQ-EXE-006`'s Acceptance compares `pin_oe`, the
+port this one is wired to, against the reference model at that edge like any other, `clear`
+asserted mid-instruction among its traces — so nothing here carves the asserting edge out of a
+check that reaches it (`SEQ-EXE-005`'s carve-out Note puts it the same way: the pin clauses "stand
+at a `clear` or `srst` edge exactly as they stand at a `run = 0` edge"). Only at edge 1 of a
+presented trace is there no such history, and there what keeps a checker away from `uio_oe` is a
+trace anchor (`SEQ-RST-006`, `uart_tx.md`'s `UTX-RST-002`) rather than a value requirement. What
+no requirement anywhere may assert is `uio_oe = 8'h00` *at* the asserting edge: that would be met
+by no synchronous reset at all, which is why this window and `TOP-RST-003` to `TOP-RST-005` and
+`TOP-RST-007`'s are not widened to reach it.
 
 **Note**: Tiny Tapeout forces no value on `uio_oe`, and an unselected tile's pins float. The
 reset value has to be a requirement or it is an accident of whatever the RTL happens to do.
@@ -311,6 +318,11 @@ drive or a trace output.
 **Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[7:4] = 4'h0` and
 `uo_out[2:1] = 2'b00` at edge e+1 and at every edge after it at which no pin-configuration write
 has occurred and `SEQ-*` has driven none of those six pins.
+
+**Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
+Note gives; and as in its second Note, the value these six pins carry at the asserting edge is
+pinned by `SEQ-*` — they are `pin_out` bits, held by `SEQ-PIN-012` and compared by `SEQ-EXE-006` at
+that edge like any other — and not by this requirement.
 
 **Note**: `uo_out` has no output enable, so every one of its bits drives its pad unconditionally
 and these six leave reset carrying a value visible outside the chip, exactly as `ATTN`

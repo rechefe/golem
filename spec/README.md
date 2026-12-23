@@ -53,10 +53,23 @@ at edge e+1 — the first edge of the window — and its value at edge e is what
 when the reset arrived. No design does better: a synchronous reset cannot move a flip-flop's
 output before the edge that loads it. It is the same arithmetic every other requirement in this
 directory is written in — `uart_tx.md`'s `UTX-FRM-001` puts the start bit of a frame accepted at
-edge k on `tx` at edge k+1, not at edge k — and reset is not an exception to it. A reset
-requirement that means to say something about the asserting edge therefore cannot say that the
-state reads its reset value there; what it can say is that nothing reads the state there, which is
-`top.md`'s `TOP-RST-006`.
+edge k on `tx` at edge k+1, not at edge k — and reset is not an exception to it. `uart_tx.md`'s
+`UTX-RST-001` is the one instance proved rather than argued: adding its same-edge half to
+`formal/uart_tx_props.v` (`assert (tx)` and `assert (ready)` under `if (clear)`) fails in seconds
+on RTL whose proof of the requirement itself passes, with a counterexample that accepts a frame at
+one edge and samples `clear = 1` at the next, where `tx = 0` and `ready = 0` and both are 1 one
+edge later — which is what `at 1 after clear` already asserts.
+
+A reset requirement that means to say something about the asserting edge therefore cannot say that
+a flip-flop reads its reset value there. Two kinds of claim about that edge are satisfiable, and
+both are in use: one about what *reads* the state rather than what the state reads (`seq.md`'s
+`SEQ-RST-001`, "No instruction is applied at any edge at which `clear = 1` was sampled"; `top.md`'s
+`TOP-RST-006` is the same shape turned on the property set, no `TOP-*` property reading a
+synchroniser stage over the cycles it carves out), and one about a value the block **drives
+combinationally** at that edge rather than a flip-flop's value (`seq.md`'s `SEQ-EXE-004` puts the
+whole of `stall` at `4'b0000` at every edge at which `clear = 1` is sampled, which `SEQ-RST-002`'s
+last Note composes with its own window). What no reset requirement may say is that a flip-flop's
+output has already moved.
 
 **emet**: the property language, defined in `emet.md`. A property block is a fenced ```` ```emet ````
 block sitting directly under the requirement it checks; each property in it is named after that
