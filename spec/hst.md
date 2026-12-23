@@ -202,10 +202,11 @@ read-write, **W1C** read, and write 1 to clear, **WO** write-only (a read return
 | `0x78 + s` | `RXD<s>` | RO, window | RX FIFO words of sequencer `s`, 4 bytes per word, most significant first. | `HST-FIO-002` |
 | `0x7C` … `0x7F` | — | reserved | Reads `0x00`. | `HST-MAP-002` |
 
-The three `seq.md` field tables are covered exactly once: the fifteen **per sequencer**
-configuration fields in `PMAP_*<s>`, `OSHIFT<s>` and `ISHIFT<s>`, and the four **per pin of the
-protocol pin array** fields in `OD`, `OINV0`/`OINV1`, `IINV0`/`IINV1` and `SDEPTH0`/`SDEPTH1`, one
-bit per instance, at the pin index `seq.md`'s **Pin index spaces** gives it. The pin indices with
+The fields of `seq.md`'s two **Configuration registers** tables are covered exactly once: the
+fifteen **per sequencer** configuration fields in `PMAP_*<s>`, `OSHIFT<s>` and `ISHIFT<s>`, and the
+four **per pin of the protocol pin array** fields in `OD`, `OINV0`/`OINV1`, `IINV0`/`IINV1` and
+`SDEPTH0`/`SDEPTH1`, one bit per instance, at the pin index `seq.md`'s **Pin index spaces** gives
+it. The pin indices with
 **no pin** — 13, 14 and 15 of the input space and 14 and 15 of the output space — have no
 configuration bit and are the reserved bits of `OINV1`, `IINV1` and `SDEPTH1`.
 
@@ -465,11 +466,11 @@ host reading back what it clocked out would otherwise see undefined bits. It is 
 **Statement**: data byte `j` of a read carries the value the addressed register held **during cycle
 `E`**, where `E` is the byte-commit edge of the byte before it — the command byte's for `j` = 0 and
 data byte `j-1`'s otherwise — unless that address is a window address (`HST-WIN-001`), in which
-case the window's own requirement gives the capture. The map's nine window addresses are of three
-kinds and each kind answers it: `RXD<s>` captures one 32-bit word during the cycle `E` that
+case the window's own requirement gives the capture. The map's nine window addresses are of two
+kinds and each kind answers it: the four `RXD<s>` capture one 32-bit word during the cycle `E` that
 precedes its byte index 0, and all four of that word's bytes carry that one capture
-(`HST-FIO-002`), whose pop sits at a later edge than the capture; `TXD<s>` and `PMEM_DATA` are WO,
-so every byte of a read of either returns `0x00` and the capture cycle decides nothing
+(`HST-FIO-002`), whose pop sits at a later edge than the capture; the four `TXD<s>` and `PMEM_DATA`
+are WO, so every byte of a read of any of them returns `0x00` and the capture cycle decides nothing
 (`HST-FIO-001`, `HST-PGM-002`, `HST-MAP-003`).
 The eight bits the host samples for that byte are that one value. Changes the register makes while
 the byte's own bits are being presented do not reach the host and are not lost: the next read of
@@ -534,9 +535,10 @@ named register's row marks reserved. The four:
 - **RO** — a read returns the value the register's requirement names; a write changes nothing and
   asserts no strobe.
 - **RW** — a write stores the byte in a register this block holds (`HST-FRM-005`); a read returns
-  the value that register holds at the capture edge (`HST-RDL-003`), which is what was last stored,
-  the reset value if nothing was, or the value the register's own requirement has since advanced it
-  to — `PMEM_PTR` being the one RW register of the map that advances itself (`HST-PGM-001`).
+  the value that register carries **during** the capture cycle (`HST-RDL-003`), which is what was
+  last stored, the reset value if nothing was, or the value the register's own requirement has since
+  advanced it to — `PMEM_PTR` being the one RW register of the map that advances itself
+  (`HST-PGM-001`).
 - **W1C** — a read returns the bits the register's requirement names and **never** clears them; a
   write of 1 to a bit requests that bit's clear at the byte-commit edge and a write of 0 to a bit
   requests nothing.
@@ -617,11 +619,12 @@ control that also stopped a sequencer would need a precedence rule against this 
 **Statement**: `SRST` (`0x11`) is RW and this block holds it: bit `s` drives `srst[s]`, which
 carries the bit the register holds during the same cycle, with no further register. Bits 7 down to
 `N` are reserved. `srst[s]` is a **level** and not a pulse: it stays 1 until the host writes a 0
-there. While it is 1, sequencer `s` is held in the reset state `SEQ-RST-001` and `SEQ-RST-002`
-define and applies no instruction; that effect is an obligation this register places on `SEQ-*`
-(see the Note) and its check lives there, as `run`'s does. It resets that sequencer's architectural
-state and nothing else: no configuration register (`SEQ-RST-003`), no pin (`SEQ-RST-004`), no IRQ
-flag (`SEQ-RST-005`) and no FIFO changes because of it. At every edge after an edge at which
+there. While it is 1, sequencer `s` applies no instruction and is held in the reset state
+`SEQ-RST-001` and `SEQ-RST-002` define, each over its own edge range and the two ranges are not the
+same one: the Note below states both exactly. That effect is an obligation this register places on
+`SEQ-*` and its check lives there, as `run`'s does. It resets that sequencer's architectural state
+and nothing else: no configuration register (`SEQ-RST-003`), no pin (`SEQ-RST-004`), no IRQ flag
+(`SEQ-RST-005`) and no FIFO changes because of it. At every edge after an edge at which
 `clear = 1` was sampled, `SRST` = `0x00`.
 
 **Acceptance**: a write of `0x02` with byte-commit edge `E` puts `srst[1]` = 1 during cycle `E` and
@@ -630,14 +633,24 @@ leaves the other three at 0, a read of `0x11` then returns `0x02`, and a write o
 edge `e+1`. What sequencer 1 does while `srst[1]` = 1 is `SEQ-*`'s check and lives there, since the
 state it resets is that block's.
 
-**Note**: the obligation, stated here so that the `SEQ-*` requirement it asks for is mechanical:
-at every edge at which `srst[s]` = 1 is sampled, and at every edge after it until an edge at which
-`srst[s]` = 0 is sampled, sequencer `s` holds the state `SEQ-RST-001` and `SEQ-RST-002` give it
-after `clear` — `PC` = `5'd0`, `X` = `Y` = `OSR` = `ISR` = 0, `isc` = 0, `osc` = 32, at the start
-of the instruction its `PC` addresses with no delay tick outstanding — and no instruction is
-applied at such an edge whatever `run[s]` carries, so such an edge is not a tick edge for that
-sequencer. `seq.md` carries it as `SEQ-RST-007`, the requirement issue #129 asked of it, so the
-effect is checked there and this file states only the register and the port.
+**Note**: the obligation, stated here so that the `SEQ-*` requirement it asks for is mechanical. It
+has two halves and they have **different edge ranges**, on purpose. The **value** half is one window
+per *run* of `srst[s]` — a maximal set of consecutive edges at which `srst[s]` = 1 is sampled — and
+that window is every edge of the run **but its first**, plus the first edge after that run at which
+`srst[s]` = 0 is sampled; a run of `n` edges therefore opens a window of `n` edges, and a one-edge
+assertion opens the one-edge window {the edge after it}. At every edge of such a window sequencer
+`s` holds the state `SEQ-RST-001` and `SEQ-RST-002` give it after `clear` — `PC` = `5'd0`,
+`X` = `Y` = `OSR` = `ISR` = 0, `isc` = 0, `osc` = 32, at the start of the instruction its `PC`
+addresses with no delay tick outstanding. The run's first edge is outside that window because this
+is a *synchronous* reset of that sequencer's flip-flops and what a flip-flop captures at an edge is
+its value at the edge after it (`README.md`, **Reset**), so at a run's first edge the state still
+reads what the sequencer was doing; the window's last edge is inside it because that is the edge at
+which the instruction at address 0 reads its `PC` = `5'd0`. The **tick-edge** half is wider: at
+every edge at which `srst[s]` = 1 is sampled, each run's first edge **included**, no instruction of
+sequencer `s` is applied whatever `run[s]` carries, so such an edge is not a tick edge for that
+sequencer. `seq.md` carries both halves as `SEQ-RST-007`, the requirement issue #129 asked of it,
+with those same two ranges, so the effect is checked there and this file states only the register
+and the port.
 
 **Note**: a level rather than a self-clearing one-shot, because a one-shot needs a width and a
 sequencer mid-instruction needs the reset held long enough to be seen at an edge it can be seen at,
@@ -745,15 +758,27 @@ window is being accessed and so at most one window is in use per transfer.
 
 **Statement**: `PMEM_PTR` (`0x70`) is RW and this block holds it: bits 4 down to 0 are the
 instruction word index inside one sequencer's memory, 0 to 31 (`WORDS` = 32), and bits 7 down to 5
-are the sequencer index. It names the word the next `PMEM_DATA` write reaches: `pmem_waddr`
-carries it. It becomes `(PMEM_PTR + 1) mod 256` at the byte-commit edge of every complete
-`PMEM_DATA` word (`HST-PGM-002`), carrying from the word index into the sequencer index, and is
-written directly as a register at any time. At every edge after an edge at which `clear = 1` was
-sampled, `PMEM_PTR` = `0x00`.
+are the sequencer index. It names the word the next `PMEM_DATA` write reaches, and `pmem_waddr`
+carries it **during the cycle before that write's own edge** and at no other cycle this file
+constrains (`HST-PGM-002`; see the Note). It becomes `(PMEM_PTR + 1) mod 256` at the byte-commit
+edge of every complete `PMEM_DATA` word (`HST-PGM-002`), carrying from the word index into the
+sequencer index, and is written directly as a register at any time. At every edge after an edge at
+which `clear = 1` was sampled, `PMEM_PTR` = `0x00`.
 
 **Acceptance**: a write of `0x43` to `0x70` followed by a read of `0x70` returns `0x43`; after a
 64-byte burst to `PMEM_DATA` started at `PMEM_PTR` = `0x00`, a read of `0x70` returns `0x20`; and
 from any state with `clear` = 1 sampled at edge `e`, a read after it returns `0x00`.
+
+**Note**: `pmem_waddr` is **not** required to mirror `PMEM_PTR` continuously. The only cycles at
+which this file pins that port are the ones `HST-PGM-002` names — the cycle before each
+`pmem_we` = 1 edge, one per complete `PMEM_DATA` word — and between those a design may hold the last
+value, drive `PMEM_PTR` combinationally, or carry anything at all, because `pmem_we` = 0 at every
+other edge and what the memory does with `pmem_waddr` there is `PMM-*`'s (issue #11), which takes it
+only at a write edge. A continuous mirror satisfies the requirement and is the obvious
+implementation; what the requirement does not do is let anyone *read* `PMEM_PTR` off that port
+between writes, which is why `README.md`'s "Why `hst.md` is prose" counts this register as state no
+port exposes at an arbitrary edge, and why this requirement's own Acceptance reads the pointer back
+over a transfer rather than at a port.
 
 **Note**: one 8-bit counter over `{sequencer, word}` rather than two registers, so that the carry
 out of the word index walks on to the next sequencer and one transfer loads every program: with
@@ -985,7 +1010,7 @@ host's order is configure, then unmask.
 
 ### HST-RST-001 — Reset: the link
 
-**Statement**: at every edge after an edge at which `clear = 1` was sampled, the link is idle and
+**Statement**: at every edge after an edge at which `clear = 1` was sampled, the link
 holds no transfer: no byte is in progress, bit numbering holds nothing, the current address is
 `0x00`, the direction is write, every window byte index is 0, and `miso` = 0 — the last of which is
 `TOP-RST-005` read at this port. A transfer in progress when `clear` arrives is abandoned: no byte
