@@ -861,12 +861,12 @@ runs on to byte index 3 leaves, because a burst need not run on.
 
 **Note**: the price of popping at `C` rather than at the word's end is the one exception
 `HST-FRM-007` records: a read transfer that ends after byte index 0's byte-commit edge and before
-byte index 3's has popped a word it did not deliver in full, and the host loses it. Popping at edge `E+1` would have
-cost strictly more — one undelivered word at the end of *every* read burst that ended on a word
+byte index 3's has popped a word it did not deliver in full, and the host loses it. Popping at edge
+`E+1` would have cost strictly more — one undelivered word at the end of *every* read burst that ended on a word
 boundary, the common case — and popping at byte index 3's edge instead would put the pop at the
-very edge of the next word's capture, making the captured value turn on how fast a pop brings the
-next word to the head, which is `FIF-*`'s and which this file deliberately does not specify
-(**What this file does not specify**).
+very edge of the next word's capture, making the captured value turn on a pop answered at no
+notice at all, which is a latency no bound stated here could buy and which is `FIF-*`'s to decide
+(**What this file does not specify**). The bound the edges as placed do ask for is the last Note's.
 
 **Note**: what the three edges ask of `FIF-*` is one bound and no more — that a pop sampled at edge
 `C` has brought the next word to `host_rx_data[s]` by the **next capture cycle, whichever of
