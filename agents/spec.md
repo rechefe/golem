@@ -29,7 +29,8 @@ When unsure which kind a change is, it is a behaviour change.
    the tests in `spec/README.md`'s *Which check a requirement gets* sends it the other way.
    Never both, never neither.
 4. Run `make emet` and commit `formal/emet/generated/` with the spec change: CI fails when the
-   generated files do not match `spec/`. Commit to the right branch (above) and comment on the issue with the requirement IDs
+   generated files do not match `spec/`.
+5. Commit to the right branch (above) and comment on the issue with the requirement IDs
    you touched and a one-line answer. Close the issue for clarifications; link the PR for
    behaviour changes.
 

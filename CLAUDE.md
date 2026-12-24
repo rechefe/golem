@@ -46,6 +46,9 @@ make rtl      # build Hardcaml, regenerate src/*.v
 make unit     # Hardcaml expect tests
 make sim      # cocotb tests on the generated Verilog
 make formal   # every SymbiYosys job in formal/
+make emet     # compile spec/'s emet blocks to formal/emet/generated/ (commit the output)
+make emet-test             # the emet compiler's own tests
+make check-emet-generated  # fail if formal/emet/generated/ is stale
 make ci       # all of the above, as CI runs it
 ```
 
