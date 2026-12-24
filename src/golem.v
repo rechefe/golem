@@ -47,6 +47,14 @@ module golem_seq_core (
     input [15:0] input_space;
     input cfg_we;
     input clock;
+    // Configuration registers (per sequencer, SEQ-RST-003), packed LSB-first pending
+    // HST-*'s register map (issue #9) - this module's own choice, seq_core.ml's [Cfg]:
+    //   [3:0] OUT_BASE, [7:4] OUT_WIDTH, [11:8] SET_BASE, [15:12] SET_WIDTH,
+    //   [19:16] IN_BASE, [23:20] IN_WIDTH, [27:24] SIDE_BASE, [30:28] SIDE_WIDTH,
+    //   [31] SIDE_PINDIRS, [32] OSR_DIR, [33] ISR_DIR, [38:34] PULL_THRESH,
+    //   [43:39] PUSH_THRESH, [44] AUTOPULL, [45] AUTOPUSH.
+    // golem_seq_array's cfg_wdata_s0..s3 below are wired straight to each instance's
+    // own cfg_wdata and share this same layout.
     input [45:0] cfg_wdata;
     input [15:0] instr;
     input srst;
@@ -2286,6 +2294,12 @@ module golem_seq_array (
     input [31:0] tx_data_s0;
     input [12:0] prot_in;
     input pin_cfg_we;
+    // Per-pin configuration (SEQ-PIN-007..010), packed OD, then OINV, then IINV, then
+    // SDEPTH, each in pin-index order, pending HST-*'s register map (issue #9) - this
+    // module's own choice, seq_pins.ml's [Pin_cfg]:
+    //   [7:0] OD (uio[7:0]), [21:8] OINV (14 bits, the output pin space),
+    //   [34:22] IINV (13 bits, the input pin space),
+    //   [47:35] SDEPTH (13 bits, the same pins as IINV).
     input [47:0] pin_cfg_wdata;
     input [45:0] cfg_wdata_s0;
     input cfg_we_s0;
