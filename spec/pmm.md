@@ -40,7 +40,7 @@ It does **not** own, and names only across an interface:
 | `TOP-*` | `top.md`     | The pads, the clock and `clear` (`TOP-CLK-001`, `TOP-RST-001`), and the 6 MHz ceiling on `SCK` a reload's cost is counted at (`TOP-CLK-004`). |
 | `SEQ-*` | `seq.md`     | `PC` and the instruction word's encoding, which instruction is applied at which edge, and every register, pin and flag that survives a reload. |
 | `HST-*` | `hst.md`     | The program-load window at the link — `PMEM_PTR`, `PMEM_DATA`, the byte order and the pointer's advance (`HST-PGM-001`, `HST-PGM-002`) — and the `RUN` and `SRST` registers a park is written through (`HST-CTL-001`, `HST-CTL-002`). |
-| `FIF-*` | issue #12    | The FIFOs a reload leaves standing, and the `parked` status bit that reports `run`. |
+| `FIF-*` | `fif.md`     | The FIFOs a reload leaves standing, and the `parked` status bit that reports `run`. |
 | `MAC-*` | issue #13    | The tick generator behind `tick_en` and the deadline timer's trap, which is the one writer of `PC` that is not an instruction. |
 
 ## Parameters and named constants
@@ -66,8 +66,8 @@ off the generated Verilog. At `N` = 8 it is 4096 and nothing else in this file c
 
 **Module name: not fixed by this file**, for the reason `seq.md`'s and `hst.md`'s **Interface**
 sections give: this file declares no `unit` block (`README.md`, "Which files carry emet"), so no
-requirement here binds to a Verilog module's ports, and two of the five interfaces above belong to
-block specs that do not exist yet. What this table fixes is the **name and width of every signal of
+requirement here binds to a Verilog module's ports, and one of the five interfaces above belongs to
+a block spec that does not exist yet. What this table fixes is the **name and width of every signal of
 this block's own interface**. `PMM-*` Statements and Acceptance lines also name peers' ports, which
 are listed in the peers' tables and not here — `run`, `srst`, `tick_en`, `stall`, `pin_out` and
 `pin_oe` in `seq.md`'s, `attn` in `hst.md`'s — and peers' registers and architectural state, such as

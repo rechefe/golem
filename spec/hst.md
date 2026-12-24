@@ -45,7 +45,7 @@ It does **not** own, and names only across an interface:
 | `TOP-*` | `top.md`     | The pads, the clock, `clear`, the `CSn`/`SCK`/`MOSI` synchronisers, `L_out`, `L_in`, and the bound on the host's `SCK` (`TOP-CLK-004`). |
 | `SEQ-*` | `seq.md`     | The configuration fields this map carries — name, width, encoding and reset value — the architectural state `srst` resets, and the IRQ flags this map clears. |
 | `PMM-*` | `pmm.md`     | Instruction memory behind the program-load window, and what a running sequencer does when the word at its `PC` is rewritten (park-and-reload). |
-| `FIF-*` | issue #12    | The FIFOs behind the data windows, the levels, the `parked` and `stalled` status bits, the stall causes it reports and the sticky error bits, and which event sets each of them. |
+| `FIF-*` | `fif.md`     | The FIFOs behind the data windows, the levels, the `parked` and `stalled` status bits, the stall causes it reports and the sticky error bits, and which event sets each of them. |
 | `MAC-*` | issue #13    | The fields inside the MAC configuration region, and any cause it adds to `ATTN_CAUSE`'s reserved bits. |
 
 ## Parameters and named constants
@@ -61,8 +61,8 @@ It does **not** own, and names only across an interface:
 ## Interface
 
 **Module name: not fixed by this file**, for the reason `seq.md`'s **Interface** gives: no `unit`
-block binds a requirement here to a Verilog module's ports, and two of the five interfaces below
-belong to block specs that do not exist yet (`FIF-*`, `MAC-*`). What this table fixes is
+block binds a requirement here to a Verilog module's ports, and one of the five interfaces below
+belongs to a block spec that does not exist yet (`MAC-*`). What this table fixes is
 the **name and width of every signal an `HST-*` requirement mentions**. How those signals are
 partitioned into Hardcaml modules is the designer's lane.
 
@@ -81,7 +81,7 @@ the per-sequencer view of the same wires at width 1.
 | `mosi` | in | 1 | `TOP-*` | Host data in: the synchronised `ui_in[2]`. |
 | `miso` | out | 1 | `TOP-*` | Host data out → `uo_out[3]`. **The output of `TOP-LAT-001`'s output register, which is this block's** (see the Note). |
 | `attn` | out | 1 | `TOP-*` | → `uo_out[0]`, registered as `miso` is (`TOP-PIN-003`). |
-| `run` | out | `N` | `SEQ-*` | One bus, **not** per sequencer: bit `s` is sequencer `s`'s `SEQ-EXE-005` `run`, driven by `RUN` (`HST-CTL-001`). |
+| `run` | out | `N` | `SEQ-*`, `FIF-*` | One bus, **not** per sequencer: bit `s` is sequencer `s`'s `SEQ-EXE-005` `run`, driven by `RUN` (`HST-CTL-001`). `FIF-*` reads bit `s` as `parked[s]` inverted (`FIF-STA-001`). |
 | `srst` | out | `N` | `SEQ-*` | One bus, **not** per sequencer: bit `s` is sequencer `s`'s per-sequencer reset, driven by `SRST` (`HST-CTL-002`). |
 | `cfg_addr` | out | 7 | `SEQ-*`, `MAC-*` | The map address a configuration write is to. |
 | `cfg_wdata` | out | 8 | `SEQ-*`, `MAC-*` | The byte that write carries. |
@@ -738,8 +738,10 @@ host's sequence is four writes: `SRST[s]` = 1, the program (`HST-PGM-002`), `SRS
 
 **Note**: `srst` resets no FIFO, and this map has no FIFO flush. A program restarted with a stale
 word still in its TX FIFO will `PULL` that word; the host drains an RX FIFO by reading it
-(`HST-FIO-002`) and has no way to drain a TX FIFO. Whether `FIF-*` adds one is issue #12's, and
-until it does a host that restarts a program also restarts it mid-stream.
+(`HST-FIO-002`) and has no way to drain a TX FIFO. `FIF-*` adds none either, and says why
+(`fif.md`, **What this file does not specify**): a program drains its own TX FIFO in three words
+of its prologue, so a host that restarts a program either has it do that or restarts it
+mid-stream.
 
 ### HST-CTL-003 — `IRQ`, the host's clear path into the IRQ flags
 
@@ -1186,8 +1188,9 @@ Named so that no reader has to infer it from silence:
   windows read `0x00` and there is no path by which the host reads a field it wrote
   (`HST-MAP-004`). The SDK holds its own copy.
 - **A FIFO flush** — `srst` resets a sequencer's architectural state and no FIFO
-  (`HST-CTL-002`); the host drains an RX FIFO by reading it and cannot drain a TX FIFO. Whether
-  `FIF-*` adds one is issue #12's.
+  (`HST-CTL-002`); the host drains an RX FIFO by reading it and cannot drain a TX FIFO. `FIF-*`
+  adds none either and no address here flushes one (`fif.md`, **What this file does not
+  specify**).
 - **Instruction memory read-back and park-and-reload** — `PMM-*`, `pmm.md`, which also owns what a
   sequencer does when the word at its `PC` is rewritten under it (`PMM-LD-003`) and provides no
   read-back either (`pmm.md`, **What this file does not specify**).
