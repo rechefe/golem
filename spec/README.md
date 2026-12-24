@@ -34,9 +34,10 @@ deleted or renumbered.
   than a second default. Three such shapes stand in this directory today: a **trace anchor**,
   whose subject is which traces a harness may present to a checker of the block (`UTX-RST-002`,
   `SEQ-RST-006`; "Initial-state anchor" below); an **environment bound**, whose subject is what
-  the host, the far end or the board must do (`TOP-CLK-004`, `TOP-LAT-003`); and a **prohibition
+  the host, the far end or the board must do (`TOP-CLK-004`, `HST-FRM-002`); and a **prohibition
   on the property set itself**, whose subject is what no property or test may constrain
-  (`TOP-RST-006`). Each still names the block's ports within that subject, and each keeps a
+  (`TOP-RST-006`, `TOP-LAT-003`). Each is still stated at the block's boundary — the ports or
+  pads at which the harness, the environment or the property set meets it — and each keeps a
   prose **Acceptance** line. **The three are not a closed set.** What decides any one
   requirement is the five tests in "Which check a requirement gets", applied to the Statement it
   has; a shape not named here is decided by them too, and finding one is not a licence to write
@@ -107,12 +108,14 @@ which has no `assume` and whose triggers select edges a trace already reaches (`
 "Limitations of v0"). A check whose trigger requires some state to have been reached is
 therefore satisfied vacuously by a design that never reaches it. Closing that hole is an
 obligation on the **harness** and not on the block: a harness must begin every trace it presents
-to a checker of the block with that block's reset asserted.
+to a checker of the block with that block's reset asserted — or, where the state to be anchored
+is not a reset's to establish, in a state the harness or the trace itself determines.
 
 The obligation is written down rather than left to each harness to remember. **A block spec
 whose checks need it states it as its own requirement** — an ID in the block's `RST` area, a
 Statement quantified over the traces a harness presents that names the edges at which the
-block's reset port is asserted, and a prose **Acceptance** line. It never carries an emet block,
+block's reset port is asserted, or the state those traces must otherwise establish, and a prose
+**Acceptance** line. It never carries an emet block,
 and for two of the five tests in "Which check a requirement gets" rather than one: the anchor is
 a property of *which traces a harness presents* and not of what the signals do within one (test
 1), and the check **is** the constraint rather than an obligation on the block (test 2).
@@ -149,9 +152,10 @@ numbers are not to be reconciled. A block may reach its reset state one edge aft
 asserted edge — `UTX-RST-001` does, which is what `top.md`'s `TOP-RST-001` rests on — and still
 need two asserted edges at the head of every presented trace, because the second edge is what
 makes the anchor's check fire at all. So a harness does not trim its initial reset run to the
-block's reset latency. Each anchor requirement carries that reconciliation in a **Note** of its
-own (`UTX-RST-002`'s fourth, `SEQ-RST-006`'s third), because the two numbers it names are its
-block's.
+block's reset latency. An anchor longer than that latency carries the reconciliation in a
+**Note** of its own (`UTX-RST-002`'s fourth, `SEQ-RST-006`'s third), because the numbers it
+reconciles are its block's; an anchor as long as the latency and no longer — `FIF-RST-003` —
+has nothing to reconcile and says instead why it is shorter than its neighbours'.
 
 **A unit whose `unit` block declares no `reset`** — `reset <expr>;` is optional (`emet.md`, "The
 unit block") — states no anchor requirement: it has no reset port to assert and nothing to
