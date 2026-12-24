@@ -118,6 +118,10 @@ The project runs fully autonomously; nothing waits for the owner.
 ### Budget
 
 Half of a $100 Max plan's weekly usage; the orchestrator paces to ~1/7 of that per day.
+`AGENT_RUNS_PER_DAY` counts `agent.yaml` runs only. Outside it are the Sonnet orchestrator
+(scheduled every three hours, but it runs only when there is work for it) and the Opus
+reviews (at most three queued by `unstick` for one commit). The owner checks the week's usage
+and lowers the schedule if these push it past half.
 CI runs on free GitHub-hosted runners (public repo).
 
 ## Focus (set by the owner on 2026-12-24)
@@ -126,20 +130,23 @@ Goal for the 2027-01-18 submission: a working chip. The host loads a program ove
 sequencer runs it, and UART, SPI and I2C programs pass in a whole-chip cocotb simulation,
 with GDS and precheck green. The orchestrator dispatches in this order before anything else:
 
-1. The PHY sequencer core (`SEQ-*`; #160, or whatever step 2 rewrites it into) and its
-   reference model (#161).
+1. The PHY sequencer core's reference model (#161). The core itself merged in #163.
 2. #11: program memory and its load path (`PMM-*`).
-3. #9: the host SPI link (`HST-*`, continued as #148 and #165), then its designer and
-   verifier issues.
+3. The host SPI link (`HST-*`): the spec (#165, which continues the closed #9 and #148),
+   then its designer and verifier issues.
 4. #12: the data path, only as much as the three programs need.
-5. An assembler for `spec/seq.md`'s instruction set, in `test/asm/` (verifier lane), and the
-   UART, SPI and I2C programs, taken from the workload study (branch `spec/3-workload-study`).
+5. An assembler for `spec/seq.md`'s instruction set (citing `SEQ-ENC-*`), in `test/asm/`
+   (verifier lane), and the UART, SPI and I2C programs, citing the `SEQ-*` requirements they
+   exercise. The workload study on branch `spec/3-workload-study` is reference input for the
+   programs, not a spec source.
 6. Whole-chip cocotb tests that load and run each program through the host SPI link.
 
 Cut until a working chip exists: #13 (MAC-assist units, so USB and Ethernet), programs for
 JTAG, SWD, PS/2 and CAN, emet notation polish, the traceability matrix, `mcy` mutation
 scores, and citation or wording issues. They run only when a role has nothing from the list
-above ready. A PR for a Focus block keeps to one block and the fewest files it needs, so it
+above ready. Until then a block is done by the Definition of done below without item 3 (the
+mutation-kill rate); that and the traceability matrix come back for the Submission package
+once the chip works. A PR for a Focus block keeps to one block and the fewest files it needs, so it
 can be reviewed in one round.
 
 ## Milestones

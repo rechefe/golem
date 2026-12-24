@@ -122,7 +122,7 @@ its `status:` label says, and never label, rewrite or close it.
 
 ## Weekly digest (Sunday run)
 
-Open an issue `Digest YYYY-Www` containing: merged PRs per milestone, milestone status
+Open an issue titled exactly as the run's prompt gives it (`Digest YYYY-Www`, the ISO week-based year and week, `date -u +%G-W%V`) containing: merged PRs per milestone, milestone status
 (on track / at risk, with days), agent runs used vs budget, every `## Weakened properties`
 section merged this week, open `status:stuck` issues, any failed `ci`, `docs` or `gds` run on `main` (step 9),
 and every `Decision:` you made.

@@ -12,7 +12,7 @@ not this one.
 
 | Workflow | Trigger | Runs as | Job |
 |---|---|---|---|
-| `orchestrator.yaml` | `schedule` 04:00 UTC, or `workflow_dispatch` | `claude[bot]` | Dispatch and plan. Writes issues, labels, comments and the spec batch PR — no file changes. |
+| `orchestrator.yaml` | `schedule` every three hours, or `workflow_dispatch` | `claude[bot]` | Dispatch and plan. Writes issues, labels, comments and the spec batch PR — no file changes. |
 | `agent.yaml` | `issues: labeled` with `agent:<role>`, or `workflow_dispatch` (the only way to start `harness`) | `claude[bot]` | Run one agent (`spec`, `designer`, `verifier` or `harness`) on one issue. |
 | `reviewer.yaml` | `workflow_dispatch` with a PR number, dispatched by `rework.yaml` once `ci` is green | `github-actions[bot]` | Grill a PR; its verdict is a required check. |
 | `ci.yaml` | every pull request that is not a draft, pushes to `main`, or `workflow_dispatch` | — | `rtl`, `sim`, `formal`. |
@@ -46,7 +46,7 @@ the owner, read it as history.
 
 ```mermaid
 flowchart TD
-    cron["schedule: 04:00 UTC daily"] --> orch
+    cron["schedule: every three hours"] --> orch
     dispatch["workflow_dispatch: owner, on demand"] --> orch
     orch["orchestrator.yaml"]
     owner(["owner adds a label by hand"]) --> agent
@@ -189,7 +189,7 @@ adding one fires `agent.yaml` too, but its guard rejects anything not starting w
 so the run ends as `skipped`. Those rejected runs used to be charged against the daily budget;
 the orchestrator's step 1 now counts only runs that started an agent. See gap 6.
 
-## Inside the orchestrator's daily run
+## Inside an orchestrator run
 
 ```mermaid
 flowchart TD
@@ -210,7 +210,7 @@ Two consequences worth internalising:
 
 - **One issue per role at a time.** If a spec issue is already `status:running`, no other spec
   issue is dispatched, however many are `status:ready`. Seven queued spec issues therefore
-  take about seven daily runs — and an issue whose PR has stalled holds the slot until the `unstick` job or step 8
+  take about seven orchestrator runs — and an issue whose PR has stalled holds the slot until the `unstick` job or step 8
   moves it.
 - **Scope is not invented.** Step 6 may only draw on `PLAN.md` and requirements already merged
   into `spec/` on `main`.
