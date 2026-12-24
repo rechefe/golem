@@ -666,12 +666,15 @@ def test_seq_enc_007_overrides_reached():
         assert out4["pc"][0] == 1 and out4["stall"][0] == 0
 
     # SIDE_WIDTH=6: a WAIT whose condition is false, a PUSH at rx_full=1, a PULL at
-    # tx_empty=1, and an `irq set i wait` are each applied, stall 0, PC advanced.
+    # tx_empty=1, and an `irq set i wait` are each applied, stall 0, PC advanced -- the last
+    # also never setting flag 3, SEQ-IRQ-003's own write being one of the three overrides
+    # reachable by the SIDE_WIDTH route alone.
     cases6 = [wait(1, 0, 0), push(block=1), pull(block=1), irq(0, 1, 3)]
     for instr in cases6:
         b5 = new_block({0: [instr] + [jmp(0, 0)] * (WORDS - 1)}, cfgs={0: {"SIDE_WIDTH": 6}})
         out5 = step1(b5, prot_in={0: 0}, rx_full=[1] * N, tx_empty=[1] * N)
         assert out5["pc"][0] == 1 and out5["stall"][0] == 0
+        assert out5["irq_flags"][3] == 0  # SEQ-ENC-007's override: no SEQ-IRQ-003 flag write.
 
     # SIDE_WIDTH=6 reaches the four either-route overrides too, over instructions whose every
     # field is legal: an OUT with dst=0 (pins, legal) still escapes SEQ-OUT-004's block, an IN
@@ -1803,14 +1806,18 @@ def test_seq_rst_002_instruction_boundary_is_a_true_first_tick_edge():
 
 def test_seq_rst_007_srst_holds_one_sequencer_in_reset():
     """SEQ-RST-007: with `clear` = 0, `run` = 1 and `tick_en` = 1 held over the window, raising
-    sequencer 0's `srst` mid-stall reads, at the edge `srst` = 1 is first sampled and at every
-    edge until one at which it is 0: `pc` = 0, the reset values of X/Y/OSR/ISR/isc/osc,
-    `stall` = `4'b0000` and `tx_pop`/`rx_push`/`maccfg_we` all 0 -- while every configuration
-    field still reads what the host wrote, and the pins its groups were driving and the flag it
-    had set are unchanged (the first of the Acceptance's two shared-port runs: every other
-    sequencer's `run` = 0 and `irq_host_clr` = 0). At the first edge at which `srst` = 0 is
-    sampled the instruction at address 0 is applied **at that edge**, not one later, and writes
-    its side-set there: that edge is its first tick edge in SEQ-ENC-005's sense."""
+    sequencer 0's `srst` mid-stall opens a three-edge run. Its *value* window starts the edge
+    after the run's first edge, which `step`'s own `e` -> `e + 1` reporting convention (its
+    docstring) makes the *return* of every call in the loop below, this test's `o`: `pc` = 0,
+    the reset values of X/Y/OSR/ISR/isc/osc, `stall` = `4'b0000` and `tx_pop`/`rx_push`/
+    `maccfg_we` all 0 -- the last four holding at the run's first edge too, unshifted, because
+    they are the Acceptance's other, same-edge claims and not state -- while every
+    configuration field still reads what the host wrote, and the pins its groups were driving
+    and the flag it had set are unchanged (the first of the Acceptance's two shared-port runs:
+    every other sequencer's `run` = 0 and `irq_host_clr` = 0). At the first edge at which
+    `srst` = 0 is sampled -- the window's last edge -- the instruction at address 0 is applied
+    reading the `pc` = 0 that edge carries, and writes its side-set there: that edge is its
+    first tick edge in SEQ-ENC-005's sense."""
     prog = [setop(2, 7, side=1, side_width=1), irq(0, 0, 4), pull(block=1)] \
         + [jmp(0, 2)] * (WORDS - 3)
     b = new_block({0: prog}, cfgs={0: {"SIDE_BASE": 2, "SIDE_WIDTH": 1, "SET_BASE": 5,
@@ -1845,6 +1852,36 @@ def test_seq_rst_007_srst_holds_one_sequencer_in_reset():
     assert rel["pc"][0] == 1 and rel["stall"][0] == 0  # address 0 applied at this edge.
     assert b.state[0].x == 7
     assert rel["pin_out"] & (1 << 2) == (1 << 2)  # its side-set landed at its first tick edge.
+
+
+def test_seq_rst_007_srst_mid_delay():
+    """SEQ-RST-007's leg #126 left untested: `srst` raised while a sequencer is mid the
+    delay ticks `SEQ-EXE-003` gives a `d` > 0 instruction (`stall[1]`), rather than mid the
+    FIFO stall `test_seq_rst_007_srst_holds_one_sequencer_in_reset` already covers. The
+    outstanding delay is the bookkeeping `SEQ-RST-002` names alongside the instruction
+    boundary; a design that let `delay_left` survive the hold would resume counting it down
+    on release instead of starting the instruction at address 0 fresh, at its own first tick
+    edge."""
+    prog = [setop(2, 7, delay=3), jmp(0, 0)] + [jmp(0, 1)] * (WORDS - 2)
+    b = new_block({0: prog})
+    out0 = step1(b)
+    assert out0["pc"][0] == 1 and b.state[0].x == 7  # set x, 7 [3] applied; delay now counting.
+    out1 = step1(b)
+    assert out1["stall"][0] == STALL_DELAY and b.state[0].delay_left == 2  # one tick down.
+
+    o = step1(b, srst=[1, 0, 0, 0])  # srst raised mid-delay.
+    assert o["stall"][0] == 0  # not a tick edge of sequencer 0 (SEQ-RST-007/SEQ-EXE-004):
+    #                            the outstanding STALL_DELAY does not leak through.
+    st = b.state[0]
+    assert (st.pc, st.x, st.delay_left) == (0, 0, 0)  # the outstanding delay resets too.
+
+    o2 = step1(b, srst=[1, 0, 0, 0])  # a second edge inside the window: still held.
+    assert o2["stall"][0] == 0 and b.state[0].delay_left == 0
+
+    rel = step1(b, srst=[0, 0, 0, 0])  # the window's last edge.
+    assert rel["pc"][0] == 1 and rel["stall"][0] == 0  # address 0 applied fresh, not a delay
+    #                                                     tick resumed from before the hold.
+    assert b.state[0].x == 7 and b.state[0].delay_left == 3  # its own new delay, counted anew.
 
 
 def test_seq_rst_007_srst_shared_ports_and_the_parked_order():

@@ -321,15 +321,26 @@ class SeqBlock:
             st = self.state[s]
 
             if srst[s]:
-                # SEQ-RST-007: at the edge `srst` = 1 is sampled and every edge until one at
-                # which it is 0, this sequencer holds the state SEQ-RST-001/SEQ-RST-002 give
-                # it after `clear` -- a synchronous reset of its state flip-flops with no cycle
-                # of latency, which `SeqState()`'s own defaults are. Such an edge is not a tick
-                # edge (Definitions), so nothing is applied whatever `run` carries, and
-                # `stall` = 0 (SEQ-EXE-004). `srst` writes nothing else: no configuration
-                # field (SEQ-RST-003), no pin value or direction (SEQ-RST-004, SEQ-PIN-012),
-                # no bit of `irq_flags` (SEQ-RST-005, SEQ-IRQ-004) -- hence the bare `continue`
-                # before any of this edge's writers, rather than the `clear` branch's resets.
+                # SEQ-RST-007: each maximal run of `srst[s]` = 1 opens a *value window* of
+                # its own -- scoped to that run, never to the trace -- whose first edge is
+                # the edge after the run's first edge: at the run's first edge itself this
+                # requirement pins no value, the same one-edge latency `clear` has
+                # (`SEQ-RST-001`'s first Note), and what this call reports is the state at
+                # *this* edge's `e + 1` (`step`'s docstring). Resetting `self.state[s]`
+                # unconditionally at every edge `srst[s]` = 1 is sampled -- the run's first
+                # edge included, not only the edges after it -- is that one-edge capture
+                # applied every time rather than once: on an interior edge it leaves an
+                # already-reset value as it was, and on the run's first edge it is exactly
+                # what makes *this* call's reported state (next edge's) the reset one.
+                # `stall` = 0 and the bare `continue` before any writer are the Acceptance's
+                # other, same-edge claims ("no instruction applied", `tx_pop`/`rx_push`/
+                # `maccfg_we` = 0): unlike the state above they hold at every edge `srst[s]`
+                # = 1 is sampled with no such shift, because such an edge is not a tick edge
+                # (Definitions) whatever `run` carries (SEQ-EXE-004). `srst` writes nothing
+                # else: no configuration field (SEQ-RST-003), no pin value or direction
+                # (SEQ-RST-004, SEQ-PIN-012), no bit of `irq_flags` (SEQ-RST-005,
+                # SEQ-IRQ-004) -- hence `continue` before any of this edge's writers, rather
+                # than the `clear` branch's resets.
                 self.state[s] = SeqState()
                 stall[s] = 0
                 continue
