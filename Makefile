@@ -55,14 +55,10 @@ check-emet-generated: emet
 emet-test:
 	python3 -m pytest formal/emet/test -q
 
-# The executable reference model of spec/seq.md (issue #161) and its tests, pure Python. Until
-# the model test/seq_model.py is on main this prints and passes; from the commit that adds the
-# model, its tests are required, so deleting or renaming test/test_seq_model.py turns CI red.
-# Once the model is on main, the owner drops the first branch of this `if`.
+# The executable reference model of spec/seq.md (test/seq_model.py, #161) and its tests, pure
+# Python. A missing or renamed test file fails.
 seq-model-test:
-	@if [ ! -f test/seq_model.py ]; then echo "seq-model-test: test/seq_model.py is not on main yet"; \
-	elif [ -f test/test_seq_model.py ]; then python3 -m pytest test/test_seq_model.py -q; \
-	else echo "error: test/seq_model.py has no test/test_seq_model.py" >&2; exit 1; fi
+	python3 -m pytest test/test_seq_model.py -q
 
 # Every SymbiYosys job; each .sby lists its own tasks (prove, cover, ...).
 formal:
