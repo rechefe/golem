@@ -419,5 +419,5 @@ The remaining shapes, each by its Statement:
 
 So `hst.md` stays in one check language, as its two neighbours do. A different answer needs the same
 change to emet they need, plus a look-back operator; the first candidate if that ever arrives is
-`HST-ATN-003`, whose `attn` is a function of two registers and a mask and would be an `invariant`
-the day both are ports.
+`HST-ATN-003`, whose `attn` is a function of two registers — the cause register and the mask
+(`hst.md`, `HST-ATN-001` and `HST-ATN-003`) — and would be an `invariant` the day both are ports.
