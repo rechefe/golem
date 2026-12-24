@@ -66,7 +66,7 @@ against), and the open issue labelled `evals`, rewritten each night. Its **Findi
 names runs that hit the turn limit, failed, reported done without editing, PRs that needed
 three or more review rounds, stuck and blocked issues, high tool-failure rates, budget
 overruns, failed probes, fewer than half of merged PRs approved within two review rounds, and a
-round-2+ review that blocked on text an earlier round had read. That list is the input a harness-fixing agent works from.
+round-2+ review that blocked on text an earlier round had read and not reported. That list is the input a harness-fixing agent works from.
 
 ## Token budgets (`budgets.json`)
 

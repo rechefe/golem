@@ -245,10 +245,13 @@ jobs:
           read -r done_n last lastv <<<"$out"
           round=$((done_n + 1)); chain=$round; prev=""
           if [ -n "$ISSUE" ]; then
-            prev=$(gh api "repos/$R/issues/$ISSUE" --jq '(.title + "\n" + (.body // ""))' \
+            # The title or the body's first line, where agents/orchestrator.md puts it.
+            prev=$(gh api "repos/$R/issues/$ISSUE" --jq '(.title + "\n" + ((.body // "") | split("\n")[0]))' \
                    | grep -oiE 'continu[a-z]* (from )?(pr )?#[0-9]+' | head -n1 | grep -oE '[0-9]+$' || true)
-            if [ -n "$prev" ] && [ "$prev" != "$N" ]; then
-              read -r pn _ _ <<<"$(verdicts "$prev")"; chain=$((round + pn))
+            if [ -n "$prev" ] && [ "$prev" != "$N" ] && gh api "repos/$R/pulls/$prev" >/dev/null 2>&1; then
+              pout=$(verdicts "$prev") && read -r pn _ _ <<<"$pout" && chain=$((round + ${pn:-0}))
+            else
+              prev=""
             fi
           fi
           if [ "$last" != - ] && [ "$last" != "$HEAD" ]; then
@@ -307,7 +310,7 @@ jobs:
             --max-turns 80
             --add-dir pr-head
             --allowedTools "Read,Glob,Grep,Write(/tmp/**),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(gh issue view:*),Bash(gh run view:*)"
-            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking":{"type":"integer","minimum":0},"late_blocking":{"type":"integer","minimum":0},"follow_ups":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["verdict","blocking","summary"]}'
+            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking":{"type":"integer","minimum":0},"late_blocking":{"type":"integer","minimum":0},"follow_ups":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["verdict","blocking","late_blocking","summary"]}'
 
       - name: Verdict
         id: verdict

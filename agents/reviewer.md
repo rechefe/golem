@@ -109,7 +109,8 @@ block, in any file, is untouched. Judge the rest, and request changes on any dou
 
 Post one review comment with findings grouped as **blocking**, **non-blocking** and, from
 round 2, `## Follow-ups`, then return the structured verdict, with `late_blocking` the number of your blocking findings in text the previous round had
-already read (RTL behaviour bugs and the every-round checks above excepted), and
+already read and did not report (a previous round's own unfixed finding, RTL behaviour bugs
+and the every-round checks above excepted; 0 in round 1), and
 `follow_ups` one line each:
 
 - `approve`: no blocking findings.

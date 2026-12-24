@@ -425,15 +425,19 @@ def main():
         comps = {"reliability": reliability, "tokens": tokens,
                  "probes": (sum(1 for p in rp if p["passed"]) / len(rp)) if rp else None}
         if role == "reviewer":
-            # Convergence: merged PRs of every role approved within two review rounds.
+            # Convergence: merged agent PRs (any worker role, or the spec batch) approved within
+            # two review rounds. Owner PRs are left out: the owner, not the loop, paces them.
+            agent_prs = [p for p in merged if (p.get("head") or "").split("/")[0] in WORKERS
+                         or p.get("head") == "spec-provisional"]
             rr_n = [p.get("rounds") or sum(1 for v in rr if v.get("pr") == p["number"] and v.get("verdict"))
-                    for p in merged]
+                    for p in agent_prs]
             rr_n = [n for n in rr_n if n]
             comps["convergence"] = (sum(1 for n in rr_n if n <= 2) / len(rr_n)) if rr_n else None
             # Discipline: reviews in round 2 or later that blocked on nothing the previous
-            # round had already read (agents/reviewer.md, "Rounds"). The round is counted by
-            # reviewer.yaml; late_blocking is the reviewer's own report, so this component is a
-            # self-report and weighs least. Convergence and the probes are measured, not told.
+            # round had already read and not reported (agents/reviewer.md, "Rounds"). The round
+            # is counted by reviewer.yaml; late_blocking is the reviewer's own report, so this
+            # is the one self-reported judgement component, weighted below convergence and the
+            # probes, which are measured, not told.
             # A round-2+ review that left the field out counts as a miss, not a pass.
             late = [r for r in rr if (r.get("round") or 0) >= 2 and r.get("verdict")]
             comps["discipline"] = (sum(1 for r in late if r.get("late_blocking") == 0) / len(late)) if late else None
@@ -442,7 +446,7 @@ def main():
                 findings.append((1, role, f"{slow} of {len(rr_n)} merged PRs needed more than two review rounds"))
             for r in late:
                 if r.get("late_blocking"):
-                    findings.append((1, role, f"round {r['round']} on PR #{r.get('pr')} blocked on {r['late_blocking']} finding(s) the previous round had already read"))
+                    findings.append((1, role, f"round {r['round']} on PR #{r.get('pr')} blocked on {r['late_blocking']} finding(s) the previous round had read and not reported"))
         out["roles"][role] = {"health": health(comps, WEIGHTS[role], min_components=1 if role == "orchestrator" else 2), "components": comps,
                               "runs": len(rr), "median_run": median(tok),
                               "weighted_total": sum(t or 0 for t in tok)}

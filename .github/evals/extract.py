@@ -9,6 +9,7 @@ Context comes from the environment (all optional):
   EVAL_ISSUE, EVAL_PR, EVAL_ATTEMPT, EVAL_MODEL
   EVAL_CONCLUSION  the action's `conclusion` output
   EVAL_RESULT      the action's `structured_output` (JSON)
+  EVAL_ROUND       reviewer only: the review round, counted by reviewer.yaml
   EVAL_PROBE       probe id, for probe runs
   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_REPOSITORY
 
