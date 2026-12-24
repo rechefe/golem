@@ -230,15 +230,19 @@ jobs:
           set -uo pipefail
           R="$GITHUB_REPOSITORY"
           verdicts() {  # "<count> <last sha> <last verdict>" over a PR's commits, oldest first
-            local n=0 last="" lastv="" s v
+            # Only verdicts posted after this PR opened: a commit the branch inherited from an
+            # earlier PR keeps that PR's statuses, which are not this PR's rounds.
+            local n=0 last="" lastv="" s v opened
+            opened=$(gh api "repos/$R/pulls/$1" --jq .created_at) || return 1
             for s in $(gh api "repos/$R/pulls/$1/commits?per_page=100" --paginate --jq '.[].sha'); do
               v=$(gh api "repos/$R/commits/$s/statuses?per_page=100" \
-                    --jq '[.[] | select(.context == "reviewer" and (.description == "Approved" or .description == "Changes requested"))][0].description // empty')
+                    --jq "[.[] | select(.context == \"reviewer\" and .created_at >= \"$opened\" and (.description == \"Approved\" or .description == \"Changes requested\"))][0].description // empty")
               [ -n "$v" ] && { n=$((n + 1)); last=$s; lastv=$v; }
             done
             echo "$n ${last:--} ${lastv// /_}"
           }
-          read -r done_n last lastv <<<"$(verdicts "$N")"
+          out=$(verdicts "$N") || exit 1
+          read -r done_n last lastv <<<"$out"
           round=$((done_n + 1)); chain=$round; prev=""
           if [ -n "$ISSUE" ]; then
             prev=$(gh api "repos/$R/issues/$ISSUE" --jq '(.title + "\n" + (.body // ""))' \
@@ -256,7 +260,7 @@ jobs:
             merges=$(gh api "repos/$R/compare/$last...$HEAD" --jq '.commits[] | select((.parents | length) > 1) | .sha') || exit 1
             mfiles=""
             for m in $merges; do
-              mfiles="$mfiles $(gh api "repos/$R/commits/$m" --jq '[.files[].filename] | join(" ")')" || exit 1
+              mfiles="$mfiles $(gh api "repos/$R/commits/$m" --jq '[(.files // [])[].filename] | join(" ")' || true)"
             done
             mfiles=$(tr ' ' '\n' <<<"$mfiles" | sed '/^$/d' | sort -u | tr '\n' ' ')
             [ -z "$mfiles" ] || sed -i "1i # Files changed by merges from main in this range (not the author's work unless the author's own commits touch them too): $mfiles" review-delta.diff

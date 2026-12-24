@@ -434,13 +434,14 @@ def main():
             # round had already read (agents/reviewer.md, "Rounds"). The round is counted by
             # reviewer.yaml; late_blocking is the reviewer's own report, so this component is a
             # self-report and weighs least. Convergence and the probes are measured, not told.
-            late = [r for r in rr if (r.get("round") or 0) >= 2 and r.get("late_blocking") is not None]
-            comps["discipline"] = (sum(1 for r in late if r["late_blocking"] == 0) / len(late)) if late else None
+            # A round-2+ review that left the field out counts as a miss, not a pass.
+            late = [r for r in rr if (r.get("round") or 0) >= 2 and r.get("verdict")]
+            comps["discipline"] = (sum(1 for r in late if r.get("late_blocking") == 0) / len(late)) if late else None
             if rr_n and comps["convergence"] < 0.5:
                 slow = sum(1 for n in rr_n if n > 2)
                 findings.append((1, role, f"{slow} of {len(rr_n)} merged PRs needed more than two review rounds"))
             for r in late:
-                if r["late_blocking"]:
+                if r.get("late_blocking"):
                     findings.append((1, role, f"round {r['round']} on PR #{r.get('pr')} blocked on {r['late_blocking']} finding(s) the previous round had already read"))
         out["roles"][role] = {"health": health(comps, WEIGHTS[role], min_components=1 if role == "orchestrator" else 2), "components": comps,
                               "runs": len(rr), "median_run": median(tok),

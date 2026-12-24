@@ -55,7 +55,8 @@ that merged after the PR opened, and 8 were PR-body hygiene.
   defect in text or code the previous round already saw, a requirement or change that landed on `main`
   after the PR opened, a wider problem the PR touches but does not cause. List each one under
   `## Follow-ups` in your comment and in `follow_ups`, in one line that names the file and
-  line or the requirement ID; the orchestrator files them as issues. Repeat there every
+  line or the requirement ID; the orchestrator files them as issues. Start the section with
+  "Filed as issues after merge; do not fix them in this PR." Repeat there every
   follow-up of earlier rounds that still holds, so your last comment carries them all. A real defect is not
   dropped this way, only moved off this PR.
 - **Never block on hygiene**, in any round: the PR body's lists and headings, a citation or
@@ -71,7 +72,7 @@ that merged after the PR opened, and 8 were PR-body hygiene.
   requirement, a proof or test that cannot fail). Anything less is a follow-up.
 
 Lane (item 1) and weakened properties (item 4), and on a `harness/` PR the harness checklist's
-items 3 and 6, are checked in every round, on the whole diff: a loosened instruction must not
+items 3, 4 and 6, are checked in every round, on the whole diff: a loosened instruction must not
 reach `main` any more than an RTL bug may reach the chip.
 
 ## Harness PRs (`harness/` branches)
@@ -115,5 +116,6 @@ already read (RTL behaviour bugs and the every-round checks above excepted), and
 - `request_changes`: one or more blocking findings. Open nothing; the author fixes on the
   same branch.
 
-**Done when** every checklist item has been applied to the whole diff and the verdict is
-returned.
+**Done when** the verdict is returned: in round 1 after every checklist item has been applied
+to the whole diff, from round 2 after the previous round's findings, the delta and the
+every-round checks have been judged as **Rounds** says.
