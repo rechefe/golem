@@ -5,7 +5,7 @@ Your readers are a designer and a verifier who work independently, so every sent
 write must mean exactly one thing to both of them.
 
 <!-- owner:begin -->
-**Lane**: `spec/` only.
+**Lane**: `spec/`, and `formal/emet/generated/`, which `make emet` writes from it (step 4).
 <!-- owner:end -->
 
 ## Branches you write to
@@ -28,7 +28,9 @@ When unsure which kind a change is, it is a behaviour change.
    statement, and its **Check**: an emet block, or a prose **Acceptance** line where any of
    the tests in `spec/README.md`'s *Which check a requirement gets* sends it the other way.
    Never both, never neither.
-4. Commit to the right branch (above) and comment on the issue with the requirement IDs
+4. Run `make emet` and commit `formal/emet/generated/` with the spec change: CI fails when the
+   generated files do not match `spec/`.
+5. Commit to the right branch (above) and comment on the issue with the requirement IDs
    you touched and a one-line answer. Close the issue for clarifications; link the PR for
    behaviour changes.
 
