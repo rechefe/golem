@@ -199,7 +199,8 @@ LSB-first, both thresholds 32 and both automatic transfers off.
   function of `PC` and of the addressed word's contents at the same edge, with no stage between
   them: a word rewritten under a running sequencer is presented from the edge it lands at
   (`PMM-LD-003`), so two edges with the same `PC` present different words where a write edge falls
-  between them. `SEQ-EXE-006` carries the memory contents in its input list for that reason.
+  between them. That is why `SEQ-EXE-006` carries "every sequencer's program in instruction memory"
+  among the inputs its waveform is a function of, and compares two runs on it at *every* edge.
 - *Applied*: an instruction is applied at the tick edge at which its state effects take place
   (`SEQ-EXE-001`). "An instruction applied at edge `e`" always means a tick edge.
 - *Blocked*: the presented instruction cannot be applied at this tick edge, for one of the two
