@@ -12,7 +12,7 @@ not this one.
 
 | Workflow | Trigger | Runs as | Job |
 |---|---|---|---|
-| `orchestrator.yaml` | `schedule` every three hours, or `workflow_dispatch` | `claude[bot]` | Dispatch and plan. Writes issues, labels, comments and the spec batch PR — no file changes. |
+| `orchestrator.yaml` | `schedule` every three hours (Claude runs only when its `Need` step finds work, and at least once a day), or `workflow_dispatch` | `claude[bot]` | Dispatch and plan. Writes issues, labels, comments and the spec batch PR — no file changes. |
 | `agent.yaml` | `issues: labeled` with `agent:<role>`, or `workflow_dispatch` (the only way to start `harness`) | `claude[bot]` | Run one agent (`spec`, `designer`, `verifier` or `harness`) on one issue. |
 | `reviewer.yaml` | `workflow_dispatch` with a PR number, dispatched by `rework.yaml` once `ci` is green | `github-actions[bot]` | Grill a PR; its verdict is a required check. |
 | `ci.yaml` | every pull request that is not a draft, pushes to `main`, or `workflow_dispatch` | — | `rtl`, `sim`, `formal`. |
@@ -215,8 +215,9 @@ Two consequences worth internalising:
 - **Scope is not invented.** Step 6 may only draw on `PLAN.md` and requirements already merged
   into `spec/` on `main`.
 
-**On Sundays it has a second mode.** `orchestrator.yaml` branches on the day of the week — or
-on the `digest` boolean of a manual dispatch — and opens a `Digest YYYY-Www` issue: merged PRs
+**On Sundays it has a second mode.** `orchestrator.yaml` branches on the day of the week (the
+first Sunday run that finds no digest issue opened this week) — or on the `digest` boolean of a
+manual dispatch — and opens a `Digest YYYY-Www` issue: merged PRs
 per milestone, milestone status, agent runs against budget, open `status:stuck` issues, every
 `Decision:` the orchestrator made, and **every `## Weakened properties` section merged that
 week**. That last one matters: `CLAUDE.md` requires a PR that removes or loosens a property to

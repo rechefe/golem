@@ -120,13 +120,14 @@ The project runs fully autonomously; nothing waits for the owner.
 Half of a $100 Max plan's weekly usage; the orchestrator paces to ~1/7 of that per day.
 `AGENT_RUNS_PER_DAY` counts `agent.yaml` runs only. Outside it are the Sonnet orchestrator
 (scheduled every three hours, but it runs only when there is work for it) and the Opus
-reviews (at most three queued by `unstick` for one commit). The owner checks the week's usage
+reviews (at most three queued for one commit, `rework.yaml`'s first one included). The owner checks the week's usage
 and lowers the schedule if these push it past half.
 CI runs on free GitHub-hosted runners (public repo).
 
 ## Focus (set by the owner on 2026-12-24)
 
-The milestone dates below have passed with only the UART TX built; the table is history. Goal
+The milestone dates below have passed with only the UART TX built; the table is history, and
+the goal below replaces its 2027-01-18 row (no 10BASE-T attempt). Goal
 for the 2027-01-18 submission: a working chip. The host loads a program over SPI, a
 sequencer runs it, and UART, SPI and I2C programs pass in a whole-chip cocotb simulation,
 with GDS and precheck green. The orchestrator dispatches in this order before anything else:

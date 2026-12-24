@@ -104,8 +104,9 @@ its `status:` label says, and never label, rewrite or close it.
    is left is yours: an open agent PR whose `reviewer` status is a failure saying it changes
    files outside its lane, an approved one that is still open because its merge was
    refused, or one whose head commit already had three reviews queued (three `Review queued`
-   `reviewer` statuses) without a verdict, which `unstick` no longer retries: send it back to
-   its agent to push a new commit, which gets a fresh review. A PR that conflicts with `main`: send it back to its agent (add its
+   `reviewer` statuses) without a verdict, which `unstick` no longer retries (a harness PR's
+   body-edit re-review included): send it back to its agent to push a new commit, which gets
+   a fresh review. A PR that conflicts with `main`: send it back to its agent (add its
    `agent:<role>` label) to merge `main` in, unless the merge job's comment already says it
    was sent back and no newer commit has arrived since. A PR refused for changing files outside
    its lane is the agent's to fix; send it back the same way. The spec batch PR has no agent

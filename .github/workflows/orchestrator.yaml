@@ -8,7 +8,8 @@ on:
     # Every three hours, so a freed slot, a stuck issue or a lost review waits hours, not a day.
     # (evals.yaml's 03:00 UTC night run no longer comes an hour before every orchestrator run.)
     # Each trigger runs `unstick` (no Claude). The Sonnet orchestrator runs only when the `Need`
-    # step finds work for it, and `unstick` queues at most three reviews per commit, so a quiet
+    # step finds work for it, and a commit gets at most three queued reviews (rework.yaml's
+    # first one included) before `unstick` stops queueing, so a quiet
     # day costs about what one daily run did. What the extra runs cost is still outside
     # AGENT_RUNS_PER_DAY; PLAN.md's Budget says so.
     - cron: "17 */3 * * *"
@@ -31,8 +32,9 @@ jobs:
   # app's token, whose rights come from the app installation, so it is not relied on to
   # dispatch workflows or merge. For an agent-app PR with green required checks:
   # - no `reviewer` status, or a review that ended without a verdict: queue a review, with the
-  #   same `pending` marker rework.yaml posts, so the two never review one commit twice; at
-  #   most three reviews are queued for one commit, after which the orchestrator's step 8 has it;
+  #   same `pending` marker rework.yaml posts, so the two never review one commit twice; once
+  #   three reviews (rework.yaml's included) have been queued for one commit, including the
+  #   harness body-edit re-review below, the orchestrator's step 8 has it;
   # - approved but still open an hour later: the review is done and only the merge failed, so
   #   retry the merge of the approved commit on each run (every three hours). A refused merge (a conflict, most
   #   often) is left to the orchestrator's step 8; nothing is reviewed again.
@@ -195,7 +197,10 @@ jobs:
           # writes no digest: a missed one is safer than two.
           week="Digest $(date -u +%G)-W$(date -u +%V)"
           echo "week=$week" >> "$GITHUB_OUTPUT"
-          have=$(gh api -X GET search/issues -f q="repo:$GITHUB_REPOSITORY is:issue in:title \"$week\"" --jq .total_count 2>/dev/null || echo error)
+          # Any issue titled Digest opened since this ISO week's Monday counts, so a title that
+          # drifts from the one handed over still stops a second digest.
+          monday=$(date -u -d "$(( $(date -u +%u) - 1 )) days ago" +%F)
+          have=$(gh api -X GET search/issues -f q="repo:$GITHUB_REPOSITORY is:issue in:title Digest created:>=$monday" --jq .total_count 2>/dev/null || echo error)
           if [ "$FORCE" = true ] || { [ "$(date -u +%u)" = 7 ] && [ "$have" = 0 ]; }; then echo "digest=yes" >> "$GITHUB_OUTPUT"
           else echo "digest=no" >> "$GITHUB_OUTPUT"; fi
 
@@ -228,10 +233,11 @@ jobs:
           fi
           if [ -z "$why" ]; then
             # The role of each open issue with this label (its `Role:` line; `none` if it has
-            # none), one per line. Harness issues are evals.yaml's, never the orchestrator's.
+            # none), one per line. Issues labelled `harness` are evals.yaml's, never the
+            # orchestrator's. Fails when the API call does, so the run goes ahead.
             roles() { gh api -X GET "repos/$R/issues" -f state=open -f labels="$1" -f per_page=100 \
-                        --jq '.[] | select(.pull_request | not) | (try (.body // "" | capture("Role: *(?<r>[a-z]+)").r) catch "none")' \
-                        | grep -vx harness || true; }
+                        --jq '.[] | select(.pull_request | not) | select([.labels[].name] | index("harness") | not)
+                              | (try (.body // "" | capture("Role: *(?<r>[a-z]+)").r) catch "none")'; }
             if ! stuck=$(roles status:stuck) || ! ready=$(roles status:ready) || ! running=$(roles status:running); then
               why="could not read issues"
             elif [ -n "$stuck" ]; then why="a stuck issue"
