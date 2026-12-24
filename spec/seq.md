@@ -56,7 +56,7 @@ It does **not** own, and names only across an interface:
 | Block   | File / issue | What it owns that this file reads or writes |
 |---------|--------------|----------------------------------------------|
 | `TOP-*` | `top.md`     | The pads, the clock, `clear`, `L_out`, `L_in`, `L_rt`. |
-| `PMM-*` | issue #11    | Instruction memory: 32 words × 16 bits per sequencer, read combinationally at `PC`, the load path, park-and-reload. |
+| `PMM-*` | `pmm.md`     | Instruction memory: 32 words × 16 bits per sequencer, read combinationally at `PC`, the load path, park-and-reload. |
 | `FIF-*` | issue #12    | The TX and RX FIFOs, backpressure, and the status bits (`parked`, `stalled` and why, levels, sticky overflow and underflow). The levels and sticky bits that three of `ATTN_CAUSE`'s four conditions read are its (`HST-ATN-002`); the register itself is not. |
 | `HST-*` | `hst.md`     | The host SPI link and the register map the configuration registers below are written through, including each one's address, the per-sequencer `run` and `srst` controls, and `ATTN`: the cause register, the mask and the pin's value (`HST-ATN-001` … `HST-ATN-003`). |
 | `MAC-*` | issue #13    | The six MAC-assist units: the tick generator that drives `tick_en`, the stuffer that stalls it, the CRC whose register `MOV` reads, the eight MAC flags, the `maccfg` bits and the deadline timer. |
@@ -77,16 +77,16 @@ new instruction set rather than a rebuild.
 
 **Note**: 32 words is the ceiling the study already touches — SWD is 28 words — and the two
 escapes are both outside this file: split a program across two sequencers with an `IRQ` handoff
-(`SEQ-IRQ-002`), or use park-and-reload (`PMM-*`, issue #11), which must never be used inside a
-deadline window.
+(`SEQ-IRQ-002`), or use park-and-reload (`PMM-PAR-001`), which must never be used inside a
+deadline window (`PMM-PAR-005`).
 
 ## Interface
 
 **Module name: not fixed by this file**, and deliberately so. This file declares no `unit`
 block (`README.md`, "Which files carry emet"), so no requirement here binds to a Verilog
-module's ports; and four of the five interfaces below belong to block specs that do not exist
-yet (`PMM-*`, `FIF-*`, `HST-*`, `MAC-*`), so fixing a module boundary now would decide them from
-the wrong file. What this table fixes is the **name and width of every signal a `SEQ-*`
+module's ports; and two of the five interfaces below belong to block specs that do not exist
+yet (`FIF-*`, `MAC-*`), so fixing a module boundary now would decide them from the wrong
+file. What this table fixes is the **name and width of every signal a `SEQ-*`
 requirement mentions**, which is what `agents/spec.md` asks of an interface table and what a
 designer and a verifier need in order to read the same requirement the same way. How those
 signals are partitioned into Hardcaml modules is the designer's lane.
@@ -195,8 +195,12 @@ LSB-first, both thresholds 32 and both automatic transfers off.
   (`SEQ-RST-007`). Ticks are counted in tick edges and never in cycles; where the tick generator
   holds `tick_en` at 1, a tick edge is every edge and a tick is one cycle.
 - *Presented instruction*: the instruction word `instr` carries while `pc` holds the
-  sequencer's `PC`. The read is combinational (`PMM-*`), so the presented instruction is a
-  function of `PC` alone.
+  sequencer's `PC`. The read is combinational (`PMM-MEM-002`), so the presented instruction is a
+  function of `PC` and of the addressed word's contents at the same edge, with no stage between
+  them: a word rewritten under a running sequencer is presented from the edge it lands at
+  (`PMM-LD-003`), so two edges with the same `PC` present different words where a write edge falls
+  between them. That is why `SEQ-EXE-006` carries "every sequencer's program in instruction memory"
+  among the inputs its waveform is a function of, and compares two runs on it at *every* edge.
 - *Applied*: an instruction is applied at the tick edge at which its state effects take place
   (`SEQ-EXE-001`). "An instruction applied at edge `e`" always means a tick edge.
 - *Blocked*: the presented instruction cannot be applied at this tick edge, for one of the two
@@ -463,8 +467,8 @@ sequencer is stopped (`SEQ-IRQ-004`).
 
 **Note**: `run` = 0 in every sequencer out of reset is what keeps `TOP-RST-002` and
 `TOP-RST-003` true — `uio_oe` and `uio_out` are 0 "until a `SEQ-*` pin-configuration write
-enables an output" — on a chip whose instruction memory has no defined reset contents (`PMM-*`,
-issue #11). A sequencer that ran out of reset would execute whatever the memory powered up
+enables an output" — on a chip whose instruction memory has no defined reset contents
+(`PMM-RST-001`). A sequencer that ran out of reset would execute whatever the memory powered up
 holding. The per-sequencer scoping above does not weaken that: `SEQ-RST-001` resets `run` for
 every sequencer, so out of reset no sequencer is a writer of either port.
 
@@ -796,7 +800,7 @@ surprise.
 **Note**: defined rather than undefined because `SEQ-EXE-006` is the block's point. "Undefined"
 would mean a program whose waveform is not computable from its source as soon as a single
 mis-assembled bit reaches instruction memory, and instruction memory has no defined reset
-contents (`PMM-*`).
+contents (`PMM-RST-001`).
 
 **Note**: a no-operation and not a trap because a trap is a stall, and `SEQ-EXE-004` enumerates
 the stalls. The deadline timer's trap (`MAC-TMR-001`) is a `PC` load and not a stall, and it is
@@ -2076,7 +2080,7 @@ the directory.
 a designer can satisfy and one it cannot: nothing this block builds can reset a signal it only
 reads. The obligation matters — `SEQ-EXE-005`'s last Note rests `TOP-RST-002` and `TOP-RST-003` on
 `run` = 0 out of reset, because a sequencer that ran out of reset would execute whatever
-instruction memory powered up holding (`PMM-*`, issue #11) and could drive a pad before any
+instruction memory powered up holding (`PMM-RST-001`) and could drive a pad before any
 configuration write. It is handed to issue #9 on the record there.
 
 ### SEQ-RST-002 — Reset: the architectural state and the instruction boundary
@@ -2529,17 +2533,23 @@ make `SEQ-ENC-006`'s `{pol, —, i[2:0]}` exactly four bits with no don't-care.
 
 Issue #10 reserves the change to the owner and asks for the evidence to be filed rather than
 acted on, so this file specifies the 32-word, 5-bit version and the table above is the evidence.
-It is filed as issue #103, which also names the requirements that would move and the `PMM-*`
-area that is the real cost. It is not a requirement and nothing is built against it.
+It was filed as issue #103 and the owner decided it there on 2026-12-19: **do not narrow the
+field.** The cost is the `PMM-*` area — `WORDS` = 64 doubles `BITS` from 2048 to 4096 flip-flops
+(`pmm.md`, **Observations**) — and it would fall due before any program has overflowed 32 words,
+while re-encoding would reopen `SEQ-ENC-003`, `SEQ-ENC-006`, `SEQ-ENC-008`, `SEQ-JMP-001`,
+`SEQ-REG-001` and `SEQ-EXE-002`. The two escapes from the ceiling are an `IRQ` handoff between
+sequencers (`SEQ-IRQ-002`) and park-and-reload (`PMM-PAR-002`, `PMM-PAR-005`). The table above
+stays as the evidence for a revisit before the MAS v1 freeze if a concrete program needs more than
+32 words; it is not a requirement and nothing is built against it.
 
 ## What this file does not specify
 
 Named so that no reader has to infer it from silence:
 
 - **Instruction memory** — its storage, its reset contents, the load path, what a sequencer
-  started with an unwritten memory does, and park-and-reload. `PMM-*`, issue #11. This file
-  assumes only that the read at `pc` is combinational, which is that issue's first requirement
-  and the reason for its storage choice.
+  started with an unwritten memory does, and park-and-reload. `PMM-*`, `pmm.md`. This file
+  assumes only that the read at `pc` is combinational, which is `PMM-MEM-002` and the reason for
+  that block's storage choice.
 - **The FIFOs** — geometry, the cycle a pushed word becomes visible to the host, the sticky
   overflow and underflow bits, and the `stalled` and `parked` status bits that report `stall` and
   `run`. `FIF-*`, issue #12.
