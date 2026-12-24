@@ -144,20 +144,41 @@ can be checked, and fail, independently.
 cycles, measured at the `SCK` pad; hence an `SCK` period spans at least 8 `clk` cycles and
 `SCK` does not exceed `clk` / 8 = 6 MHz. A host that presents a shorter level, at any
 frequency and any duty cycle, violates this requirement; Golem is not required to transfer
-correctly when it does.
+correctly when it does. This is not the whole of what the host owes the link:
+`HST-FRM-002` places three further clauses on `CSn` and on `SCK` at `CSn` falling, and carries
+this Statement as its clause 1.
 
 **Acceptance**: a cocotb test drives a host transfer at exactly 4 `clk` cycles per `SCK` level
-and reads back a known register correctly; the `HST-*` properties are proven with `SCK`
-otherwise free under exactly this Statement as the assumption — each level held for at least 4
-`clk` cycles — so the assumption admits every `SCK` waveform this Statement declares legal and
-no other.
+and reads back a known register correctly (`HST-MAP-001`'s `ID`); and no Acceptance line in `spec/`
+constrains the host's `SCK` waveform beyond the four clauses `HST-FRM-002` places on it, of which
+this Statement is clause 1 — so nothing checked assumes a longer level, a bounded period or a
+duty cycle. The matching half over `formal/` and `test/` is `HST-FRM-002`'s own Acceptance, which
+states it of every property and every test.
+
+**Note**: this requirement is `TOP-CLK-004` amended: its Acceptance is rewritten and its Statement
+gains the closing pointer to `HST-FRM-002`, which places no obligation this requirement did not
+already place and exists so that a designer reading `top.md` alone does not take these four cycles
+for the whole contract. The bound on the host is untouched. The clause removed read "the `HST-*`
+properties are proven with `SCK` otherwise free under exactly this Statement as the assumption —
+each level held for at least 4 `clk` cycles — so the assumption admits every `SCK` waveform this
+Statement declares legal and no other", and `hst.md` makes both of its halves wrong. There are no `HST-*` **properties**:
+every check in that file is a prose Acceptance line, by decision (`hst.md`, head, and
+`README.md`, "Why `hst.md` is prose"), so a clause quantifying over them could only pass
+vacuously. And what those checks do assume is `HST-FRM-002`'s four clauses, which are *stricter*
+than this Statement — clause 2 requires `SCK` to carry 0 while `CSn` falls, so a waveform this
+Statement declares legal is left untested rather than admitted. Neither is a weakening: the three
+extra clauses are obligations this file never placed and `hst.md` states for the first time, and
+the one clause this file does place is the one that keeps its teeth here. What the Acceptance now
+says is that no check assumes *more* than the host was told, which is the half that was ever
+falsifiable.
 
 **Note**: the obligation is stated on the level width and not on the period alone because a
 period bound admits an arbitrarily short level. A host at 6 MHz with a 1:7 duty cycle obeys an
 8-cycle period while presenting a one-cycle, 20.833 ns high level, which a depth-2
 synchroniser (`TOP-SYN-002`) may sample once or not at all: Golem would drop bits against a
-host the spec called compliant. 4 cycles per level is the bound the `HST-*` proofs need, so it
-is the bound the Statement places on the host.
+host the spec called compliant. 4 cycles per level is the bound the `HST-*` checks need — it is
+what makes a bit the host presents survive a depth-2 chain and what gives `HST-RDL-001`'s
+turnaround its margin — so it is the bound the Statement places on the host.
 
 **Note**: this is a bound on the host, which owns the link clock, and is the price of
 `TOP-CLK-001`. It bounds only the host link. It is unrelated to the SCK a sequencer *generates*
@@ -248,15 +269,30 @@ Note gives.
 ### TOP-RST-004 — `ATTN` is low after reset
 
 **Statement**: at every edge after an edge at which `clear = 1` was sampled, `uo_out[0]`
-(`ATTN`) = 0, and it stays so until an event the `FIF-*` block defines raises it. Reset raises
-no attention.
+(`ATTN`) = 0, and it stays so until an unmasked bit of `ATTN_CAUSE` stands — `ATTN_CAUSE &
+ATTN_MASK` ≠ `0x00` (`HST-ATN-001` … `HST-ATN-003`). Reset raises no attention, and reset leaves
+every cause masked, so nothing the chip does raises one until the host writes `ATTN_MASK`.
 
-**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[0] = 0` at edge e+1
-and at every edge after it until the first `ATTN` cause fires.
+**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[0] = 0` at edge e+1,
+and after it `uo_out[0]` carries 0 during every cycle `c+1` for which `ATTN_CAUSE & ATTN_MASK` was
+`0x00` during cycle `c` (`HST-ATN-003`).
+
+**Note**: this requirement is `TOP-RST-004` amended. Its release read "until an event the `FIF-*`
+block defines raises it", which `TOP-PIN-003`'s Note replaces with the cause register and the mask
+`hst.md` puts in the register map. The release is stated against `ATTN_CAUSE & ATTN_MASK` and not
+against a cause *holding*, because `HST-ATN-001` **latches**: a condition true for one edge only
+keeps its bit set until the host writes 1 to it, so after one momentary unmasked cause `ATTN` is 1
+at every edge until that write, at none of which this check may require 0. And the condition is
+read one cycle back, in cycles rather than at edges, because the pin is this block's output
+register (`TOP-LAT-001`) and carries the expression's value from the following cycle — the same
+off-by-one `HST-ATN-003`'s Note works through at the `attn` port.
 
 **Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
-Note gives. The register is `FIF-*`'s (issue #12), which has no spec yet, so for this pin the
-window is stated here and nowhere else until that block arrives.
+Note gives. The cause register and the mask are `HST-*`'s — `ATTN_CAUSE` is `HST-ATN-001` and
+`ATTN_MASK` is `HST-ATN-003` — so this window is **not** stated here alone: `HST-ATN-003`'s
+Statement states it at the `attn` port and closes "which is `TOP-RST-004` read at this port". Read
+the two together. The port-level half is the one stated **in cycles** rather than at edges, for the
+off-by-one `HST-ATN-003`'s first Note works through and the amendment Note above restates.
 
 ### TOP-RST-005 — MISO is low after reset
 
@@ -268,8 +304,9 @@ its idle value.
 and at every edge after it at which `CSn` has not been low since the reset.
 
 **Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
-Note gives. The register is `HST-*`'s (issue #9), so this pin stands with `ATTN` rather than with
-`uio_out`: stated here and nowhere else until that block arrives.
+Note gives. The register is `HST-*`'s, so this pin stands with `ATTN` rather than with `uio_out`:
+`hst.md` states the same window at the `miso` port, in `HST-RST-001`'s Statement, which closes "the
+last of which is `TOP-RST-005` read at this port". Read the two together, as with `ATTN`.
 
 ### TOP-RST-006 — The synchroniser chains carry no required value at reset
 
@@ -368,10 +405,20 @@ reads back a known register.
 ### TOP-PIN-003 — `ATTN` pin
 
 **Statement**: `ATTN` is `uo_out[0]`. It is an output at all times and the only pin by which
-Golem signals the host without being asked. What raises and clears it is `FIF-*`.
+Golem signals the host without being asked. What raises and clears it is `HST-*`
+(`HST-ATN-001` … `HST-ATN-003`): the pin carries the masked OR of a cause register, and both
+registers are addresses of the host register map. The conditions behind the causes belong to the
+blocks that own the signals they read — `FIF-*` for the FIFO levels and the sticky errors, `SEQ-*`
+for the IRQ flags.
 
-**Acceptance**: the top level connects the `FIF-*` block's `attn` output to `uo_out[0]` and to
+**Acceptance**: the top level connects the `HST-*` block's `attn` output to `uo_out[0]` and to
 no other pin.
+
+**Note**: this requirement is `TOP-PIN-003` amended. It named `FIF-*` as the owner of the raising
+and the clearing, as issue #12 asks of that block; `hst.md` places the cause register and the mask
+in the register map, because both are registers the host writes over the link and splitting one
+pin's value across two blocks would mean one of them reading the other's flip-flops. No behaviour
+named by the earlier text is dropped: the events are still `FIF-*`'s, as the Statement says.
 
 ### TOP-PIN-004 — `uio[7:0]` are the protocol pin array
 
@@ -745,7 +792,7 @@ clause that waits is named below. The three buckets are disjoint and cover all 2
   of them.
 - **Not yet instantiable**, eight: `TOP-CLK-004`, `TOP-PIN-002`, `TOP-PIN-003`, `TOP-RST-006`,
   `TOP-SYN-004`, `TOP-SYN-005`, `TOP-LAT-003` and `TOP-LAT-004`. `TOP-PIN-003`'s check constrains
-  only where `FIF-*`'s `attn` port goes, which is why it is here and not with `TOP-PIN-004` —
+  only where `HST-*`'s `attn` port goes, which is why it is here and not with `TOP-PIN-004` —
   nothing about it is falsifiable before that block exists, even though `uo_out[0]` carries the
   gate's `tx` (that is `TOP-RST-004`'s contradiction, already listed). `TOP-LAT-003` is here
   rather than met: its prohibition on constraining `t_co` holds today only because there is no
