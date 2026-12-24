@@ -666,9 +666,10 @@ Every number follows from `HST-FRM-002` and the map at the 6 MHz ceiling `TOP-CL
 so a host that keeps a FIFO fed one word at a time can sustain about 150 k words/s, or 600 kB/s,
 across all four sequencers together.
 
-- **UART** at 115 200 baud is 11.5 kB/s per sequencer: one TX word every 348 µs, or 52 refills per
-  full FIFO. The depth is irrelevant to the deadline and buys only the host's scheduling jitter.
-- **SPI** at the fastest the study writes is one 32-bit word every 32 tick edges; with a tick of a
+- **UART** at 115 200 baud is 11.5 kB/s per sequencer: one TX word every 348 µs, in which the link
+  has time for 52 word writes. The depth is irrelevant to the deadline and buys only the host's
+  scheduling jitter.
+- **SPI** clocks one bit per tick edge, so one 32-bit word every 32 tick edges; with a tick of a
   few cycles the host cannot keep up word by word and a program runs in bursts of at most `DEPTH`
   words, which is what makes `TXSTARVE` (`HST-ATN-002`) a cause worth masking in.
 - **I2C** moves 9 bits per byte with clock stretching between them, so the FIFO is never the
