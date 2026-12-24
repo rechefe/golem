@@ -96,6 +96,15 @@ force-push instead, so keep those for a branch with no PR yet, where they buy on
 and reapply your own diff as a patch. If `gh pr create` then fails with `No commits between …`,
 the base it picked is the deleted branch: pass `--base main`.
 
+Some issues instead start you on *another* PR's head: a closed PR being redone, whose branch
+outlives it, or an open PR holding a file your work builds on. Find that head before you branch:
+`gh pr view <n> --json state,headRefName` names it, and `git log --all -- <path>` shows a
+prerequisite that has reached no other branch. Then cut `<role>/<issue>-<slug>` from
+`origin/<head>`, `git merge origin/main`, and merge again once that PR lands or its base moves.
+`gh pr create` picks that head as your base, so pass `--base main` here too. Your diff then
+carries the other PR's work as well as yours, so the body says which requirement IDs this round
+touched and which it carries over.
+
 ## Working rules
 
 <!-- owner:begin -->
