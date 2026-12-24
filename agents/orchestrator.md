@@ -36,7 +36,7 @@ its `status:` label says, and never label, rewrite or close it.
 | `harness:owner`   | A harness change outside the harness lane, for the owner. Leave it alone. |
 | `evals`           | The nightly health report from `evals.yaml`. Not a work item: leave it with no status, never close, label or dispatch it, and file nothing from its findings. |
 
-## Steps (daily run)
+## Steps (every run, every three hours)
 
 1. **Budget**: count agent runs started in the last 24 hours — `agent.yaml` workflow runs
    whose conclusion is **not** `skipped`. A run the `if:` guard rejects starts no agent and
@@ -83,8 +83,8 @@ its `status:` label says, and never label, rewrite or close it.
 
    A `status:running` issue holds its role's slot. If it holds it while no agent run is in
    progress and step 4 cannot rework it — because it has no open PR (gap 1), or because its
-   open PR is stalled — unstick it: leave a missing review to the `unstick` job and a
-   refused merge to step 8, answer the question it waits on (step 10), or send it back to
+   open PR is stalled — unstick it: leave a missing review to the `unstick` job (unless it
+   has hit its cap, step 8) and a refused merge to step 8, answer the question it waits on (step 10), or send it back to
    the agent.
 6. **Plan ahead**: compare open issues against the **Focus** list, then the next milestone.
    An issue you rewrite to continue an earlier PR says `continue PR #<n>` in its title or
@@ -113,8 +113,11 @@ its `status:` label says, and never label, rewrite or close it.
    queued a review for every agent PR with green `ci` and no usable verdict, and retried the
    merge of every approved one still open; do not dispatch or merge anything yourself. What
    is left is yours: an open agent PR whose `reviewer` status is a failure saying it changes
-   files outside its lane, or an approved one that is still open because its merge was
-   refused. A PR that conflicts with `main`: send it back to its agent (add its
+   files outside its lane, an approved one that is still open because its merge was
+   refused, or one whose head commit already had three reviews queued (three `Review queued`
+   `reviewer` statuses) without a verdict, which `unstick` no longer retries (a harness PR's
+   body-edit re-review included): send it back to its agent to push a new commit, which gets
+   a fresh review. A PR that conflicts with `main`: send it back to its agent (add its
    `agent:<role>` label) to merge `main` in, unless the merge job's comment already says it
    was sent back and no newer commit has arrived since. A PR refused for changing files outside
    its lane is the agent's to fix; send it back the same way. The spec batch PR has no agent
@@ -131,9 +134,9 @@ its `status:` label says, and never label, rewrite or close it.
    something (including older ones mentioning `@rechefe`) is yours to answer. Decide it in a
    `Decision:` comment and, if an agent must act on it, re-dispatch that agent.
 
-## Weekly digest (Sunday run)
+## Weekly digest (the first Sunday run that finds no digest issue this week)
 
-Open an issue `Digest YYYY-Www` containing: merged PRs per milestone, milestone status
+Open an issue titled exactly as the run's prompt gives it (`Digest YYYY-Www`, the ISO week-based year and week, `date -u +%G-W%V`) containing: merged PRs per milestone, milestone status
 (on track / at risk, with days), agent runs used vs budget, every `## Weakened properties`
 section merged this week, open `status:stuck` issues, any failed `ci`, `docs` or `gds` run on `main` (step 9),
 and every `Decision:` you made.

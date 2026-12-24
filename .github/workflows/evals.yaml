@@ -18,7 +18,7 @@ name: evals
 
 on:
   schedule:
-    - cron: "0 3 * * *"  # 05:00 Israel time, an hour before the orchestrator
+    - cron: "0 3 * * *"  # 05:00 Israel time
   workflow_dispatch:
     inputs:
       probes:
