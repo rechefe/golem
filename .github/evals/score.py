@@ -31,7 +31,11 @@ ROLES = WORKERS + ("reviewer", "orchestrator")
 WEIGHTS = {
     "worker": {"delivery": 25, "first_pass": 15, "attempts": 10, "reliability": 15,
                "understand": 10, "implement": 10, "probes": 15},
-    "reviewer": {"reliability": 60, "tokens": 40},
+    # The reviewer is judged on both halves of its job: it converges (a right PR is approved
+    # within two rounds, and from round 2 it blocks only on the delta) and it still catches
+    # real bugs (the reviewer probes plant one). Review rounds alone cannot tell a careless
+    # author from an over-strict reviewer, so the probes carry as much weight as convergence.
+    "reviewer": {"reliability": 15, "tokens": 10, "convergence": 30, "discipline": 15, "probes": 30},
     "orchestrator": {"reliability": 50, "tokens": 30, "probes": 20},
 }
 
@@ -91,9 +95,9 @@ def clip01(x):
 def health(components, weights, min_components=2):
     got = {k: v for k, v in components.items() if v is not None and k in weights}
     total_w = sum(weights[k] for k in got)
-    # For a worker, one component alone is not a health score: report none rather than a
-    # misleading 100. The reviewer and orchestrator have few components, one of them a budget
-    # the owner sets later, so for them reliability alone is a score until then.
+    # For a worker or the reviewer, one component alone is not a health score: report none
+    # rather than a misleading 100. The orchestrator has few components, one of them a budget
+    # the owner sets later, so for it reliability alone is a score until then.
     if not total_w or len(got) < min_components:
         return None
     return round(100 * sum(weights[k] * v for k, v in got.items()) / total_w)
@@ -420,7 +424,30 @@ def main():
         rp = [p for p in out["probes"].values() if p["role"] == role and p["passed"] is not None]
         comps = {"reliability": reliability, "tokens": tokens,
                  "probes": (sum(1 for p in rp if p["passed"]) / len(rp)) if rp else None}
-        out["roles"][role] = {"health": health(comps, WEIGHTS[role], min_components=1), "components": comps,
+        if role == "reviewer":
+            # Convergence: merged agent PRs (any worker role, or the spec batch) approved within
+            # two review rounds. Owner PRs are left out: the owner, not the loop, paces them.
+            agent_prs = [p for p in merged if (p.get("head") or "").split("/")[0] in WORKERS
+                         or p.get("head") == "spec-provisional"]
+            rr_n = [p.get("rounds") or sum(1 for v in rr if v.get("pr") == p["number"] and v.get("verdict"))
+                    for p in agent_prs]
+            rr_n = [n for n in rr_n if n]
+            comps["convergence"] = (sum(1 for n in rr_n if n <= 2) / len(rr_n)) if rr_n else None
+            # Discipline: reviews in round 2 or later that blocked on nothing the previous
+            # round had already read and not reported (agents/reviewer.md, "Rounds"). The round
+            # is counted by reviewer.yaml; late_blocking is the reviewer's own report, so this
+            # is the one self-reported judgement component, weighted below convergence and the
+            # probes, which are measured, not told.
+            # A round-2+ review that left the field out counts as a miss, not a pass.
+            late = [r for r in rr if (r.get("round") or 0) >= 2 and r.get("verdict")]
+            comps["discipline"] = (sum(1 for r in late if r.get("late_blocking") == 0) / len(late)) if late else None
+            if rr_n and comps["convergence"] < 0.5:
+                slow = sum(1 for n in rr_n if n > 2)
+                findings.append((1, role, f"{slow} of {len(rr_n)} merged PRs needed more than two review rounds"))
+            for r in late:
+                if r.get("late_blocking"):
+                    findings.append((1, role, f"round {r['round']} on PR #{r.get('pr')} blocked on {r['late_blocking']} finding(s) the previous round had read and not reported"))
+        out["roles"][role] = {"health": health(comps, WEIGHTS[role], min_components=1 if role == "orchestrator" else 2), "components": comps,
                               "runs": len(rr), "median_run": median(tok),
                               "weighted_total": sum(t or 0 for t in tok)}
         for r in rr:
