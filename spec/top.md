@@ -149,10 +149,11 @@ correctly when it does. This is not the whole of what the host owes the link:
 this Statement as its clause 1.
 
 **Acceptance**: a cocotb test drives a host transfer at exactly 4 `clk` cycles per `SCK` level
-and reads back a known register correctly (`HST-MAP-001`'s `ID`); and no check in this directory
+and reads back a known register correctly (`HST-MAP-001`'s `ID`); and no Acceptance line in `spec/`
 constrains the host's `SCK` waveform beyond the four clauses `HST-FRM-002` places on it, of which
 this Statement is clause 1 — so nothing checked assumes a longer level, a bounded period or a
-duty cycle.
+duty cycle. The matching half over `formal/` and `test/` is `HST-FRM-002`'s own Acceptance, which
+states it of every property and every test.
 
 **Note**: this requirement is `TOP-CLK-004` amended: its Acceptance is rewritten and its Statement
 gains the closing pointer to `HST-FRM-002`, which places no obligation this requirement did not

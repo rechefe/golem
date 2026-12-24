@@ -154,9 +154,10 @@ is the designer's lane.
 - *Current address* and *direction*: the 7-bit address and the single `rw` bit the command byte
   loads (`HST-FRM-004`), as the address advances over the transfer (`HST-FRM-006`) and as a `clear`
   resets both (`HST-RST-001`, and `HST-FRM-004`'s reset aside). "The direction the link
-  **currently** holds" means this pair's `rw` bit during the cycle under discussion, which is the
-  command byte's `rw` at every cycle of a transfer no `clear` has reached and write at every cycle
-  after one has.
+  **currently** holds" means this pair's `rw` bit during the cycle under discussion, which in a
+  transfer is the command byte's `rw` at every cycle after that byte commits that no `clear` has
+  reached, write at every cycle after one has, and nothing at all before it commits — no direction
+  being in force until then (`HST-FRM-001`, `HST-FRM-004`).
 - *Window*: an address at which the current address does not advance and a word wider than one
   byte is assembled or presented over consecutive data bytes (`HST-WIN-001`).
 - *Byte index*: the position of a data byte within a window's word, counted from 0.
@@ -492,8 +493,9 @@ the most significant — of data byte 0. There is no turnaround byte and no turn
 carries 0 during every cycle this assigns no bit to, one cycle behind the condition that silences
 it, as its output register requires: for every cycle `c` in which `csn` carries 1, `miso` carries 0
 during cycle `c+1`, and so during every idle cycle but the first after a transfer; during every
-cycle in which the direction the link holds is **write** it carries 0, which is the whole of a
-transfer whose command byte carried `rw` = 0; and in any transfer it carries 0 up to and including
+cycle in which the direction the link holds is **write** it carries 0, which in a transfer whose
+command byte carried `rw` = 0 is every cycle after that byte commits, the cycles before it falling
+to the next clause; and in any transfer it carries 0 up to and including
 cycle `p8 + 1`, where `p8` is the sample cycle of the command byte's eighth bit, so the command
 byte of a read is silent too — that cycle is the last before the first data bit (`HST-RDL-001`),
 and until it no direction is in force at all (`HST-FRM-001`).
@@ -511,10 +513,12 @@ transfer of `ID`
 returns `0x47` as its one data byte, with `uo_out[3]` carrying 0 at every pad rising edge of the
 command byte and `0x47`'s bit 7 at pad rising edge 9; a four-byte read burst from `0x00` returns
 `0x47`, `0x00`, `0x00`, `0x00`; a write transfer has `uo_out[3]` at 0 throughout; and a read of
-`ATTN_MASK` = `0xFF` in which `clear` carries 1 during a cycle `k` inside data byte 0, with `CSn`
-held low and the host clocking the remaining bits, has `uo_out[3]` at 0 at every pad rising edge
-from the first one during cycle `k+1` or later — among them bit 3 of `0xFF`, the 1 this
-requirement's own assignment puts at pad rising edge 13 when no `clear` arrives.
+`ATTN_MASK` = `0xFF` in which `clear` carries 1 during a cycle `k` inside data byte 0 and no later
+than pad rising edge 12's cycle, with `CSn` held low and the host clocking the remaining bits, has
+`uo_out[3]` at 0 at every pad rising edge from the first one during cycle `k+1` or later — among
+them bit 3 of `0xFF`, the 1 this requirement's own assignment puts at pad rising edge 13 when no
+`clear` arrives, pad rising edge 13 being at least 8 cycles after pad rising edge 12's
+(`HST-FRM-002`, clause 1) and so during cycle `k+1` or later for any such `k`.
 
 **Note**: no turnaround byte is possible precisely because `HST-RDL-001` updates from the rising
 edge. The command byte's eighth bit is committed at edge `p8 + 1`, the addressed register is read
@@ -539,9 +543,14 @@ precedes its byte index 0, and all four of that word's bytes carry that one capt
 (`HST-FIO-002`), whose pop sits at a later edge than the capture; the four `TXD<s>` and `PMEM_DATA`
 are WO, so every byte of a read of any of them returns `0x00` and the capture cycle decides nothing
 (`HST-FIO-001`, `HST-PGM-002`, `HST-MAP-003`).
-The eight bits the host samples for that byte are that one value. Changes the register makes while
-the byte's own bits are being presented do not reach the host and are not lost: the next read of
-that address returns the value at its own capture cycle.
+Every bit `HST-RDL-002` assigns to that byte carries that one value — all eight where the host
+clocks the whole byte, and the ones already placed where the transfer cuts the byte short
+(`HST-FRM-007`) — **reset aside** (`HST-RST-001`): from the cycle after a `clear`, the direction
+the link holds is write (`HST-FRM-004`'s reset aside), so `HST-RDL-002` assigns that byte no
+further bit and the host samples 0 rather than this capture at every pad rising edge it drives
+during that cycle or later. Changes the register makes while the byte's own bits are being
+presented do not reach the host and are not lost: the next read of that address returns the value
+at its own capture cycle.
 
 **Acceptance**: a read of `SLVL<s>` during which a sequencer pushes a word, so that the RX level
 changes between the byte's second and third bits, returns the level during cycle `E` in all eight
@@ -1106,16 +1115,17 @@ command byte whose other half was clocked before a reset the host may not know h
 `CSn` to rise is how the host and the chip agree on where the next byte boundary is, and it costs
 the host nothing: a host that resets the chip raises `CSn` anyway.
 
-**Note**: this Statement overrides five clauses that would otherwise bind over the abandoned
+**Note**: this Statement overrides six clauses that would otherwise bind over the abandoned
 transfer, and each of them says so where it is stated rather than leaving the precedence to be
 inferred here: `HST-FRM-004`'s constant address and direction, `HST-FRM-005`'s write at a
-byte-commit edge, `HST-FRM-006`'s advance of the address, `HST-FIO-002`'s pop at `C`, and
+byte-commit edge, `HST-FRM-006`'s advance of the address, `HST-FIO-002`'s pop at `C`,
 `HST-RDL-001`'s hold of a read bit — whose third terminator is also where `miso` = 0 starts, cycle
 `k+1` for the cycle `k` in which `clear` carried 1, which is this Statement's edge `e+1` read at
-`e` = `k+1`. `HST-RDL-002` needs no override but does need the scope `HST-FRM-004`'s aside gives
-it: the transfer it is stated over has not ended — `csn` may carry 0 for the rest of the trace —
-so its direction clauses are read over the direction the link currently holds, which this
-Statement has made write.
+`e` = `k+1` — and `HST-RDL-003`'s one capture over the bits of a read byte, which a `clear` leaves
+binding on the bits `HST-RDL-002` had already assigned and on no later one. `HST-RDL-002` needs no
+override but does need the scope `HST-FRM-004`'s aside gives it: the transfer it is stated over has
+not ended — `csn` may carry 0 for the rest of the trace — so its direction clauses are read over
+the direction the link currently holds, which this Statement has made write.
 
 ### HST-RST-002 — Reset: the registers this block holds
 
