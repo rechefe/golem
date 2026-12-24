@@ -213,6 +213,49 @@ jobs:
           path: pr-head
           persist-credentials: false
 
+      # Which round this is, and what changed since the last verdict, so the reviewer can
+      # converge (agents/reviewer.md, "Rounds"): from round 2 it blocks only on the previous
+      # round's findings and on the delta. Rounds of an earlier PR the issue continues count
+      # toward the chain round. Any failure here leaves round 1, the full review.
+      - name: Review context
+        id: ctx
+        if: steps.pr.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ steps.pr.outputs.number }}
+          HEAD: ${{ steps.pr.outputs.sha }}
+          ISSUE: ${{ steps.pr.outputs.issue }}
+        run: |
+          set -uo pipefail
+          R="$GITHUB_REPOSITORY"
+          verdicts() {  # "<count> <last sha> <last verdict>" over a PR's commits, oldest first
+            local n=0 last="" lastv="" s v
+            for s in $(gh api "repos/$R/pulls/$1/commits?per_page=100" --paginate --jq '.[].sha'); do
+              v=$(gh api "repos/$R/commits/$s/statuses?per_page=100" \
+                    --jq '[.[] | select(.context == "reviewer" and (.description == "Approved" or .description == "Changes requested"))][0].description // empty')
+              [ -n "$v" ] && { n=$((n + 1)); last=$s; lastv=$v; }
+            done
+            echo "$n ${last:--} ${lastv// /_}"
+          }
+          read -r done_n last lastv <<<"$(verdicts "$N")"
+          round=$((done_n + 1)); chain=$round; prev=""
+          if [ -n "$ISSUE" ]; then
+            prev=$(gh api "repos/$R/issues/$ISSUE" --jq '(.title + "\n" + (.body // ""))' \
+                   | grep -oiE 'continu[a-z]* (from )?(pr )?#[0-9]+' | head -n1 | grep -oE '[0-9]+$' || true)
+            if [ -n "$prev" ] && [ "$prev" != "$N" ]; then
+              read -r pn _ _ <<<"$(verdicts "$prev")"; chain=$((round + pn))
+            fi
+          fi
+          if [ "$last" != - ] && [ "$last" != "$HEAD" ]; then
+            gh api "repos/$R/compare/$last...$HEAD" -H "Accept: application/vnd.github.diff" > review-delta.diff || : > review-delta.diff
+          else
+            : > review-delta.diff
+          fi
+          { echo "round=$round"; echo "chain=$chain"; echo "prev=$prev"; echo "last=$last"
+            echo "lastv=${lastv//_/ }"; } >> "$GITHUB_OUTPUT"
+          echo "Round $round (chain $chain${prev:+, continues PR #$prev}); last reviewed ${last} (${lastv//_/ }); delta $(wc -l < review-delta.diff) lines"
+
       - name: Review
         id: review
         if: steps.pr.outputs.skip != 'true'
@@ -238,6 +281,10 @@ jobs:
             The PR's files are in ./pr-head (read-only); the spec is in ./pr-head/spec and ./spec.
             Get the diff with `gh pr diff ${{ steps.pr.outputs.number }}` and the description
             and linked issue with `gh pr view ${{ steps.pr.outputs.number }}`.
+            Review round: ${{ steps.ctx.outputs.round || '1' }}; chain round: ${{ steps.ctx.outputs.chain || '1' }}${{ steps.ctx.outputs.prev && format(' (this PR continues PR #{0}: its verdict comments are the earlier rounds)', steps.ctx.outputs.prev) || '' }}.
+            Last commit a review judged: ${{ steps.ctx.outputs.last || '-' }} (${{ steps.ctx.outputs.lastv || 'none' }}).
+            What changed on the branch since then is in ./review-delta.diff (empty in round 1).
+            Apply agents/reviewer.md's **Rounds** to these numbers.
             Post your findings with `gh pr comment ${{ steps.pr.outputs.number }} --body-file <file>`,
             then return the structured verdict.
           claude_args: >-
@@ -245,7 +292,7 @@ jobs:
             --max-turns 80
             --add-dir pr-head
             --allowedTools "Read,Glob,Grep,Write(/tmp/**),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(gh issue view:*),Bash(gh run view:*)"
-            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking":{"type":"integer","minimum":0},"summary":{"type":"string"}},"required":["verdict","blocking","summary"]}'
+            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking":{"type":"integer","minimum":0},"late_blocking":{"type":"integer","minimum":0},"round":{"type":"integer","minimum":1},"follow_ups":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["verdict","blocking","summary"]}'
 
       - name: Verdict
         id: verdict

@@ -219,6 +219,12 @@ def main():
         rec["blocking"] = res.get("blocking")
         if rec["workflow"] == "reviewer":
             rec["summary"] = (res.get("summary") or "")[:2000]
+            # For the reviewer's own score: which round, how many blockers were on text the
+            # previous round had already read, and how many findings it moved to follow-ups.
+            for k in ("round", "late_blocking"):
+                rec[k] = res.get(k) if isinstance(res.get(k), int) else None
+            fu = res.get("follow_ups")
+            rec["follow_ups"] = len(fu) if isinstance(fu, list) else None
         if rec["workflow"] == "probe":
             rec["answer"] = res.get("answer")
         retro = res.get("retro")

@@ -95,7 +95,7 @@ jobs:
           turns=$(jq -r '.max_turns' .github/evals/probes.json)
           # The role's own model, as agent.yaml and orchestrator.yaml pick it, so the probe
           # measures the harness the way the role really uses it.
-          case "$ROLE" in spec) model=opus ;; *) model=sonnet ;; esac
+          case "$ROLE" in spec|reviewer) model=opus ;; *) model=sonnet ;; esac
           # The role's own read fences, a copy of agent.yaml's "Lane read restrictions": keep
           # the two in step. The answer keys are not fenced; they are not secret.
           root="/$GITHUB_WORKSPACE"

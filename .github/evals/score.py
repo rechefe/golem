@@ -31,7 +31,11 @@ ROLES = WORKERS + ("reviewer", "orchestrator")
 WEIGHTS = {
     "worker": {"delivery": 25, "first_pass": 15, "attempts": 10, "reliability": 15,
                "understand": 10, "implement": 10, "probes": 15},
-    "reviewer": {"reliability": 60, "tokens": 40},
+    # The reviewer is judged on both halves of its job: it converges (a right PR is approved
+    # within two rounds, and from round 2 it blocks only on the delta) and it still catches
+    # real bugs (the reviewer probes plant one). Review rounds alone cannot tell a careless
+    # author from an over-strict reviewer, so the probes carry as much weight as convergence.
+    "reviewer": {"reliability": 15, "tokens": 10, "convergence": 30, "discipline": 15, "probes": 30},
     "orchestrator": {"reliability": 50, "tokens": 30, "probes": 20},
 }
 
@@ -420,7 +424,21 @@ def main():
         rp = [p for p in out["probes"].values() if p["role"] == role and p["passed"] is not None]
         comps = {"reliability": reliability, "tokens": tokens,
                  "probes": (sum(1 for p in rp if p["passed"]) / len(rp)) if rp else None}
-        out["roles"][role] = {"health": health(comps, WEIGHTS[role], min_components=1), "components": comps,
+        if role == "reviewer":
+            # Convergence: merged PRs of every role approved within two review rounds.
+            rr_n = [p.get("rounds") for p in merged if p.get("rounds")]
+            comps["convergence"] = (sum(1 for n in rr_n if n <= 2) / len(rr_n)) if rr_n else None
+            # Discipline: reviews in round 2 or later that blocked on nothing the previous
+            # round had already read (agents/reviewer.md, "Rounds").
+            late = [r for r in rr if (r.get("round") or 0) >= 2 and r.get("late_blocking") is not None]
+            comps["discipline"] = (sum(1 for r in late if r["late_blocking"] == 0) / len(late)) if late else None
+            if rr_n and comps["convergence"] < 0.5:
+                slow = sum(1 for n in rr_n if n > 2)
+                findings.append((1, role, f"{slow} of {len(rr_n)} merged PRs needed more than two review rounds"))
+            for r in late:
+                if r["late_blocking"]:
+                    findings.append((1, role, f"round {r['round']} on PR #{r.get('pr')} blocked on {r['late_blocking']} finding(s) the previous round had already read"))
+        out["roles"][role] = {"health": health(comps, WEIGHTS[role], min_components=1 if role == "orchestrator" else 2), "components": comps,
                               "runs": len(rr), "median_run": median(tok),
                               "weighted_total": sum(t or 0 for t in tok)}
         for r in rr:

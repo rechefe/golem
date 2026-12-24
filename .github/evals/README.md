@@ -47,7 +47,7 @@ and writes, per role, a health score from 0 to
 | Role | Components (points) |
 |---|---|
 | spec, designer, verifier | delivery: merged PRs against stuck and blocked issues (25); first-pass review: PRs approved in one round (15); mean attempts per merged issue (10); run reliability: runs that ended `success` without hitting the turn limit (15); understanding tokens against budget (10); tokens per merged PR against budget (10); probes passed (15) |
-| reviewer | runs that returned a verdict (60); tokens per run against budget (40) |
+| reviewer | merged PRs approved within two review rounds (30); the reviewer probes: a planted bug blocked in round 1 and in a round-2 delta, and a round 2 that fixed its blocker approved despite leftover nits (30); round-2+ reviews that blocked on nothing the previous round had already read (15); runs that returned a verdict (15); tokens per run against budget (10) |
 | orchestrator | runs that finished cleanly (50); tokens per run against budget (30); probes passed (20) |
 
 A component with no data in the window is left out and the rest are rescaled; a worker
