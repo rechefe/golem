@@ -19240,170 +19240,170 @@ module golem_hst (
     wire _149;
     wire _155;
     wire pmem_we_0;
-    wire [7:0] _168;
-    wire [1:0] _172;
-    wire _173;
-    wire _171;
+    wire [7:0] _169;
+    wire [1:0] _173;
     wire _174;
-    wire [7:0] _180;
+    wire _172;
+    wire _175;
     wire [7:0] _181;
     wire [7:0] _182;
     wire [7:0] _183;
     wire [7:0] _184;
+    wire [7:0] _185;
     wire [7:0] _2;
     reg [7:0] pmem_hi_byte;
-    wire [15:0] _185;
-    wire _191;
-    wire [6:0] _187;
-    wire _188;
+    wire [15:0] _186;
+    wire _192;
+    wire [6:0] _188;
     wire _189;
+    wire _190;
     wire host_rx_pop_3;
-    wire _197;
-    wire [6:0] _193;
-    wire _194;
+    wire _198;
+    wire [6:0] _194;
     wire _195;
+    wire _196;
     wire host_rx_pop_2;
-    wire _203;
-    wire [6:0] _199;
-    wire _200;
+    wire _204;
+    wire [6:0] _200;
     wire _201;
+    wire _202;
     wire host_rx_pop_1;
-    wire _209;
-    wire [6:0] _205;
-    wire _206;
-    wire read_commit;
+    wire _210;
+    wire [6:0] _206;
     wire _207;
+    wire read_commit;
+    wire _208;
     wire host_rx_pop_0;
-    wire [1:0] _214;
-    wire _215;
-    wire [6:0] _211;
-    wire _212;
+    wire [1:0] _215;
+    wire _216;
+    wire [6:0] _212;
     wire _213;
+    wire _214;
     wire host_tx_push_3;
-    wire _221;
-    wire [6:0] _217;
-    wire _218;
+    wire _222;
+    wire [6:0] _218;
     wire _219;
+    wire _220;
     wire host_tx_push_2;
-    wire _227;
-    wire [6:0] _223;
-    wire _224;
+    wire _228;
+    wire [6:0] _224;
     wire _225;
+    wire _226;
     wire host_tx_push_1;
-    wire _233;
-    wire [6:0] _229;
-    wire _230;
+    wire _234;
+    wire [6:0] _230;
     wire _231;
+    wire _232;
     wire host_tx_push_0;
-    wire [1:0] _245;
-    wire _246;
-    wire _242;
-    wire _243;
-    wire _239;
-    wire _240;
-    wire _244;
+    wire [1:0] _246;
     wire _247;
-    wire [7:0] _248;
+    wire _243;
+    wire _244;
+    wire _240;
+    wire _241;
+    wire _245;
+    wire _248;
     wire [7:0] _249;
     wire [7:0] _250;
     wire [7:0] _251;
     wire [7:0] _252;
+    wire [7:0] _253;
     wire [7:0] _13;
     reg [7:0] tx_byte2;
-    wire _264;
-    wire _260;
-    wire _261;
-    wire _257;
-    wire _258;
-    wire _262;
     wire _265;
-    wire [7:0] _266;
+    wire _261;
+    wire _262;
+    wire _258;
+    wire _259;
+    wire _263;
+    wire _266;
     wire [7:0] _267;
     wire [7:0] _268;
     wire [7:0] _269;
     wire [7:0] _270;
+    wire [7:0] _271;
     wire [7:0] _14;
     reg [7:0] tx_byte1;
-    wire _282;
-    wire _278;
-    wire _279;
-    wire _275;
-    wire _276;
-    wire _280;
     wire _283;
-    wire [7:0] _284;
+    wire _279;
+    wire _280;
+    wire _276;
+    wire _277;
+    wire _281;
+    wire _284;
     wire [7:0] _285;
     wire [7:0] _286;
     wire [7:0] _287;
     wire [7:0] _288;
+    wire [7:0] _289;
     wire [7:0] _15;
     reg [7:0] tx_byte0;
-    wire [31:0] _289;
-    wire [3:0] _294;
-    wire [3:0] _293;
-    wire [6:0] _290;
-    wire _291;
-    wire _292;
+    wire [31:0] _290;
     wire [3:0] _295;
-    wire [3:0] _300;
-    wire [6:0] _296;
-    wire _297;
-    wire _298;
+    wire [3:0] _294;
+    wire [6:0] _291;
+    wire _292;
+    wire _293;
+    wire [3:0] _296;
     wire [3:0] _301;
-    wire [3:0] _306;
-    wire [6:0] _302;
-    wire _303;
-    wire _304;
+    wire [6:0] _297;
+    wire _298;
+    wire _299;
+    wire [3:0] _302;
     wire [3:0] _307;
-    wire [3:0] _312;
-    wire [6:0] _308;
-    wire _309;
-    wire _310;
+    wire [6:0] _303;
+    wire _304;
+    wire _305;
+    wire [3:0] _308;
     wire [3:0] _313;
-    wire [6:0] _314;
-    wire _315;
+    wire [6:0] _309;
+    wire _310;
+    wire _311;
+    wire [3:0] _314;
+    wire [6:0] _315;
     wire _316;
-    wire [7:0] _318;
-    wire [6:0] _341;
-    wire _342;
+    wire _317;
+    wire [7:0] _319;
+    wire [6:0] _342;
     wire _343;
-    wire [6:0] _338;
-    wire _339;
-    wire _340;
     wire _344;
-    wire [6:0] _333;
-    wire _334;
-    wire _335;
-    wire [6:0] _330;
-    wire _331;
-    wire _332;
-    wire _336;
-    wire [2:0] _327;
-    wire [2:0] _326;
-    wire _328;
-    wire [6:0] _322;
-    wire _323;
-    wire _324;
-    wire [6:0] _319;
-    wire _320;
-    wire _321;
-    wire _325;
-    wire _329;
-    wire _337;
+    wire [6:0] _339;
+    wire _340;
+    wire _341;
     wire _345;
+    wire [6:0] _334;
+    wire _335;
+    wire _336;
+    wire [6:0] _331;
+    wire _332;
+    wire _333;
+    wire _337;
+    wire [2:0] _328;
+    wire [2:0] _327;
+    wire _329;
+    wire [6:0] _323;
+    wire _324;
+    wire _325;
+    wire [6:0] _320;
+    wire _321;
+    wire _322;
+    wire _326;
+    wire _330;
+    wire _338;
+    wire _346;
     wire cfg_we_0;
-    wire _380;
-    wire _376;
+    wire _381;
     wire _377;
-    wire _370;
-    wire _371;
-    wire _364;
-    wire _365;
-    wire _359;
-    wire _360;
-    wire _366;
-    wire _372;
     wire _378;
+    wire _371;
+    wire _372;
+    wire _365;
+    wire _366;
+    wire _360;
+    wire _361;
+    wire _367;
+    wire _373;
+    wire _379;
     reg attn_0;
     wire _829;
     wire _828;
@@ -19422,23 +19422,23 @@ module golem_hst (
     wire [7:0] _808;
     wire [7:0] _807;
     wire [7:0] _806;
-    wire [31:0] _430;
+    wire [31:0] _431;
     wire [31:0] _29;
-    wire [31:0] _432;
+    wire [31:0] _433;
     wire [31:0] _30;
-    reg [31:0] _431;
+    reg [31:0] _432;
     wire [31:0] _32;
-    wire [31:0] _446;
+    wire [31:0] _447;
     wire [31:0] _33;
-    reg [31:0] _445;
+    reg [31:0] _446;
     wire [31:0] _35;
-    wire [31:0] _460;
+    wire [31:0] _461;
     wire [31:0] _36;
-    reg [31:0] _459;
+    reg [31:0] _460;
     wire [31:0] _38;
-    wire [31:0] _474;
+    wire [31:0] _475;
     wire [31:0] _39;
-    reg [31:0] _473;
+    reg [31:0] _474;
     wire _801;
     wire [31:0] _802;
     wire _799;
@@ -19447,316 +19447,315 @@ module golem_hst (
     wire [31:0] _804;
     wire [7:0] _805;
     reg [7:0] _809;
-    wire _465;
-    wire _462;
+    wire _466;
     wire _463;
+    wire _464;
     wire capture_3;
-    wire _467;
+    wire _468;
     reg capture_prev_3;
-    wire _451;
-    wire _448;
+    wire _452;
     wire _449;
+    wire _450;
     wire capture_2;
-    wire _453;
+    wire _454;
     reg capture_prev_2;
-    wire _437;
-    wire _434;
+    wire _438;
     wire _435;
+    wire _436;
     wire capture_1;
-    wire _439;
+    wire _440;
     reg capture_prev_1;
-    wire _423;
-    wire _408;
+    wire _424;
     wire _409;
+    wire _410;
     wire capture_0;
-    wire _425;
+    wire _426;
     reg capture_prev_0;
     wire _793;
     wire _794;
     wire _795;
     wire [7:0] _820;
-    reg [7:0] _791;
-    wire [7:0] _487;
     wire [7:0] _488;
-    wire [6:0] _484;
-    wire _485;
-    wire [7:0] _486;
-    wire _416;
-    wire [1:0] _417;
-    wire [1:0] _414;
-    wire _412;
+    wire [7:0] _489;
+    wire [6:0] _485;
+    wire _486;
+    wire [7:0] _487;
+    wire _417;
     wire [1:0] _418;
+    wire [1:0] _415;
+    wire _413;
     wire [1:0] _419;
-    wire [1:0] _421;
-    wire [1:0] _475;
+    wire [1:0] _420;
+    wire [1:0] _422;
     wire [1:0] _476;
-    wire [1:0] _478;
+    wire [1:0] _477;
+    wire [1:0] _479;
     wire [1:0] _40;
     reg [1:0] win_idx;
-    wire _482;
-    wire _480;
     wire _483;
-    wire [7:0] _489;
+    wire _481;
+    wire _484;
     wire [7:0] _490;
     wire [7:0] _491;
     wire [7:0] _492;
     wire [7:0] _493;
+    wire [7:0] _494;
     wire [7:0] _41;
     reg [7:0] pmem_ptr_reg;
-    wire [7:0] _656;
-    wire [7:0] _654;
-    wire [7:0] _652;
-    wire [7:0] _650;
-    wire [6:0] _494;
-    wire _495;
-    wire [7:0] _496;
+    wire [7:0] _657;
+    wire [7:0] _655;
+    wire [7:0] _653;
+    wire [7:0] _651;
+    wire [6:0] _495;
+    wire _496;
     wire [7:0] _497;
     wire [7:0] _498;
     wire [7:0] _499;
     wire [7:0] _500;
+    wire [7:0] _501;
     wire [7:0] _42;
     reg [7:0] attn_mask_reg;
-    wire _519;
-    wire [6:0] _516;
-    wire _517;
-    wire _518;
     wire _520;
+    wire [6:0] _517;
+    wire _518;
+    wire _519;
     wire _521;
-    wire _513;
-    wire _514;
-    wire _509;
-    wire _510;
-    wire _505;
-    wire _506;
-    wire _502;
-    wire _503;
-    wire _507;
-    wire _511;
-    wire _515;
     wire _522;
-    wire _43;
-    reg _355;
-    wire _545;
-    wire _543;
-    wire _544;
-    wire _546;
-    wire _547;
-    wire _539;
-    wire _537;
-    wire _540;
-    wire _534;
-    wire _532;
-    wire _535;
-    wire _529;
-    wire _527;
-    wire _530;
-    wire _525;
+    wire _514;
+    wire _515;
+    wire _510;
+    wire _511;
+    wire _506;
+    wire _507;
+    wire _503;
+    wire _504;
+    wire _508;
+    wire _512;
+    wire _516;
     wire _523;
-    wire _526;
-    wire _531;
-    wire _536;
-    wire _541;
+    wire _43;
+    reg _356;
+    wire _546;
+    wire _544;
+    wire _545;
+    wire _547;
     wire _548;
+    wire _540;
+    wire _538;
+    wire _541;
+    wire _535;
+    wire _533;
+    wire _536;
+    wire _530;
+    wire _528;
+    wire _531;
+    wire _526;
+    wire _524;
+    wire _527;
+    wire _532;
+    wire _537;
+    wire _542;
+    wire _549;
     wire _44;
-    reg _363;
-    wire _567;
-    wire _565;
-    wire _566;
+    reg _364;
     wire _568;
+    wire _566;
+    wire _567;
     wire _569;
-    wire [3:0] _46;
-    wire _561;
-    wire _562;
-    wire [3:0] _48;
-    wire _557;
-    wire _558;
-    wire [3:0] _50;
-    wire _553;
-    wire _554;
-    wire [3:0] _52;
-    wire _550;
-    wire _551;
-    wire _555;
-    wire _559;
-    wire _563;
     wire _570;
+    wire [3:0] _46;
+    wire _562;
+    wire _563;
+    wire [3:0] _48;
+    wire _558;
+    wire _559;
+    wire [3:0] _50;
+    wire _554;
+    wire _555;
+    wire [3:0] _52;
+    wire _551;
+    wire _552;
+    wire _556;
+    wire _560;
+    wire _564;
+    wire _571;
     wire _53;
-    reg _369;
-    wire _577;
-    wire _575;
-    wire _576;
+    reg _370;
     wire _578;
+    wire _576;
+    wire _577;
     wire _579;
-    wire _572;
-    wire _573;
     wire _580;
+    wire _573;
+    wire _574;
+    wire _581;
     wire _54;
-    reg _375;
-    wire [3:0] _644;
-    wire [7:0] _645;
+    reg _376;
+    wire [3:0] _645;
+    wire [7:0] _646;
     wire [7:0] _56;
-    wire [3:0] _583;
-    wire [6:0] _581;
-    wire _582;
     wire [3:0] _584;
+    wire [6:0] _582;
+    wire _583;
     wire [3:0] _585;
     wire [3:0] _586;
     wire [3:0] _587;
     wire [3:0] _588;
+    wire [3:0] _589;
     wire [3:0] _57;
     reg [3:0] srst_reg;
-    wire [7:0] _642;
-    wire [3:0] _591;
-    wire [6:0] _589;
-    wire _590;
+    wire [7:0] _643;
     wire [3:0] _592;
+    wire [6:0] _590;
+    wire _591;
+    wire [3:0] _593;
     wire _142;
     wire _137;
     wire data_commit;
     wire write_commit;
-    wire [3:0] _593;
     wire [3:0] _594;
     wire [3:0] _595;
     wire [3:0] _596;
+    wire [3:0] _597;
     wire [3:0] _58;
     reg [3:0] run_reg;
-    wire [7:0] _640;
+    wire [7:0] _641;
     wire [3:0] _60;
     wire [3:0] _62;
-    wire [7:0] _638;
+    wire [7:0] _639;
     wire _64;
     wire _66;
+    wire _637;
     wire _636;
     wire _635;
-    wire _634;
     wire [3:0] _68;
-    wire _633;
-    wire [7:0] _637;
+    wire _634;
+    wire [7:0] _638;
     wire [3:0] _70;
     wire [3:0] _72;
-    wire [7:0] _631;
+    wire [7:0] _632;
     wire _74;
     wire _76;
+    wire _630;
     wire _629;
     wire _628;
-    wire _627;
     wire [3:0] _78;
-    wire _626;
-    wire [7:0] _630;
+    wire _627;
+    wire [7:0] _631;
     wire [3:0] _80;
     wire [3:0] _82;
-    wire [7:0] _624;
+    wire [7:0] _625;
     wire _84;
     wire _86;
+    wire _623;
     wire _622;
     wire _621;
-    wire _620;
     wire [3:0] _88;
-    wire _619;
-    wire [7:0] _623;
+    wire _620;
+    wire [7:0] _624;
     wire [3:0] _90;
     wire [3:0] _92;
-    wire [7:0] _617;
+    wire [7:0] _618;
     wire _94;
     wire _96;
+    wire _616;
     wire _615;
     wire _614;
-    wire _613;
     wire [3:0] _98;
-    wire _612;
-    wire [7:0] _616;
-    wire [7:0] _603;
-    reg [7:0] _756;
-    wire [7:0] _757;
+    wire _613;
+    wire [7:0] _617;
+    wire [7:0] _604;
+    reg [7:0] live_byte;
+    wire [7:0] _758;
     wire [7:0] _99;
     reg [7:0] read_byte;
     reg commit_prev;
     wire [7:0] _792;
-    wire _788;
     wire _789;
+    wire _790;
     wire [6:0] _145;
-    wire [6:0] _405;
-    wire [6:0] _402;
-    wire [6:0] _403;
-    wire _398;
-    wire _399;
-    wire _395;
-    wire _396;
-    wire _400;
-    wire _390;
-    wire _391;
-    wire _387;
-    wire _388;
-    wire _392;
-    wire _385;
-    wire _393;
-    wire _401;
-    wire [6:0] _404;
     wire [6:0] _406;
-    wire [6:0] _758;
+    wire [6:0] _403;
+    wire [6:0] _404;
+    wire _399;
+    wire _400;
+    wire _396;
+    wire _397;
+    wire _401;
+    wire _391;
+    wire _392;
+    wire _388;
+    wire _389;
+    wire _393;
+    wire _386;
+    wire _394;
+    wire _402;
+    wire [6:0] _405;
+    wire [6:0] _407;
     wire [6:0] _759;
     wire [6:0] _760;
+    wire [6:0] _761;
     wire [6:0] _100;
     reg [6:0] addr;
-    wire _785;
     wire _786;
-    wire _790;
+    wire _787;
+    wire _791;
     wire [7:0] _821;
     wire _822;
-    wire [2:0] _782;
+    wire [2:0] _783;
     wire [2:0] out_bitpos;
     reg _830;
     wire _102;
-    wire [7:0] _761;
     wire [7:0] _762;
+    wire [7:0] _763;
     wire [7:0] _103;
     reg [7:0] shift;
-    wire [6:0] _178;
+    wire [6:0] _179;
     wire [7:0] new_shift;
-    wire _382;
     wire _383;
-    wire _763;
+    wire _384;
     wire _764;
     wire _765;
+    wire _766;
     wire _104;
     reg dir;
-    wire _780;
-    wire _775;
+    wire _781;
+    wire _776;
     wire [2:0] _130;
-    wire [2:0] _766;
     wire [2:0] _767;
-    wire [2:0] _769;
+    wire [2:0] _768;
     wire [2:0] _770;
-    wire [2:0] _772;
+    wire [2:0] _771;
+    wire [2:0] _773;
     wire [2:0] _105;
     reg [2:0] bitcnt;
     wire _133;
     wire commit_now;
-    wire _776;
+    wire _777;
     reg sck_prev;
     wire _127;
     wire _107;
+    wire _109;
     wire gnd;
-    wire _773;
     wire _774;
-    wire _108;
+    wire _775;
+    wire _110;
     reg link_live;
     wire _117;
     wire _122;
     wire _123;
     wire is_sample;
-    wire _777;
-    wire _165;
+    wire _778;
+    wire _166;
     wire vdd;
-    wire _110;
     wire _112;
     reg csn_prev;
     wire transfer_start;
-    wire _778;
+    wire _779;
     wire _113;
     reg is_cmd;
     wire _115;
-    wire _779;
+    wire _780;
     wire force_zero;
     wire _831;
     reg miso_0;
@@ -19770,199 +19769,199 @@ module golem_hst (
     assign _149 = write_commit & _148;
     assign _155 = _149 & _154;
     assign pmem_we_0 = _155 & _161;
-    assign _168 = 8'b00000000;
-    assign _172 = 2'b00;
-    assign _173 = win_idx == _172;
-    assign _171 = addr == _147;
-    assign _174 = _171 & _173;
-    assign _180 = _174 ? new_shift : pmem_hi_byte;
-    assign _181 = write_commit ? _180 : pmem_hi_byte;
-    assign _182 = commit_now ? _181 : pmem_hi_byte;
-    assign _183 = is_sample ? _182 : pmem_hi_byte;
-    assign _184 = transfer_start ? pmem_hi_byte : _183;
-    assign _2 = _184;
+    assign _169 = 8'b00000000;
+    assign _173 = 2'b00;
+    assign _174 = win_idx == _173;
+    assign _172 = addr == _147;
+    assign _175 = _172 & _174;
+    assign _181 = _175 ? new_shift : pmem_hi_byte;
+    assign _182 = write_commit ? _181 : pmem_hi_byte;
+    assign _183 = commit_now ? _182 : pmem_hi_byte;
+    assign _184 = is_sample ? _183 : pmem_hi_byte;
+    assign _185 = transfer_start ? pmem_hi_byte : _184;
+    assign _2 = _185;
     always @(posedge _112) begin
-        if (_110)
-            pmem_hi_byte <= _168;
+        if (_109)
+            pmem_hi_byte <= _169;
         else
             pmem_hi_byte <= _2;
     end
-    assign _185 = { pmem_hi_byte,
+    assign _186 = { pmem_hi_byte,
                     new_shift };
-    assign _191 = win_idx == _172;
-    assign _187 = 7'b1111011;
-    assign _188 = addr == _187;
-    assign _189 = read_commit & _188;
-    assign host_rx_pop_3 = _189 & _191;
-    assign _197 = win_idx == _172;
-    assign _193 = 7'b1111010;
-    assign _194 = addr == _193;
-    assign _195 = read_commit & _194;
-    assign host_rx_pop_2 = _195 & _197;
-    assign _203 = win_idx == _172;
-    assign _199 = 7'b1111001;
-    assign _200 = addr == _199;
-    assign _201 = read_commit & _200;
-    assign host_rx_pop_1 = _201 & _203;
-    assign _209 = win_idx == _172;
-    assign _205 = 7'b1111000;
-    assign _206 = addr == _205;
+    assign _192 = win_idx == _173;
+    assign _188 = 7'b1111011;
+    assign _189 = addr == _188;
+    assign _190 = read_commit & _189;
+    assign host_rx_pop_3 = _190 & _192;
+    assign _198 = win_idx == _173;
+    assign _194 = 7'b1111010;
+    assign _195 = addr == _194;
+    assign _196 = read_commit & _195;
+    assign host_rx_pop_2 = _196 & _198;
+    assign _204 = win_idx == _173;
+    assign _200 = 7'b1111001;
+    assign _201 = addr == _200;
+    assign _202 = read_commit & _201;
+    assign host_rx_pop_1 = _202 & _204;
+    assign _210 = win_idx == _173;
+    assign _206 = 7'b1111000;
+    assign _207 = addr == _206;
     assign read_commit = data_commit & dir;
-    assign _207 = read_commit & _206;
-    assign host_rx_pop_0 = _207 & _209;
-    assign _214 = 2'b11;
-    assign _215 = win_idx == _214;
-    assign _211 = 7'b1110111;
-    assign _212 = addr == _211;
-    assign _213 = write_commit & _212;
-    assign host_tx_push_3 = _213 & _215;
-    assign _221 = win_idx == _214;
-    assign _217 = 7'b1110110;
-    assign _218 = addr == _217;
-    assign _219 = write_commit & _218;
-    assign host_tx_push_2 = _219 & _221;
-    assign _227 = win_idx == _214;
-    assign _223 = 7'b1110101;
-    assign _224 = addr == _223;
-    assign _225 = write_commit & _224;
-    assign host_tx_push_1 = _225 & _227;
-    assign _233 = win_idx == _214;
-    assign _229 = 7'b1110100;
-    assign _230 = addr == _229;
-    assign _231 = write_commit & _230;
-    assign host_tx_push_0 = _231 & _233;
-    assign _245 = 2'b10;
-    assign _246 = win_idx == _245;
-    assign _242 = _211 < addr;
-    assign _243 = ~ _242;
-    assign _239 = addr < _229;
-    assign _240 = ~ _239;
-    assign _244 = _240 & _243;
-    assign _247 = _244 & _246;
-    assign _248 = _247 ? new_shift : tx_byte2;
-    assign _249 = write_commit ? _248 : tx_byte2;
-    assign _250 = commit_now ? _249 : tx_byte2;
-    assign _251 = is_sample ? _250 : tx_byte2;
-    assign _252 = transfer_start ? tx_byte2 : _251;
-    assign _13 = _252;
+    assign _208 = read_commit & _207;
+    assign host_rx_pop_0 = _208 & _210;
+    assign _215 = 2'b11;
+    assign _216 = win_idx == _215;
+    assign _212 = 7'b1110111;
+    assign _213 = addr == _212;
+    assign _214 = write_commit & _213;
+    assign host_tx_push_3 = _214 & _216;
+    assign _222 = win_idx == _215;
+    assign _218 = 7'b1110110;
+    assign _219 = addr == _218;
+    assign _220 = write_commit & _219;
+    assign host_tx_push_2 = _220 & _222;
+    assign _228 = win_idx == _215;
+    assign _224 = 7'b1110101;
+    assign _225 = addr == _224;
+    assign _226 = write_commit & _225;
+    assign host_tx_push_1 = _226 & _228;
+    assign _234 = win_idx == _215;
+    assign _230 = 7'b1110100;
+    assign _231 = addr == _230;
+    assign _232 = write_commit & _231;
+    assign host_tx_push_0 = _232 & _234;
+    assign _246 = 2'b10;
+    assign _247 = win_idx == _246;
+    assign _243 = _212 < addr;
+    assign _244 = ~ _243;
+    assign _240 = addr < _230;
+    assign _241 = ~ _240;
+    assign _245 = _241 & _244;
+    assign _248 = _245 & _247;
+    assign _249 = _248 ? new_shift : tx_byte2;
+    assign _250 = write_commit ? _249 : tx_byte2;
+    assign _251 = commit_now ? _250 : tx_byte2;
+    assign _252 = is_sample ? _251 : tx_byte2;
+    assign _253 = transfer_start ? tx_byte2 : _252;
+    assign _13 = _253;
     always @(posedge _112) begin
-        if (_110)
-            tx_byte2 <= _168;
+        if (_109)
+            tx_byte2 <= _169;
         else
             tx_byte2 <= _13;
     end
-    assign _264 = win_idx == _153;
-    assign _260 = _211 < addr;
-    assign _261 = ~ _260;
-    assign _257 = addr < _229;
-    assign _258 = ~ _257;
-    assign _262 = _258 & _261;
-    assign _265 = _262 & _264;
-    assign _266 = _265 ? new_shift : tx_byte1;
-    assign _267 = write_commit ? _266 : tx_byte1;
-    assign _268 = commit_now ? _267 : tx_byte1;
-    assign _269 = is_sample ? _268 : tx_byte1;
-    assign _270 = transfer_start ? tx_byte1 : _269;
-    assign _14 = _270;
+    assign _265 = win_idx == _153;
+    assign _261 = _212 < addr;
+    assign _262 = ~ _261;
+    assign _258 = addr < _230;
+    assign _259 = ~ _258;
+    assign _263 = _259 & _262;
+    assign _266 = _263 & _265;
+    assign _267 = _266 ? new_shift : tx_byte1;
+    assign _268 = write_commit ? _267 : tx_byte1;
+    assign _269 = commit_now ? _268 : tx_byte1;
+    assign _270 = is_sample ? _269 : tx_byte1;
+    assign _271 = transfer_start ? tx_byte1 : _270;
+    assign _14 = _271;
     always @(posedge _112) begin
-        if (_110)
-            tx_byte1 <= _168;
+        if (_109)
+            tx_byte1 <= _169;
         else
             tx_byte1 <= _14;
     end
-    assign _282 = win_idx == _172;
-    assign _278 = _211 < addr;
-    assign _279 = ~ _278;
-    assign _275 = addr < _229;
-    assign _276 = ~ _275;
-    assign _280 = _276 & _279;
-    assign _283 = _280 & _282;
-    assign _284 = _283 ? new_shift : tx_byte0;
-    assign _285 = write_commit ? _284 : tx_byte0;
-    assign _286 = commit_now ? _285 : tx_byte0;
-    assign _287 = is_sample ? _286 : tx_byte0;
-    assign _288 = transfer_start ? tx_byte0 : _287;
-    assign _15 = _288;
+    assign _283 = win_idx == _173;
+    assign _279 = _212 < addr;
+    assign _280 = ~ _279;
+    assign _276 = addr < _230;
+    assign _277 = ~ _276;
+    assign _281 = _277 & _280;
+    assign _284 = _281 & _283;
+    assign _285 = _284 ? new_shift : tx_byte0;
+    assign _286 = write_commit ? _285 : tx_byte0;
+    assign _287 = commit_now ? _286 : tx_byte0;
+    assign _288 = is_sample ? _287 : tx_byte0;
+    assign _289 = transfer_start ? tx_byte0 : _288;
+    assign _15 = _289;
     always @(posedge _112) begin
-        if (_110)
-            tx_byte0 <= _168;
+        if (_109)
+            tx_byte0 <= _169;
         else
             tx_byte0 <= _15;
     end
-    assign _289 = { tx_byte0,
+    assign _290 = { tx_byte0,
                     tx_byte1,
                     tx_byte2,
                     new_shift };
-    assign _294 = new_shift[3:0];
-    assign _293 = 4'b0000;
-    assign _290 = 7'b0011011;
-    assign _291 = addr == _290;
-    assign _292 = write_commit & _291;
-    assign _295 = _292 ? _294 : _293;
-    assign _300 = new_shift[3:0];
-    assign _296 = 7'b0011010;
-    assign _297 = addr == _296;
-    assign _298 = write_commit & _297;
-    assign _301 = _298 ? _300 : _293;
-    assign _306 = new_shift[3:0];
-    assign _302 = 7'b0011001;
-    assign _303 = addr == _302;
-    assign _304 = write_commit & _303;
-    assign _307 = _304 ? _306 : _293;
-    assign _312 = new_shift[3:0];
-    assign _308 = 7'b0011000;
-    assign _309 = addr == _308;
-    assign _310 = write_commit & _309;
-    assign _313 = _310 ? _312 : _293;
-    assign _314 = 7'b0010010;
-    assign _315 = addr == _314;
-    assign _316 = write_commit & _315;
-    assign _318 = _316 ? new_shift : _168;
-    assign _341 = 7'b1101111;
-    assign _342 = _341 < addr;
-    assign _343 = ~ _342;
-    assign _338 = 7'b1010000;
-    assign _339 = addr < _338;
-    assign _340 = ~ _339;
-    assign _344 = _340 & _343;
-    assign _333 = 7'b1000110;
-    assign _334 = _333 < addr;
-    assign _335 = ~ _334;
-    assign _330 = 7'b1000000;
-    assign _331 = addr < _330;
-    assign _332 = ~ _331;
-    assign _336 = _332 & _335;
-    assign _327 = 3'b110;
-    assign _326 = addr[2:0];
-    assign _328 = _326 < _327;
-    assign _322 = 7'b0111111;
-    assign _323 = _322 < addr;
-    assign _324 = ~ _323;
-    assign _319 = 7'b0100000;
-    assign _320 = addr < _319;
-    assign _321 = ~ _320;
-    assign _325 = _321 & _324;
-    assign _329 = _325 & _328;
-    assign _337 = _329 | _336;
-    assign _345 = _337 | _344;
-    assign cfg_we_0 = write_commit & _345;
-    assign _380 = 1'b0;
-    assign _376 = attn_mask_reg[3:3];
-    assign _377 = _375 & _376;
-    assign _370 = attn_mask_reg[2:2];
-    assign _371 = _369 & _370;
-    assign _364 = attn_mask_reg[1:1];
-    assign _365 = _363 & _364;
-    assign _359 = attn_mask_reg[0:0];
-    assign _360 = _355 & _359;
-    assign _366 = _360 | _365;
-    assign _372 = _366 | _371;
-    assign _378 = _372 | _377;
+    assign _295 = new_shift[3:0];
+    assign _294 = 4'b0000;
+    assign _291 = 7'b0011011;
+    assign _292 = addr == _291;
+    assign _293 = write_commit & _292;
+    assign _296 = _293 ? _295 : _294;
+    assign _301 = new_shift[3:0];
+    assign _297 = 7'b0011010;
+    assign _298 = addr == _297;
+    assign _299 = write_commit & _298;
+    assign _302 = _299 ? _301 : _294;
+    assign _307 = new_shift[3:0];
+    assign _303 = 7'b0011001;
+    assign _304 = addr == _303;
+    assign _305 = write_commit & _304;
+    assign _308 = _305 ? _307 : _294;
+    assign _313 = new_shift[3:0];
+    assign _309 = 7'b0011000;
+    assign _310 = addr == _309;
+    assign _311 = write_commit & _310;
+    assign _314 = _311 ? _313 : _294;
+    assign _315 = 7'b0010010;
+    assign _316 = addr == _315;
+    assign _317 = write_commit & _316;
+    assign _319 = _317 ? new_shift : _169;
+    assign _342 = 7'b1101111;
+    assign _343 = _342 < addr;
+    assign _344 = ~ _343;
+    assign _339 = 7'b1010000;
+    assign _340 = addr < _339;
+    assign _341 = ~ _340;
+    assign _345 = _341 & _344;
+    assign _334 = 7'b1000110;
+    assign _335 = _334 < addr;
+    assign _336 = ~ _335;
+    assign _331 = 7'b1000000;
+    assign _332 = addr < _331;
+    assign _333 = ~ _332;
+    assign _337 = _333 & _336;
+    assign _328 = 3'b110;
+    assign _327 = addr[2:0];
+    assign _329 = _327 < _328;
+    assign _323 = 7'b0111111;
+    assign _324 = _323 < addr;
+    assign _325 = ~ _324;
+    assign _320 = 7'b0100000;
+    assign _321 = addr < _320;
+    assign _322 = ~ _321;
+    assign _326 = _322 & _325;
+    assign _330 = _326 & _329;
+    assign _338 = _330 | _337;
+    assign _346 = _338 | _345;
+    assign cfg_we_0 = write_commit & _346;
+    assign _381 = 1'b0;
+    assign _377 = attn_mask_reg[3:3];
+    assign _378 = _376 & _377;
+    assign _371 = attn_mask_reg[2:2];
+    assign _372 = _370 & _371;
+    assign _365 = attn_mask_reg[1:1];
+    assign _366 = _364 & _365;
+    assign _360 = attn_mask_reg[0:0];
+    assign _361 = _356 & _360;
+    assign _367 = _361 | _366;
+    assign _373 = _367 | _372;
+    assign _379 = _373 | _378;
     always @(posedge _112) begin
-        if (_110)
-            attn_0 <= _380;
+        if (_109)
+            attn_0 <= _381;
         else
-            attn_0 <= _378;
+            attn_0 <= _379;
     end
     assign _829 = _821[7:7];
     assign _828 = _821[6:6];
@@ -19971,59 +19970,59 @@ module golem_hst (
     assign _825 = _821[3:3];
     assign _824 = _821[2:2];
     assign _823 = _821[1:1];
-    assign _815 = addr == _193;
+    assign _815 = addr == _194;
     assign _816 = _815 ? _35 : _38;
-    assign _813 = addr == _199;
+    assign _813 = addr == _200;
     assign _817 = _813 ? _32 : _816;
-    assign _811 = addr == _205;
+    assign _811 = addr == _206;
     assign _818 = _811 ? _29 : _817;
     assign _819 = _818[31:24];
     assign _808 = _804[7:0];
     assign _807 = _804[15:8];
     assign _806 = _804[23:16];
-    assign _430 = 32'b00000000000000000000000000000000;
+    assign _431 = 32'b00000000000000000000000000000000;
     assign _29 = host_rx_data_s0;
-    assign _432 = capture_prev_0 ? _29 : _431;
-    assign _30 = _432;
+    assign _433 = capture_prev_0 ? _29 : _432;
+    assign _30 = _433;
     always @(posedge _112) begin
-        if (_110)
-            _431 <= _430;
+        if (_109)
+            _432 <= _431;
         else
-            _431 <= _30;
+            _432 <= _30;
     end
     assign _32 = host_rx_data_s1;
-    assign _446 = capture_prev_1 ? _32 : _445;
-    assign _33 = _446;
+    assign _447 = capture_prev_1 ? _32 : _446;
+    assign _33 = _447;
     always @(posedge _112) begin
-        if (_110)
-            _445 <= _430;
+        if (_109)
+            _446 <= _431;
         else
-            _445 <= _33;
+            _446 <= _33;
     end
     assign _35 = host_rx_data_s2;
-    assign _460 = capture_prev_2 ? _35 : _459;
-    assign _36 = _460;
+    assign _461 = capture_prev_2 ? _35 : _460;
+    assign _36 = _461;
     always @(posedge _112) begin
-        if (_110)
-            _459 <= _430;
+        if (_109)
+            _460 <= _431;
         else
-            _459 <= _36;
+            _460 <= _36;
     end
     assign _38 = host_rx_data_s3;
-    assign _474 = capture_prev_3 ? _38 : _473;
-    assign _39 = _474;
+    assign _475 = capture_prev_3 ? _38 : _474;
+    assign _39 = _475;
     always @(posedge _112) begin
-        if (_110)
-            _473 <= _430;
+        if (_109)
+            _474 <= _431;
         else
-            _473 <= _39;
+            _474 <= _39;
     end
-    assign _801 = addr == _193;
-    assign _802 = _801 ? _459 : _473;
-    assign _799 = addr == _199;
-    assign _803 = _799 ? _445 : _802;
-    assign _797 = addr == _205;
-    assign _804 = _797 ? _431 : _803;
+    assign _801 = addr == _194;
+    assign _802 = _801 ? _460 : _474;
+    assign _799 = addr == _200;
+    assign _803 = _799 ? _446 : _802;
+    assign _797 = addr == _206;
+    assign _804 = _797 ? _432 : _803;
     assign _805 = _804[31:24];
     always @* begin
         case (win_idx)
@@ -20037,901 +20036,641 @@ module golem_hst (
             _809 <= _808;
         endcase
     end
-    assign _465 = _421 == _172;
-    assign _462 = _406 == _187;
-    assign _463 = _383 & _462;
-    assign capture_3 = _463 & _465;
-    assign _467 = capture_3 & commit_now;
+    assign _466 = _422 == _173;
+    assign _463 = _407 == _188;
+    assign _464 = _384 & _463;
+    assign capture_3 = _464 & _466;
+    assign _468 = capture_3 & commit_now;
     always @(posedge _112) begin
-        if (_110)
-            capture_prev_3 <= _380;
+        if (_109)
+            capture_prev_3 <= _381;
         else
-            capture_prev_3 <= _467;
+            capture_prev_3 <= _468;
     end
-    assign _451 = _421 == _172;
-    assign _448 = _406 == _193;
-    assign _449 = _383 & _448;
-    assign capture_2 = _449 & _451;
-    assign _453 = capture_2 & commit_now;
+    assign _452 = _422 == _173;
+    assign _449 = _407 == _194;
+    assign _450 = _384 & _449;
+    assign capture_2 = _450 & _452;
+    assign _454 = capture_2 & commit_now;
     always @(posedge _112) begin
-        if (_110)
-            capture_prev_2 <= _380;
+        if (_109)
+            capture_prev_2 <= _381;
         else
-            capture_prev_2 <= _453;
+            capture_prev_2 <= _454;
     end
-    assign _437 = _421 == _172;
-    assign _434 = _406 == _199;
-    assign _435 = _383 & _434;
-    assign capture_1 = _435 & _437;
-    assign _439 = capture_1 & commit_now;
+    assign _438 = _422 == _173;
+    assign _435 = _407 == _200;
+    assign _436 = _384 & _435;
+    assign capture_1 = _436 & _438;
+    assign _440 = capture_1 & commit_now;
     always @(posedge _112) begin
-        if (_110)
-            capture_prev_1 <= _380;
+        if (_109)
+            capture_prev_1 <= _381;
         else
-            capture_prev_1 <= _439;
+            capture_prev_1 <= _440;
     end
-    assign _423 = _421 == _172;
-    assign _408 = _406 == _205;
-    assign _409 = _383 & _408;
-    assign capture_0 = _409 & _423;
-    assign _425 = capture_0 & commit_now;
+    assign _424 = _422 == _173;
+    assign _409 = _407 == _206;
+    assign _410 = _384 & _409;
+    assign capture_0 = _410 & _424;
+    assign _426 = capture_0 & commit_now;
     always @(posedge _112) begin
-        if (_110)
-            capture_prev_0 <= _380;
+        if (_109)
+            capture_prev_0 <= _381;
         else
-            capture_prev_0 <= _425;
+            capture_prev_0 <= _426;
     end
     assign _793 = capture_prev_0 | capture_prev_1;
     assign _794 = _793 | capture_prev_2;
     assign _795 = _794 | capture_prev_3;
     assign _820 = _795 ? _819 : _809;
-    always @* begin
-        case (addr)
-        0:
-            _791 <= _603;
-        1:
-            _791 <= _168;
-        2:
-            _791 <= _168;
-        3:
-            _791 <= _168;
-        4:
-            _791 <= _168;
-        5:
-            _791 <= _168;
-        6:
-            _791 <= _168;
-        7:
-            _791 <= _168;
-        8:
-            _791 <= _616;
-        9:
-            _791 <= _617;
-        10:
-            _791 <= _623;
-        11:
-            _791 <= _624;
-        12:
-            _791 <= _630;
-        13:
-            _791 <= _631;
-        14:
-            _791 <= _637;
-        15:
-            _791 <= _638;
-        16:
-            _791 <= _640;
-        17:
-            _791 <= _642;
-        18:
-            _791 <= _56;
-        19:
-            _791 <= _645;
-        20:
-            _791 <= attn_mask_reg;
-        21:
-            _791 <= _168;
-        22:
-            _791 <= _168;
-        23:
-            _791 <= _168;
-        24:
-            _791 <= _650;
-        25:
-            _791 <= _652;
-        26:
-            _791 <= _654;
-        27:
-            _791 <= _656;
-        28:
-            _791 <= _168;
-        29:
-            _791 <= _168;
-        30:
-            _791 <= _168;
-        31:
-            _791 <= _168;
-        32:
-            _791 <= _168;
-        33:
-            _791 <= _168;
-        34:
-            _791 <= _168;
-        35:
-            _791 <= _168;
-        36:
-            _791 <= _168;
-        37:
-            _791 <= _168;
-        38:
-            _791 <= _168;
-        39:
-            _791 <= _168;
-        40:
-            _791 <= _168;
-        41:
-            _791 <= _168;
-        42:
-            _791 <= _168;
-        43:
-            _791 <= _168;
-        44:
-            _791 <= _168;
-        45:
-            _791 <= _168;
-        46:
-            _791 <= _168;
-        47:
-            _791 <= _168;
-        48:
-            _791 <= _168;
-        49:
-            _791 <= _168;
-        50:
-            _791 <= _168;
-        51:
-            _791 <= _168;
-        52:
-            _791 <= _168;
-        53:
-            _791 <= _168;
-        54:
-            _791 <= _168;
-        55:
-            _791 <= _168;
-        56:
-            _791 <= _168;
-        57:
-            _791 <= _168;
-        58:
-            _791 <= _168;
-        59:
-            _791 <= _168;
-        60:
-            _791 <= _168;
-        61:
-            _791 <= _168;
-        62:
-            _791 <= _168;
-        63:
-            _791 <= _168;
-        64:
-            _791 <= _168;
-        65:
-            _791 <= _168;
-        66:
-            _791 <= _168;
-        67:
-            _791 <= _168;
-        68:
-            _791 <= _168;
-        69:
-            _791 <= _168;
-        70:
-            _791 <= _168;
-        71:
-            _791 <= _168;
-        72:
-            _791 <= _168;
-        73:
-            _791 <= _168;
-        74:
-            _791 <= _168;
-        75:
-            _791 <= _168;
-        76:
-            _791 <= _168;
-        77:
-            _791 <= _168;
-        78:
-            _791 <= _168;
-        79:
-            _791 <= _168;
-        80:
-            _791 <= _168;
-        81:
-            _791 <= _168;
-        82:
-            _791 <= _168;
-        83:
-            _791 <= _168;
-        84:
-            _791 <= _168;
-        85:
-            _791 <= _168;
-        86:
-            _791 <= _168;
-        87:
-            _791 <= _168;
-        88:
-            _791 <= _168;
-        89:
-            _791 <= _168;
-        90:
-            _791 <= _168;
-        91:
-            _791 <= _168;
-        92:
-            _791 <= _168;
-        93:
-            _791 <= _168;
-        94:
-            _791 <= _168;
-        95:
-            _791 <= _168;
-        96:
-            _791 <= _168;
-        97:
-            _791 <= _168;
-        98:
-            _791 <= _168;
-        99:
-            _791 <= _168;
-        100:
-            _791 <= _168;
-        101:
-            _791 <= _168;
-        102:
-            _791 <= _168;
-        103:
-            _791 <= _168;
-        104:
-            _791 <= _168;
-        105:
-            _791 <= _168;
-        106:
-            _791 <= _168;
-        107:
-            _791 <= _168;
-        108:
-            _791 <= _168;
-        109:
-            _791 <= _168;
-        110:
-            _791 <= _168;
-        111:
-            _791 <= _168;
-        112:
-            _791 <= pmem_ptr_reg;
-        113:
-            _791 <= _168;
-        114:
-            _791 <= _168;
-        115:
-            _791 <= _168;
-        116:
-            _791 <= _168;
-        117:
-            _791 <= _168;
-        118:
-            _791 <= _168;
-        119:
-            _791 <= _168;
-        120:
-            _791 <= _168;
-        121:
-            _791 <= _168;
-        122:
-            _791 <= _168;
-        123:
-            _791 <= _168;
-        124:
-            _791 <= _168;
-        125:
-            _791 <= _168;
-        126:
-            _791 <= _168;
-        default:
-            _791 <= _168;
-        endcase
-    end
-    assign _487 = 8'b00000001;
-    assign _488 = pmem_ptr_reg + _487;
-    assign _484 = 7'b1110000;
-    assign _485 = addr == _484;
-    assign _486 = _485 ? new_shift : pmem_ptr_reg;
-    assign _416 = _414[0:0];
-    assign _417 = { gnd,
-                    _416 };
-    assign _414 = win_idx + _153;
-    assign _412 = addr == _147;
-    assign _418 = _412 ? _417 : _414;
-    assign _419 = _401 ? _418 : _172;
-    assign _421 = is_cmd ? _172 : _419;
-    assign _475 = commit_now ? _421 : win_idx;
-    assign _476 = is_sample ? _475 : win_idx;
-    assign _478 = transfer_start ? _172 : _476;
-    assign _40 = _478;
+    assign _488 = 8'b00000001;
+    assign _489 = pmem_ptr_reg + _488;
+    assign _485 = 7'b1110000;
+    assign _486 = addr == _485;
+    assign _487 = _486 ? new_shift : pmem_ptr_reg;
+    assign _417 = _415[0:0];
+    assign _418 = { gnd,
+                    _417 };
+    assign _415 = win_idx + _153;
+    assign _413 = addr == _147;
+    assign _419 = _413 ? _418 : _415;
+    assign _420 = _402 ? _419 : _173;
+    assign _422 = is_cmd ? _173 : _420;
+    assign _476 = commit_now ? _422 : win_idx;
+    assign _477 = is_sample ? _476 : win_idx;
+    assign _479 = transfer_start ? _173 : _477;
+    assign _40 = _479;
     always @(posedge _112) begin
-        if (_110)
-            win_idx <= _172;
+        if (_109)
+            win_idx <= _173;
         else
             win_idx <= _40;
     end
-    assign _482 = win_idx == _153;
-    assign _480 = addr == _147;
-    assign _483 = _480 & _482;
-    assign _489 = _483 ? _488 : _486;
-    assign _490 = write_commit ? _489 : pmem_ptr_reg;
-    assign _491 = commit_now ? _490 : pmem_ptr_reg;
-    assign _492 = is_sample ? _491 : pmem_ptr_reg;
-    assign _493 = transfer_start ? pmem_ptr_reg : _492;
-    assign _41 = _493;
+    assign _483 = win_idx == _153;
+    assign _481 = addr == _147;
+    assign _484 = _481 & _483;
+    assign _490 = _484 ? _489 : _487;
+    assign _491 = write_commit ? _490 : pmem_ptr_reg;
+    assign _492 = commit_now ? _491 : pmem_ptr_reg;
+    assign _493 = is_sample ? _492 : pmem_ptr_reg;
+    assign _494 = transfer_start ? pmem_ptr_reg : _493;
+    assign _41 = _494;
     always @(posedge _112) begin
-        if (_110)
-            pmem_ptr_reg <= _168;
+        if (_109)
+            pmem_ptr_reg <= _169;
         else
             pmem_ptr_reg <= _41;
     end
-    assign _656 = { _293,
+    assign _657 = { _294,
                     _46 };
-    assign _654 = { _293,
+    assign _655 = { _294,
                     _48 };
-    assign _652 = { _293,
+    assign _653 = { _294,
                     _50 };
-    assign _650 = { _293,
+    assign _651 = { _294,
                     _52 };
-    assign _494 = 7'b0010100;
-    assign _495 = addr == _494;
-    assign _496 = _495 ? new_shift : attn_mask_reg;
-    assign _497 = write_commit ? _496 : attn_mask_reg;
-    assign _498 = commit_now ? _497 : attn_mask_reg;
-    assign _499 = is_sample ? _498 : attn_mask_reg;
-    assign _500 = transfer_start ? attn_mask_reg : _499;
-    assign _42 = _500;
+    assign _495 = 7'b0010100;
+    assign _496 = addr == _495;
+    assign _497 = _496 ? new_shift : attn_mask_reg;
+    assign _498 = write_commit ? _497 : attn_mask_reg;
+    assign _499 = commit_now ? _498 : attn_mask_reg;
+    assign _500 = is_sample ? _499 : attn_mask_reg;
+    assign _501 = transfer_start ? attn_mask_reg : _500;
+    assign _42 = _501;
     always @(posedge _112) begin
-        if (_110)
-            attn_mask_reg <= _168;
+        if (_109)
+            attn_mask_reg <= _169;
         else
             attn_mask_reg <= _42;
     end
-    assign _519 = new_shift[0:0];
-    assign _516 = 7'b0010011;
-    assign _517 = addr == _516;
-    assign _518 = write_commit & _517;
-    assign _520 = _518 & _519;
-    assign _521 = _520 ? gnd : _355;
-    assign _513 = _62 == _293;
-    assign _514 = ~ _513;
-    assign _509 = _72 == _293;
-    assign _510 = ~ _509;
-    assign _505 = _82 == _293;
-    assign _506 = ~ _505;
-    assign _502 = _92 == _293;
-    assign _503 = ~ _502;
-    assign _507 = _503 | _506;
-    assign _511 = _507 | _510;
-    assign _515 = _511 | _514;
-    assign _522 = _515 ? vdd : _521;
-    assign _43 = _522;
+    assign _520 = new_shift[0:0];
+    assign _517 = 7'b0010011;
+    assign _518 = addr == _517;
+    assign _519 = write_commit & _518;
+    assign _521 = _519 & _520;
+    assign _522 = _521 ? gnd : _356;
+    assign _514 = _62 == _294;
+    assign _515 = ~ _514;
+    assign _510 = _72 == _294;
+    assign _511 = ~ _510;
+    assign _506 = _82 == _294;
+    assign _507 = ~ _506;
+    assign _503 = _92 == _294;
+    assign _504 = ~ _503;
+    assign _508 = _504 | _507;
+    assign _512 = _508 | _511;
+    assign _516 = _512 | _515;
+    assign _523 = _516 ? vdd : _522;
+    assign _43 = _523;
     always @(posedge _112) begin
-        if (_110)
-            _355 <= _380;
+        if (_109)
+            _356 <= _381;
         else
-            _355 <= _43;
+            _356 <= _43;
     end
-    assign _545 = new_shift[1:1];
-    assign _543 = addr == _516;
-    assign _544 = write_commit & _543;
-    assign _546 = _544 & _545;
-    assign _547 = _546 ? gnd : _363;
-    assign _539 = _60 == _293;
-    assign _537 = run_reg[3:3];
-    assign _540 = _537 & _539;
-    assign _534 = _70 == _293;
-    assign _532 = run_reg[2:2];
-    assign _535 = _532 & _534;
-    assign _529 = _80 == _293;
-    assign _527 = run_reg[1:1];
-    assign _530 = _527 & _529;
-    assign _525 = _90 == _293;
-    assign _523 = run_reg[0:0];
-    assign _526 = _523 & _525;
-    assign _531 = _526 | _530;
-    assign _536 = _531 | _535;
-    assign _541 = _536 | _540;
-    assign _548 = _541 ? vdd : _547;
-    assign _44 = _548;
+    assign _546 = new_shift[1:1];
+    assign _544 = addr == _517;
+    assign _545 = write_commit & _544;
+    assign _547 = _545 & _546;
+    assign _548 = _547 ? gnd : _364;
+    assign _540 = _60 == _294;
+    assign _538 = run_reg[3:3];
+    assign _541 = _538 & _540;
+    assign _535 = _70 == _294;
+    assign _533 = run_reg[2:2];
+    assign _536 = _533 & _535;
+    assign _530 = _80 == _294;
+    assign _528 = run_reg[1:1];
+    assign _531 = _528 & _530;
+    assign _526 = _90 == _294;
+    assign _524 = run_reg[0:0];
+    assign _527 = _524 & _526;
+    assign _532 = _527 | _531;
+    assign _537 = _532 | _536;
+    assign _542 = _537 | _541;
+    assign _549 = _542 ? vdd : _548;
+    assign _44 = _549;
     always @(posedge _112) begin
-        if (_110)
-            _363 <= _380;
+        if (_109)
+            _364 <= _381;
         else
-            _363 <= _44;
+            _364 <= _44;
     end
-    assign _567 = new_shift[2:2];
-    assign _565 = addr == _516;
-    assign _566 = write_commit & _565;
-    assign _568 = _566 & _567;
-    assign _569 = _568 ? gnd : _369;
+    assign _568 = new_shift[2:2];
+    assign _566 = addr == _517;
+    assign _567 = write_commit & _566;
+    assign _569 = _567 & _568;
+    assign _570 = _569 ? gnd : _370;
     assign _46 = fifo_err_s3;
-    assign _561 = _46 == _293;
-    assign _562 = ~ _561;
+    assign _562 = _46 == _294;
+    assign _563 = ~ _562;
     assign _48 = fifo_err_s2;
-    assign _557 = _48 == _293;
-    assign _558 = ~ _557;
+    assign _558 = _48 == _294;
+    assign _559 = ~ _558;
     assign _50 = fifo_err_s1;
-    assign _553 = _50 == _293;
-    assign _554 = ~ _553;
+    assign _554 = _50 == _294;
+    assign _555 = ~ _554;
     assign _52 = fifo_err_s0;
-    assign _550 = _52 == _293;
-    assign _551 = ~ _550;
-    assign _555 = _551 | _554;
-    assign _559 = _555 | _558;
-    assign _563 = _559 | _562;
-    assign _570 = _563 ? vdd : _569;
-    assign _53 = _570;
+    assign _551 = _52 == _294;
+    assign _552 = ~ _551;
+    assign _556 = _552 | _555;
+    assign _560 = _556 | _559;
+    assign _564 = _560 | _563;
+    assign _571 = _564 ? vdd : _570;
+    assign _53 = _571;
     always @(posedge _112) begin
-        if (_110)
-            _369 <= _380;
+        if (_109)
+            _370 <= _381;
         else
-            _369 <= _53;
+            _370 <= _53;
     end
-    assign _577 = new_shift[3:3];
-    assign _575 = addr == _516;
-    assign _576 = write_commit & _575;
-    assign _578 = _576 & _577;
-    assign _579 = _578 ? gnd : _375;
-    assign _572 = _56 == _168;
-    assign _573 = ~ _572;
-    assign _580 = _573 ? vdd : _579;
-    assign _54 = _580;
+    assign _578 = new_shift[3:3];
+    assign _576 = addr == _517;
+    assign _577 = write_commit & _576;
+    assign _579 = _577 & _578;
+    assign _580 = _579 ? gnd : _376;
+    assign _573 = _56 == _169;
+    assign _574 = ~ _573;
+    assign _581 = _574 ? vdd : _580;
+    assign _54 = _581;
     always @(posedge _112) begin
-        if (_110)
-            _375 <= _380;
+        if (_109)
+            _376 <= _381;
         else
-            _375 <= _54;
+            _376 <= _54;
     end
-    assign _644 = { _375,
-                    _369,
-                    _363,
-                    _355 };
-    assign _645 = { _293,
-                    _644 };
+    assign _645 = { _376,
+                    _370,
+                    _364,
+                    _356 };
+    assign _646 = { _294,
+                    _645 };
     assign _56 = irq_flags;
-    assign _583 = new_shift[3:0];
-    assign _581 = 7'b0010001;
-    assign _582 = addr == _581;
-    assign _584 = _582 ? _583 : srst_reg;
-    assign _585 = write_commit ? _584 : srst_reg;
-    assign _586 = commit_now ? _585 : srst_reg;
-    assign _587 = is_sample ? _586 : srst_reg;
-    assign _588 = transfer_start ? srst_reg : _587;
-    assign _57 = _588;
+    assign _584 = new_shift[3:0];
+    assign _582 = 7'b0010001;
+    assign _583 = addr == _582;
+    assign _585 = _583 ? _584 : srst_reg;
+    assign _586 = write_commit ? _585 : srst_reg;
+    assign _587 = commit_now ? _586 : srst_reg;
+    assign _588 = is_sample ? _587 : srst_reg;
+    assign _589 = transfer_start ? srst_reg : _588;
+    assign _57 = _589;
     always @(posedge _112) begin
-        if (_110)
-            srst_reg <= _293;
+        if (_109)
+            srst_reg <= _294;
         else
             srst_reg <= _57;
     end
-    assign _642 = { _293,
+    assign _643 = { _294,
                     srst_reg };
-    assign _591 = new_shift[3:0];
-    assign _589 = 7'b0010000;
-    assign _590 = addr == _589;
-    assign _592 = _590 ? _591 : run_reg;
+    assign _592 = new_shift[3:0];
+    assign _590 = 7'b0010000;
+    assign _591 = addr == _590;
+    assign _593 = _591 ? _592 : run_reg;
     assign _142 = ~ dir;
     assign _137 = ~ is_cmd;
     assign data_commit = commit_now & _137;
     assign write_commit = data_commit & _142;
-    assign _593 = write_commit ? _592 : run_reg;
-    assign _594 = commit_now ? _593 : run_reg;
-    assign _595 = is_sample ? _594 : run_reg;
-    assign _596 = transfer_start ? run_reg : _595;
-    assign _58 = _596;
+    assign _594 = write_commit ? _593 : run_reg;
+    assign _595 = commit_now ? _594 : run_reg;
+    assign _596 = is_sample ? _595 : run_reg;
+    assign _597 = transfer_start ? run_reg : _596;
+    assign _58 = _597;
     always @(posedge _112) begin
-        if (_110)
-            run_reg <= _293;
+        if (_109)
+            run_reg <= _294;
         else
             run_reg <= _58;
     end
-    assign _640 = { _293,
+    assign _641 = { _294,
                     run_reg };
     assign _60 = tx_level_s3;
     assign _62 = rx_level_s3;
-    assign _638 = { _62,
+    assign _639 = { _62,
                     _60 };
     assign _64 = parked_s3;
     assign _66 = stalled_s3;
-    assign _636 = _68[0:0];
-    assign _635 = _68[1:1];
-    assign _634 = _68[2:2];
+    assign _637 = _68[0:0];
+    assign _636 = _68[1:1];
+    assign _635 = _68[2:2];
     assign _68 = stall_cause_s3;
-    assign _633 = _68[3:3];
-    assign _637 = { _172,
-                    _633,
+    assign _634 = _68[3:3];
+    assign _638 = { _173,
                     _634,
                     _635,
                     _636,
+                    _637,
                     _66,
                     _64 };
     assign _70 = tx_level_s2;
     assign _72 = rx_level_s2;
-    assign _631 = { _72,
+    assign _632 = { _72,
                     _70 };
     assign _74 = parked_s2;
     assign _76 = stalled_s2;
-    assign _629 = _78[0:0];
-    assign _628 = _78[1:1];
-    assign _627 = _78[2:2];
+    assign _630 = _78[0:0];
+    assign _629 = _78[1:1];
+    assign _628 = _78[2:2];
     assign _78 = stall_cause_s2;
-    assign _626 = _78[3:3];
-    assign _630 = { _172,
-                    _626,
+    assign _627 = _78[3:3];
+    assign _631 = { _173,
                     _627,
                     _628,
                     _629,
+                    _630,
                     _76,
                     _74 };
     assign _80 = tx_level_s1;
     assign _82 = rx_level_s1;
-    assign _624 = { _82,
+    assign _625 = { _82,
                     _80 };
     assign _84 = parked_s1;
     assign _86 = stalled_s1;
-    assign _622 = _88[0:0];
-    assign _621 = _88[1:1];
-    assign _620 = _88[2:2];
+    assign _623 = _88[0:0];
+    assign _622 = _88[1:1];
+    assign _621 = _88[2:2];
     assign _88 = stall_cause_s1;
-    assign _619 = _88[3:3];
-    assign _623 = { _172,
-                    _619,
+    assign _620 = _88[3:3];
+    assign _624 = { _173,
                     _620,
                     _621,
                     _622,
+                    _623,
                     _86,
                     _84 };
     assign _90 = tx_level_s0;
     assign _92 = rx_level_s0;
-    assign _617 = { _92,
+    assign _618 = { _92,
                     _90 };
     assign _94 = parked_s0;
     assign _96 = stalled_s0;
-    assign _615 = _98[0:0];
-    assign _614 = _98[1:1];
-    assign _613 = _98[2:2];
+    assign _616 = _98[0:0];
+    assign _615 = _98[1:1];
+    assign _614 = _98[2:2];
     assign _98 = stall_cause_s0;
-    assign _612 = _98[3:3];
-    assign _616 = { _172,
-                    _612,
+    assign _613 = _98[3:3];
+    assign _617 = { _173,
                     _613,
                     _614,
                     _615,
+                    _616,
                     _96,
                     _94 };
-    assign _603 = 8'b01000111;
+    assign _604 = 8'b01000111;
     always @* begin
         case (addr)
         0:
-            _756 <= _603;
+            live_byte <= _604;
         1:
-            _756 <= _168;
+            live_byte <= _169;
         2:
-            _756 <= _168;
+            live_byte <= _169;
         3:
-            _756 <= _168;
+            live_byte <= _169;
         4:
-            _756 <= _168;
+            live_byte <= _169;
         5:
-            _756 <= _168;
+            live_byte <= _169;
         6:
-            _756 <= _168;
+            live_byte <= _169;
         7:
-            _756 <= _168;
+            live_byte <= _169;
         8:
-            _756 <= _616;
+            live_byte <= _617;
         9:
-            _756 <= _617;
+            live_byte <= _618;
         10:
-            _756 <= _623;
+            live_byte <= _624;
         11:
-            _756 <= _624;
+            live_byte <= _625;
         12:
-            _756 <= _630;
+            live_byte <= _631;
         13:
-            _756 <= _631;
+            live_byte <= _632;
         14:
-            _756 <= _637;
+            live_byte <= _638;
         15:
-            _756 <= _638;
+            live_byte <= _639;
         16:
-            _756 <= _640;
+            live_byte <= _641;
         17:
-            _756 <= _642;
+            live_byte <= _643;
         18:
-            _756 <= _56;
+            live_byte <= _56;
         19:
-            _756 <= _645;
+            live_byte <= _646;
         20:
-            _756 <= attn_mask_reg;
+            live_byte <= attn_mask_reg;
         21:
-            _756 <= _168;
+            live_byte <= _169;
         22:
-            _756 <= _168;
+            live_byte <= _169;
         23:
-            _756 <= _168;
+            live_byte <= _169;
         24:
-            _756 <= _650;
+            live_byte <= _651;
         25:
-            _756 <= _652;
+            live_byte <= _653;
         26:
-            _756 <= _654;
+            live_byte <= _655;
         27:
-            _756 <= _656;
+            live_byte <= _657;
         28:
-            _756 <= _168;
+            live_byte <= _169;
         29:
-            _756 <= _168;
+            live_byte <= _169;
         30:
-            _756 <= _168;
+            live_byte <= _169;
         31:
-            _756 <= _168;
+            live_byte <= _169;
         32:
-            _756 <= _168;
+            live_byte <= _169;
         33:
-            _756 <= _168;
+            live_byte <= _169;
         34:
-            _756 <= _168;
+            live_byte <= _169;
         35:
-            _756 <= _168;
+            live_byte <= _169;
         36:
-            _756 <= _168;
+            live_byte <= _169;
         37:
-            _756 <= _168;
+            live_byte <= _169;
         38:
-            _756 <= _168;
+            live_byte <= _169;
         39:
-            _756 <= _168;
+            live_byte <= _169;
         40:
-            _756 <= _168;
+            live_byte <= _169;
         41:
-            _756 <= _168;
+            live_byte <= _169;
         42:
-            _756 <= _168;
+            live_byte <= _169;
         43:
-            _756 <= _168;
+            live_byte <= _169;
         44:
-            _756 <= _168;
+            live_byte <= _169;
         45:
-            _756 <= _168;
+            live_byte <= _169;
         46:
-            _756 <= _168;
+            live_byte <= _169;
         47:
-            _756 <= _168;
+            live_byte <= _169;
         48:
-            _756 <= _168;
+            live_byte <= _169;
         49:
-            _756 <= _168;
+            live_byte <= _169;
         50:
-            _756 <= _168;
+            live_byte <= _169;
         51:
-            _756 <= _168;
+            live_byte <= _169;
         52:
-            _756 <= _168;
+            live_byte <= _169;
         53:
-            _756 <= _168;
+            live_byte <= _169;
         54:
-            _756 <= _168;
+            live_byte <= _169;
         55:
-            _756 <= _168;
+            live_byte <= _169;
         56:
-            _756 <= _168;
+            live_byte <= _169;
         57:
-            _756 <= _168;
+            live_byte <= _169;
         58:
-            _756 <= _168;
+            live_byte <= _169;
         59:
-            _756 <= _168;
+            live_byte <= _169;
         60:
-            _756 <= _168;
+            live_byte <= _169;
         61:
-            _756 <= _168;
+            live_byte <= _169;
         62:
-            _756 <= _168;
+            live_byte <= _169;
         63:
-            _756 <= _168;
+            live_byte <= _169;
         64:
-            _756 <= _168;
+            live_byte <= _169;
         65:
-            _756 <= _168;
+            live_byte <= _169;
         66:
-            _756 <= _168;
+            live_byte <= _169;
         67:
-            _756 <= _168;
+            live_byte <= _169;
         68:
-            _756 <= _168;
+            live_byte <= _169;
         69:
-            _756 <= _168;
+            live_byte <= _169;
         70:
-            _756 <= _168;
+            live_byte <= _169;
         71:
-            _756 <= _168;
+            live_byte <= _169;
         72:
-            _756 <= _168;
+            live_byte <= _169;
         73:
-            _756 <= _168;
+            live_byte <= _169;
         74:
-            _756 <= _168;
+            live_byte <= _169;
         75:
-            _756 <= _168;
+            live_byte <= _169;
         76:
-            _756 <= _168;
+            live_byte <= _169;
         77:
-            _756 <= _168;
+            live_byte <= _169;
         78:
-            _756 <= _168;
+            live_byte <= _169;
         79:
-            _756 <= _168;
+            live_byte <= _169;
         80:
-            _756 <= _168;
+            live_byte <= _169;
         81:
-            _756 <= _168;
+            live_byte <= _169;
         82:
-            _756 <= _168;
+            live_byte <= _169;
         83:
-            _756 <= _168;
+            live_byte <= _169;
         84:
-            _756 <= _168;
+            live_byte <= _169;
         85:
-            _756 <= _168;
+            live_byte <= _169;
         86:
-            _756 <= _168;
+            live_byte <= _169;
         87:
-            _756 <= _168;
+            live_byte <= _169;
         88:
-            _756 <= _168;
+            live_byte <= _169;
         89:
-            _756 <= _168;
+            live_byte <= _169;
         90:
-            _756 <= _168;
+            live_byte <= _169;
         91:
-            _756 <= _168;
+            live_byte <= _169;
         92:
-            _756 <= _168;
+            live_byte <= _169;
         93:
-            _756 <= _168;
+            live_byte <= _169;
         94:
-            _756 <= _168;
+            live_byte <= _169;
         95:
-            _756 <= _168;
+            live_byte <= _169;
         96:
-            _756 <= _168;
+            live_byte <= _169;
         97:
-            _756 <= _168;
+            live_byte <= _169;
         98:
-            _756 <= _168;
+            live_byte <= _169;
         99:
-            _756 <= _168;
+            live_byte <= _169;
         100:
-            _756 <= _168;
+            live_byte <= _169;
         101:
-            _756 <= _168;
+            live_byte <= _169;
         102:
-            _756 <= _168;
+            live_byte <= _169;
         103:
-            _756 <= _168;
+            live_byte <= _169;
         104:
-            _756 <= _168;
+            live_byte <= _169;
         105:
-            _756 <= _168;
+            live_byte <= _169;
         106:
-            _756 <= _168;
+            live_byte <= _169;
         107:
-            _756 <= _168;
+            live_byte <= _169;
         108:
-            _756 <= _168;
+            live_byte <= _169;
         109:
-            _756 <= _168;
+            live_byte <= _169;
         110:
-            _756 <= _168;
+            live_byte <= _169;
         111:
-            _756 <= _168;
+            live_byte <= _169;
         112:
-            _756 <= pmem_ptr_reg;
+            live_byte <= pmem_ptr_reg;
         113:
-            _756 <= _168;
+            live_byte <= _169;
         114:
-            _756 <= _168;
+            live_byte <= _169;
         115:
-            _756 <= _168;
+            live_byte <= _169;
         116:
-            _756 <= _168;
+            live_byte <= _169;
         117:
-            _756 <= _168;
+            live_byte <= _169;
         118:
-            _756 <= _168;
+            live_byte <= _169;
         119:
-            _756 <= _168;
+            live_byte <= _169;
         120:
-            _756 <= _168;
+            live_byte <= _169;
         121:
-            _756 <= _168;
+            live_byte <= _169;
         122:
-            _756 <= _168;
+            live_byte <= _169;
         123:
-            _756 <= _168;
+            live_byte <= _169;
         124:
-            _756 <= _168;
+            live_byte <= _169;
         125:
-            _756 <= _168;
+            live_byte <= _169;
         126:
-            _756 <= _168;
+            live_byte <= _169;
         default:
-            _756 <= _168;
+            live_byte <= _169;
         endcase
     end
-    assign _757 = commit_prev ? _756 : read_byte;
-    assign _99 = _757;
+    assign _758 = commit_prev ? live_byte : read_byte;
+    assign _99 = _758;
     always @(posedge _112) begin
-        if (_110)
-            read_byte <= _168;
+        if (_109)
+            read_byte <= _169;
         else
             read_byte <= _99;
     end
     always @(posedge _112) begin
-        if (_110)
-            commit_prev <= _380;
+        if (_109)
+            commit_prev <= _381;
         else
             commit_prev <= commit_now;
     end
-    assign _792 = commit_prev ? _791 : read_byte;
-    assign _788 = _187 < addr;
-    assign _789 = ~ _788;
+    assign _792 = commit_prev ? live_byte : read_byte;
+    assign _789 = _188 < addr;
+    assign _790 = ~ _789;
     assign _145 = 7'b0000000;
-    assign _405 = new_shift[6:0];
-    assign _402 = 7'b0000001;
-    assign _403 = addr + _402;
-    assign _398 = _187 < addr;
-    assign _399 = ~ _398;
-    assign _395 = addr < _205;
-    assign _396 = ~ _395;
-    assign _400 = _396 & _399;
-    assign _390 = _211 < addr;
-    assign _391 = ~ _390;
-    assign _387 = addr < _229;
-    assign _388 = ~ _387;
-    assign _392 = _388 & _391;
-    assign _385 = addr == _147;
-    assign _393 = _385 | _392;
-    assign _401 = _393 | _400;
-    assign _404 = _401 ? addr : _403;
-    assign _406 = is_cmd ? _405 : _404;
-    assign _758 = commit_now ? _406 : addr;
-    assign _759 = is_sample ? _758 : addr;
-    assign _760 = transfer_start ? addr : _759;
-    assign _100 = _760;
+    assign _406 = new_shift[6:0];
+    assign _403 = 7'b0000001;
+    assign _404 = addr + _403;
+    assign _399 = _188 < addr;
+    assign _400 = ~ _399;
+    assign _396 = addr < _206;
+    assign _397 = ~ _396;
+    assign _401 = _397 & _400;
+    assign _391 = _212 < addr;
+    assign _392 = ~ _391;
+    assign _388 = addr < _230;
+    assign _389 = ~ _388;
+    assign _393 = _389 & _392;
+    assign _386 = addr == _147;
+    assign _394 = _386 | _393;
+    assign _402 = _394 | _401;
+    assign _405 = _402 ? addr : _404;
+    assign _407 = is_cmd ? _406 : _405;
+    assign _759 = commit_now ? _407 : addr;
+    assign _760 = is_sample ? _759 : addr;
+    assign _761 = transfer_start ? addr : _760;
+    assign _100 = _761;
     always @(posedge _112) begin
-        if (_110)
+        if (_109)
             addr <= _145;
         else
             addr <= _100;
     end
-    assign _785 = addr < _205;
-    assign _786 = ~ _785;
-    assign _790 = _786 & _789;
-    assign _821 = _790 ? _820 : _792;
+    assign _786 = addr < _206;
+    assign _787 = ~ _786;
+    assign _791 = _787 & _790;
+    assign _821 = _791 ? _820 : _792;
     assign _822 = _821[0:0];
-    assign _782 = 3'b111;
-    assign out_bitpos = _782 - bitcnt;
+    assign _783 = 3'b111;
+    assign out_bitpos = _783 - bitcnt;
     always @* begin
         case (out_bitpos)
         0:
@@ -20953,97 +20692,94 @@ module golem_hst (
         endcase
     end
     assign _102 = mosi;
-    assign _761 = is_sample ? new_shift : shift;
-    assign _762 = transfer_start ? shift : _761;
-    assign _103 = _762;
+    assign _762 = is_sample ? new_shift : shift;
+    assign _763 = transfer_start ? shift : _762;
+    assign _103 = _763;
     always @(posedge _112) begin
-        if (_110)
-            shift <= _168;
+        if (_109)
+            shift <= _169;
         else
             shift <= _103;
     end
-    assign _178 = shift[6:0];
-    assign new_shift = { _178,
+    assign _179 = shift[6:0];
+    assign new_shift = { _179,
                          _102 };
-    assign _382 = new_shift[7:7];
-    assign _383 = is_cmd ? _382 : dir;
-    assign _763 = commit_now ? _383 : dir;
-    assign _764 = is_sample ? _763 : dir;
-    assign _765 = transfer_start ? dir : _764;
-    assign _104 = _765;
+    assign _383 = new_shift[7:7];
+    assign _384 = is_cmd ? _383 : dir;
+    assign _764 = commit_now ? _384 : dir;
+    assign _765 = is_sample ? _764 : dir;
+    assign _766 = transfer_start ? dir : _765;
+    assign _104 = _766;
     always @(posedge _112) begin
-        if (_110)
-            dir <= _380;
+        if (_109)
+            dir <= _381;
         else
             dir <= _104;
     end
-    assign _780 = ~ dir;
-    assign _775 = is_cmd ? gnd : is_cmd;
+    assign _781 = ~ dir;
+    assign _776 = is_cmd ? gnd : is_cmd;
     assign _130 = 3'b000;
-    assign _766 = 3'b001;
-    assign _767 = bitcnt + _766;
-    assign _769 = commit_now ? _130 : _767;
-    assign _770 = is_sample ? _769 : bitcnt;
-    assign _772 = transfer_start ? _130 : _770;
-    assign _105 = _772;
+    assign _767 = 3'b001;
+    assign _768 = bitcnt + _767;
+    assign _770 = commit_now ? _130 : _768;
+    assign _771 = is_sample ? _770 : bitcnt;
+    assign _773 = transfer_start ? _130 : _771;
+    assign _105 = _773;
     always @(posedge _112) begin
-        if (_110)
+        if (_109)
             bitcnt <= _130;
         else
             bitcnt <= _105;
     end
-    assign _133 = bitcnt == _782;
+    assign _133 = bitcnt == _783;
     assign commit_now = is_sample & _133;
-    assign _776 = commit_now ? _775 : is_cmd;
+    assign _777 = commit_now ? _776 : is_cmd;
     always @(posedge _112) begin
-        if (_110)
-            sck_prev <= _380;
+        if (_109)
+            sck_prev <= _381;
         else
             sck_prev <= _107;
     end
     assign _127 = ~ sck_prev;
     assign _107 = sck;
+    assign _109 = clear;
     assign gnd = 1'b0;
-    assign _773 = _115 ? gnd : link_live;
-    assign _774 = transfer_start ? vdd : _773;
-    assign _108 = _774;
+    assign _774 = _115 ? gnd : link_live;
+    assign _775 = transfer_start ? vdd : _774;
+    assign _110 = _775;
     always @(posedge _112) begin
-        if (_110)
-            link_live <= _380;
+        if (_109)
+            link_live <= _381;
         else
-            link_live <= _108;
+            link_live <= _110;
     end
     assign _117 = ~ _115;
     assign _122 = _117 & link_live;
     assign _123 = _122 & _107;
     assign is_sample = _123 & _127;
-    assign _777 = is_sample ? _776 : is_cmd;
-    assign _165 = ~ _115;
+    assign _778 = is_sample ? _777 : is_cmd;
+    assign _166 = ~ _115;
     assign vdd = 1'b1;
-    assign _110 = clear;
     assign _112 = clock;
     always @(posedge _112) begin
-        if (_110)
-            csn_prev <= vdd;
-        else
-            csn_prev <= _115;
+        csn_prev <= _115;
     end
-    assign transfer_start = csn_prev & _165;
-    assign _778 = transfer_start ? vdd : _777;
-    assign _113 = _778;
+    assign transfer_start = csn_prev & _166;
+    assign _779 = transfer_start ? vdd : _778;
+    assign _113 = _779;
     always @(posedge _112) begin
-        if (_110)
+        if (_109)
             is_cmd <= vdd;
         else
             is_cmd <= _113;
     end
     assign _115 = csn;
-    assign _779 = _115 | is_cmd;
-    assign force_zero = _779 | _780;
+    assign _780 = _115 | is_cmd;
+    assign force_zero = _780 | _781;
     assign _831 = force_zero ? gnd : _830;
     always @(posedge _112) begin
-        if (_110)
-            miso_0 <= _380;
+        if (_109)
+            miso_0 <= _381;
         else
             miso_0 <= _831;
     end
@@ -21054,12 +20790,12 @@ module golem_hst (
     assign cfg_addr = addr;
     assign cfg_wdata = new_shift;
     assign cfg_we = cfg_we_0;
-    assign irq_host_clr = _318;
-    assign fifo_err_clr_s0 = _313;
-    assign fifo_err_clr_s1 = _307;
-    assign fifo_err_clr_s2 = _301;
-    assign fifo_err_clr_s3 = _295;
-    assign host_tx_data = _289;
+    assign irq_host_clr = _319;
+    assign fifo_err_clr_s0 = _314;
+    assign fifo_err_clr_s1 = _308;
+    assign fifo_err_clr_s2 = _302;
+    assign fifo_err_clr_s3 = _296;
+    assign host_tx_data = _290;
     assign host_tx_push_s0 = host_tx_push_0;
     assign host_tx_push_s1 = host_tx_push_1;
     assign host_tx_push_s2 = host_tx_push_2;
@@ -21069,7 +20805,7 @@ module golem_hst (
     assign host_rx_pop_s2 = host_rx_pop_2;
     assign host_rx_pop_s3 = host_rx_pop_3;
     assign pmem_waddr = pmem_ptr_reg;
-    assign pmem_wdata = _185;
+    assign pmem_wdata = _186;
     assign pmem_we = pmem_we_0;
 
 endmodule

@@ -80,8 +80,10 @@ let reset sim =
   Cyclesim.cycle sim;
   Cyclesim.cycle sim;
   i.clear := Bits.gnd;
-  (* Settle csn_prev = 1 before any transfer, so the first [transfer_start] below is genuine
-     (HST-FRM-001) and not a spurious one off csn_prev's own reset value. *)
+  (* Two idle cycles before any transfer, the ordinary shape of a host that resets the chip and
+     then starts talking. The two HST-RST-001 tests at the end of this file drive the two traces
+     that have no gap at all: a clear with CSn falling in the very next cycle, and a clear with
+     CSn held low throughout. *)
   Cyclesim.cycle sim;
   Cyclesim.cycle sim
 ;;
@@ -453,6 +455,64 @@ let%expect_test "HST-RST-001/002: clear mid-transfer abandons it, and resets the
   [%expect {| (0 71) |}];
   print_s [%sexp (Bits.to_int !(o.run) : int), (Bits.to_int !(o.attn) : int)];
   [%expect {| (0 0) |}]
+;;
+
+(* HST-RST-001's two no-gap traces, one per direction of csn_prev's history. Both turn on
+   csn_prev carrying csn's *actual* previous value across a clear: a clear that rewrote it to
+   either constant passes one of these two and fails the other. *)
+
+let%expect_test "HST-RST-001: a clear with CSn held low begins no new transfer" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  let ob : _ Hst.O.t = outputs_before sim in
+  reset sim;
+  let probe () = Bits.to_int !(ob.cfg_we), Bits.to_int !(ob.cfg_addr) in
+  (* A write transfer in progress: its command byte committed, four bits of its data byte in. *)
+  i.csn := Bits.gnd;
+  step sim 4;
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 (write_cmd 0x14) in
+  for _ = 1 to 4 do
+    let (_ : int) = clock_bit sim ~i ~o ~half:4 1 in
+    ()
+  done;
+  (* clear = 1 during one cycle, sampled at edge e, with CSn still low - TOP-RST-001's Note
+     ("one pad-low cycle puts clear = 1 during one cycle"). *)
+  i.clear := Bits.vdd;
+  Cyclesim.cycle sim;
+  i.clear := Bits.gnd;
+  (* The host goes on clocking with CSn never rising - HST-RST-001's "even where the host goes on
+     clocking the remaining bits of a write byte with CSn still low" - here a whole would-be
+     command byte for a config address plus its data byte. No transfer has begun, so nothing of
+     it commits and no strobe is asserted (HST-RST-002's Acceptance at the ports): a design whose
+     csn_prev reset to 1 restarts bit numbering at edge e+1 and drives cfg_we = 1 here. *)
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 (write_cmd 0x20) in
+  let (_ : int), snap = clock_byte_watch sim ~i ~o ~half:4 ~probe 0x21 in
+  print_s [%sexp (snap : int * int)];
+  [%expect {| (0 0) |}];
+  (* Only now does the host raise CSn, and the first transfer after that reads ID correctly. *)
+  i.csn := Bits.vdd;
+  step sim 4;
+  let got = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x00) [ 0x00 ] in
+  print_s [%sexp (got : int list)];
+  [%expect {| (0 71) |}]
+;;
+
+let%expect_test "HST-RST-001: CSn falling in the cycle right after a clear starts a transfer" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  default_inputs i;
+  i.clear := Bits.vdd;
+  step sim 3;
+  (* clear's last cycle is e-1, with the link idle (csn = 1) through it; CSn falls during cycle e
+     itself, with no idle gap - HST-RST-001's "the first transfer after CSn next falls reads ID
+     correctly", which is also the very first transfer after power-on reset release. A design
+     whose csn_prev took the clear to 0 never sees this fall and drops the whole transfer. *)
+  i.clear := Bits.gnd;
+  let got = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x00) [ 0x00 ] in
+  print_s [%sexp (got : int list)];
+  [%expect {| (0 71) |}]
 ;;
 
 (* "wire run, srst, irq_flags and irq_host_clr to the real module" (issue #180): golem_seq_array

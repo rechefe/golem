@@ -136,12 +136,15 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
     [ i.host_rx_data_s0; i.host_rx_data_s1; i.host_rx_data_s2; i.host_rx_data_s3 ]
   in
   (* -- HST-FRM-001: transfer/sample-cycle bookkeeping. -- *)
-  (* [csn_prev] must reset to the idle level (1), not 0: otherwise a [clear] sampled while [csn]
-     already carries 0 (HST-RST-001's own Acceptance trace, "from any state") leaves [csn_prev] =
-     0 right after reset, so [transfer_start] never fires for as long as the host holds [CSn] low
-     through that reset - the first transfer after [clear] is dropped with no byte ever
-     committing. *)
-  let csn_prev = reg (Reg_spec.override spec ~clear_to:vdd) i.csn -- "csn_prev" in
+  (* [csn_prev] carries [csn]'s value during the previous cycle and takes no [clear]: HST-RST-001
+     puts the begin condition on [CSn]'s own history - "no new transfer begins until the host
+     raises CSn - whatever CSn and SCK were doing when clear arrived" - so a [clear] must not
+     rewrite that history in either direction. A [clear] sampled at edge `e` with the link idle
+     ([csn] = 1 during cycle `e-1`) and the host dropping CSn during cycle `e` leaves
+     [csn_prev] = 1, so that genuine transfer start fires; the same [clear] with [CSn] held low
+     ([csn] = 0 during `e-1`) leaves [csn_prev] = 0, so the abandoned transfer cannot resume as
+     a fresh one. Clearing this register to either constant breaks one of those two traces. *)
+  let csn_prev = reg (Reg_spec.create ~clock:i.clock ()) i.csn -- "csn_prev" in
   let sck_prev = reg spec i.sck -- "sck_prev" in
   let transfer_start = (csn_prev &: ~:(i.csn)) -- "transfer_start" in
   (* [link_live]: this module's own state, not a spec register. It is 1 only from a genuine
@@ -271,6 +274,11 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   in
   let read_cases = List.init 128 ~f:classify in
   let read_value a = mux a read_cases in
+  (* The byte the currently addressed register holds *during this cycle*. Bound once: both the
+     HST-RDL-003 capture below and [selected_byte]'s live bypass further down need it, and
+     Hardcaml elaborates a second [read_value addr_cur] as a second 128-way mux tree rather than
+     sharing this one. *)
+  let live_byte = (read_value addr_cur) -- "live_byte" in
   (* -- HST-FIO-002: the RXD<s> capture condition, stated once over the unified next-state. -- *)
   let capture s = (dir_next &: is_rxd addr_next s &: (win_next ==:. 0)) -- sprintf "capture_%d" s in
   (* [commit_prev]/[capture_prev] land on the byte-commit edge itself: [commit_now] (and
@@ -364,7 +372,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
       (* -- HST-RDL-003: capture the addressed register / RXD<s> word at cycle E itself, one
          edge after [commit_now]/[capture] - see [commit_prev]'s comment above. [addr_cur] has
          already advanced to the byte that is about to be read by the time this fires. -- *)
-    ; when_ commit_prev [ read_byte <-- read_value addr_cur ]
+    ; when_ commit_prev [ read_byte <-- live_byte ]
     ; proc
         (List.init 4 ~f:(fun s ->
            when_
@@ -431,7 +439,6 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
      not-yet-updated register for that one cycle; every other bit of the byte is read after
      [read_byte]/[rxd_word] have caught up, so it always comes from the captured, held copy
      (HST-RDL-003's "one capture cycle per byte"). *)
-  let live_byte = read_value addr_cur in
   let host_rx_data_sel =
     mux2
       (is_rxd addr_cur 0)
