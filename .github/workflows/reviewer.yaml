@@ -213,6 +213,67 @@ jobs:
           path: pr-head
           persist-credentials: false
 
+      # Which round this is, and what changed since the last verdict, so the reviewer can
+      # converge (agents/reviewer.md, "Rounds"): from round 2 it blocks only on the previous
+      # round's findings and on the delta. Rounds of an earlier PR the issue continues count
+      # toward the chain round. Any failure here leaves round 1, the full review.
+      - name: Review context
+        id: ctx
+        if: steps.pr.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ steps.pr.outputs.number }}
+          HEAD: ${{ steps.pr.outputs.sha }}
+          ISSUE: ${{ steps.pr.outputs.issue }}
+        run: |
+          set -uo pipefail
+          R="$GITHUB_REPOSITORY"
+          verdicts() {  # "<count> <last sha> <last verdict>" over a PR's commits, oldest first
+            # Only verdicts posted after this PR opened: a commit the branch inherited from an
+            # earlier PR keeps that PR's statuses, which are not this PR's rounds.
+            local n=0 last="" lastv="" s v opened
+            opened=$(gh api "repos/$R/pulls/$1" --jq .created_at) || return 1
+            for s in $(gh api "repos/$R/pulls/$1/commits?per_page=100" --paginate --jq '.[].sha'); do
+              v=$(gh api "repos/$R/commits/$s/statuses?per_page=100" \
+                    --jq "[.[] | select(.context == \"reviewer\" and .created_at >= \"$opened\" and (.description == \"Approved\" or .description == \"Changes requested\"))][0].description // empty")
+              [ -n "$v" ] && { n=$((n + 1)); last=$s; lastv=$v; }
+            done
+            echo "$n ${last:--} ${lastv// /_}"
+          }
+          out=$(verdicts "$N") || exit 1
+          read -r done_n last lastv <<<"$out"
+          round=$((done_n + 1)); chain=$round; prev=""
+          if [ -n "$ISSUE" ]; then
+            # The title or the body's first line, where agents/orchestrator.md puts it.
+            prev=$(gh api "repos/$R/issues/$ISSUE" --jq '(.title + "\n" + ((.body // "") | split("\n")[0]))' \
+                   | grep -oiE 'continu[a-z]* (from )?(pr )?#[0-9]+' | head -n1 | grep -oE '[0-9]+$' || true)
+            if [ -n "$prev" ] && [ "$prev" != "$N" ] && gh api "repos/$R/pulls/$prev" >/dev/null 2>&1; then
+              pout=$(verdicts "$prev") && read -r pn _ _ <<<"$pout" && chain=$((round + ${pn:-0}))
+            else
+              prev=""
+            fi
+          fi
+          if [ "$last" != - ] && [ "$last" != "$HEAD" ]; then
+            # A failed compare must not read as "nothing changed": fail the step before any
+            # output is written, so the prompt falls back to round 1, the full review.
+            gh api "repos/$R/compare/$last...$HEAD" -H "Accept: application/vnd.github.diff" > review-delta.diff || exit 1
+            # A merge from main since then also shows here: list the files main brought in
+            # through each merge commit, so the reviewer can tell them from the author's work.
+            merges=$(gh api "repos/$R/compare/$last...$HEAD" --jq '.commits[] | select((.parents | length) > 1) | .sha') || exit 1
+            mfiles=""
+            for m in $merges; do
+              mfiles="$mfiles $(gh api "repos/$R/commits/$m" --jq '[(.files // [])[].filename] | join(" ")' || true)"
+            done
+            mfiles=$(tr ' ' '\n' <<<"$mfiles" | sed '/^$/d' | sort -u | tr '\n' ' ')
+            [ -z "$mfiles" ] || sed -i "1i # Files changed by merges from main in this range (not the author's work unless the author's own commits touch them too): $mfiles" review-delta.diff
+          else
+            : > review-delta.diff
+          fi
+          { echo "round=$round"; echo "chain=$chain"; echo "prev=$prev"; echo "last=$last"
+            echo "lastv=${lastv//_/ }"; } >> "$GITHUB_OUTPUT"
+          echo "Round $round (chain $chain${prev:+, continues PR #$prev}); last reviewed ${last} (${lastv//_/ }); delta $(wc -l < review-delta.diff) lines"
+
       - name: Review
         id: review
         if: steps.pr.outputs.skip != 'true'
@@ -238,6 +299,10 @@ jobs:
             The PR's files are in ./pr-head (read-only); the spec is in ./pr-head/spec and ./spec.
             Get the diff with `gh pr diff ${{ steps.pr.outputs.number }}` and the description
             and linked issue with `gh pr view ${{ steps.pr.outputs.number }}`.
+            Review round: ${{ steps.ctx.outputs.round || '1' }}; chain round: ${{ steps.ctx.outputs.chain || '1' }}${{ steps.ctx.outputs.prev && format(' (this PR continues PR #{0}: its verdict comments are the earlier rounds)', steps.ctx.outputs.prev) || '' }}.
+            Last commit a review judged: ${{ steps.ctx.outputs.last || '-' }} (${{ steps.ctx.outputs.lastv || 'none' }}).
+            What changed on the branch since then is in ./review-delta.diff (empty in round 1).
+            Apply agents/reviewer.md's **Rounds** to these numbers.
             Post your findings with `gh pr comment ${{ steps.pr.outputs.number }} --body-file <file>`,
             then return the structured verdict.
           claude_args: >-
@@ -245,7 +310,7 @@ jobs:
             --max-turns 80
             --add-dir pr-head
             --allowedTools "Read,Glob,Grep,Write(/tmp/**),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(gh issue view:*),Bash(gh run view:*)"
-            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking":{"type":"integer","minimum":0},"summary":{"type":"string"}},"required":["verdict","blocking","summary"]}'
+            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking":{"type":"integer","minimum":0},"late_blocking":{"type":"integer","minimum":0},"follow_ups":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["verdict","blocking","late_blocking","summary"]}'
 
       - name: Verdict
         id: verdict
@@ -301,6 +366,7 @@ jobs:
           EVAL_ROLE: reviewer
           EVAL_PR: ${{ steps.pr.outputs.number }}
           EVAL_ISSUE: ${{ steps.pr.outputs.issue }}
+          EVAL_ROUND: ${{ steps.ctx.outputs.round || '1' }}
           EVAL_MODEL: opus
           EVAL_CONCLUSION: ${{ steps.review.outputs.conclusion }}
           EVAL_RESULT: ${{ steps.review.outputs.structured_output }}
