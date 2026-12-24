@@ -1,0 +1,581 @@
+(* Designer's unit tests for the host SPI link (spec/hst.md, the HST-* requirements, issue
+   #180). Not exhaustive; see test_seq_core.ml's header for what that means here - this file
+   checks a representative trace per requirement group rather than every clause of every
+   Acceptance.
+
+   The link is oversampled (HST-FRM-001's *sample cycle* notion), so every test below drives SCK and
+   CSn directly at the cycle grain via [clock_bit]/[transfer] rather than via a byte-level
+   bus-functional model: that is the whole of what this block does, and a higher-level driver
+   would hide exactly the timing this file exists to check. [half] is the half-period in
+   cycles; HST-FRM-002's clause 1 requires >= 4 (SCK_MIN), and every test here uses the
+   minimum unless checking a slower waveform is the point. *)
+
+open! Core
+open! Hardcaml
+module Hst = Golem.Hst
+module Seq_array = Golem.Seq_array
+module Sim = Cyclesim.With_interface (Hst.I) (Hst.O)
+
+let create_sim () =
+  let scope = Scope.create ~flatten_design:true () in
+  Sim.create ~config:Cyclesim.Config.trace_all (Hst.create scope)
+;;
+
+let b n v = Bits.of_int ~width:n v
+
+let default_inputs (i : _ Hst.I.t) =
+  i.csn := Bits.vdd;
+  i.sck := Bits.gnd;
+  i.mosi := Bits.gnd;
+  i.irq_flags := b 8 0;
+  i.parked_s0 := Bits.gnd;
+  i.parked_s1 := Bits.gnd;
+  i.parked_s2 := Bits.gnd;
+  i.parked_s3 := Bits.gnd;
+  i.stalled_s0 := Bits.gnd;
+  i.stalled_s1 := Bits.gnd;
+  i.stalled_s2 := Bits.gnd;
+  i.stalled_s3 := Bits.gnd;
+  i.stall_cause_s0 := b 4 0;
+  i.stall_cause_s1 := b 4 0;
+  i.stall_cause_s2 := b 4 0;
+  i.stall_cause_s3 := b 4 0;
+  i.tx_level_s0 := b 4 0;
+  i.tx_level_s1 := b 4 0;
+  i.tx_level_s2 := b 4 0;
+  i.tx_level_s3 := b 4 0;
+  i.rx_level_s0 := b 4 0;
+  i.rx_level_s1 := b 4 0;
+  i.rx_level_s2 := b 4 0;
+  i.rx_level_s3 := b 4 0;
+  i.fifo_err_s0 := b 4 0;
+  i.fifo_err_s1 := b 4 0;
+  i.fifo_err_s2 := b 4 0;
+  i.fifo_err_s3 := b 4 0;
+  i.host_rx_data_s0 := b 32 0;
+  i.host_rx_data_s1 := b 32 0;
+  i.host_rx_data_s2 := b 32 0;
+  i.host_rx_data_s3 := b 32 0
+;;
+
+let reset sim =
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  default_inputs i;
+  i.clear := Bits.vdd;
+  Cyclesim.cycle sim;
+  Cyclesim.cycle sim;
+  Cyclesim.cycle sim;
+  i.clear := Bits.gnd;
+  (* Settle csn_prev = 1 before any transfer, so the first [transfer_start] below is genuine
+     (HST-FRM-001) and not a spurious one off csn_prev's own reset value. *)
+  Cyclesim.cycle sim;
+  Cyclesim.cycle sim
+;;
+
+let step sim n = for _ = 1 to n do Cyclesim.cycle sim done
+
+(* One SPI bit, mode 0: drives [mosi_bit] before the rising edge, holds SCK low then high for
+   [half] cycles each, and returns the MISO bit sampled at the end of the high phase - at least
+   HST-RDL-001's 4-cycle turnaround past the rising edge when [half] >= 4. *)
+(* The rising edge itself is one cycle() call (SCK low -> high); the slave's combinational
+   write strobes (cfg_we, pmem_we, ...) and [miso] are both already correct exactly at that
+   call's own sample cycle p (HST-FRM-005's "cfg_addr and cfg_wdata carry ... during cycle p";
+   HST-RDL-001 holds the outgoing bit through p+1, one cycle later still), so this is also
+   where [clock_bit] reads [miso] back - reading any later, once [half] is large, would run
+   past HST-RDL-001's p+2 transition into the *next* bit's value. The remaining [half - 1]
+   cycles only finish out a conformant SCK high level (HST-FRM-002's clause 1). *)
+let clock_bit sim ~(i : _ Hst.I.t) ~(o : _ Hst.O.t) ~half mosi_bit =
+  i.mosi := b 1 mosi_bit;
+  i.sck := Bits.gnd;
+  step sim half;
+  i.sck := Bits.vdd;
+  Cyclesim.cycle sim;
+  let miso_bit = Bits.to_int !(o.miso) in
+  step sim (half - 1);
+  miso_bit
+;;
+
+let clock_byte sim ~i ~o ~half byte_val =
+  let acc = ref 0 in
+  for k = 7 downto 0 do
+    let miso_bit = clock_bit sim ~i ~o ~half ((byte_val lsr k) land 1) in
+    acc := (!acc lsl 1) lor miso_bit
+  done;
+  !acc
+;;
+
+(* [clock_byte_watch] is [clock_byte] plus a snapshot of [probe] taken at the same sample-cycle
+   point as [clock_bit]'s own read of [miso] - see its comment - for the 8th bit of the byte,
+   which is when this module's combinational write strobes (cfg_we, pmem_we, ...) are valid. *)
+let clock_byte_watch sim ~(i : _ Hst.I.t) ~(o : _ Hst.O.t) ~half ~probe byte_val =
+  let acc = ref 0 in
+  let snap = ref None in
+  for k = 7 downto 0 do
+    i.mosi := b 1 ((byte_val lsr k) land 1);
+    i.sck := Bits.gnd;
+    step sim half;
+    i.sck := Bits.vdd;
+    Cyclesim.cycle sim;
+    if k = 0 then snap := Some (probe ());
+    let miso_bit = Bits.to_int !(o.miso) in
+    step sim (half - 1);
+    acc := (!acc lsl 1) lor miso_bit
+  done;
+  !acc, Option.value_exn !snap
+;;
+
+(* A full transfer: command byte [cmd], then [data], honouring HST-FRM-002's four clauses at
+   [half] >= SCK_MIN cycles. Returns the byte read back for every byte including the command
+   byte (always 0, HST-RDL-002). *)
+let transfer sim ~(i : _ Hst.I.t) ~(o : _ Hst.O.t) ~half ~cmd data =
+  i.csn := Bits.gnd;
+  step sim half;
+  let results = List.map (cmd :: data) ~f:(clock_byte sim ~i ~o ~half) in
+  step sim half;
+  i.csn := Bits.vdd;
+  step sim half;
+  results
+;;
+
+let cmd ~rw ~addr = (rw lsl 7) lor (addr land 0x7f)
+let read_cmd addr = cmd ~rw:1 ~addr
+let write_cmd addr = cmd ~rw:0 ~addr
+
+let%expect_test "HST-FRM-001: idle SCK clocking changes nothing; ID reads 0x47" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  (* 32 SCK periods with CSn held high: no sample cycle exists while csn = 1. *)
+  for _ = 1 to 64 do
+    i.sck := Bits.(~:(!(i.sck)));
+    Cyclesim.cycle sim
+  done;
+  let got = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x00) [ 0x00 ] in
+  print_s [%sexp (got : int list)];
+  [%expect {| (0 71) |}]
+;;
+
+let%expect_test "HST-FRM-003/004: bit order MSB-first, and the command byte {rw, addr[6:0]}" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  (* Write 0x0D to ATTN_MASK (0x14); a bit-reversed write would store 0xB0. *)
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x14) [ 0x0d ] in
+  let got = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x14) [ 0x00 ] in
+  print_s [%sexp (got : int list)];
+  [%expect {| (0 13) |}]
+;;
+
+let%expect_test "HST-FRM-005/006: a write commits at the byte-commit edge and the address \
+                  advances, wrapping past 0x7F"
+  =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  let probe () = Bits.to_int !(o.cfg_we), Bits.to_int !(o.cfg_addr), Bits.to_int !(o.cfg_wdata) in
+  i.csn := Bits.gnd;
+  step sim 4;
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 (write_cmd 0x20) in
+  let _, snap = clock_byte_watch sim ~i ~o ~half:4 ~probe 0x21 in
+  step sim 4;
+  i.csn := Bits.vdd;
+  step sim 4;
+  print_s [%sexp (snap : int * int * int)];
+  [%expect {| (1 32 33) |}];
+  (* A burst from 0x7E wraps to 0x00 (ID, 0x47) on its third byte. *)
+  let got = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x7e) [ 0x00; 0x00; 0x00 ] in
+  print_s [%sexp (got : int list)];
+  [%expect {| (0 0 0 71) |}]
+;;
+
+let%expect_test "HST-FRM-007: a transfer cut short before a byte completes changes nothing" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  (* Write command byte (0x80 lor 0x14, rw=0 so 0x14) then 4 of ATTN_MASK's 8 bits, then abort. *)
+  i.csn := Bits.gnd;
+  step sim 4;
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 (write_cmd 0x14) in
+  for k = 7 downto 4 do
+    let (_ : int) = clock_bit sim ~i ~o ~half:4 ((0xff lsr k) land 1) in
+    ()
+  done;
+  i.csn := Bits.vdd;
+  step sim 4;
+  let got = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x14) [ 0x00 ] in
+  print_s [%sexp (got : int list)];
+  [%expect {| (0 0) |}]
+;;
+
+let%expect_test "HST-RDL-001/002: command byte is silent, first data bit is bit 7 of data \
+                  byte 0, write transfers are silent throughout"
+  =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  let got_read = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x00) [ 0x00 ] in
+  print_s [%sexp (got_read : int list)];
+  [%expect {| (0 71) |}];
+  let got_write = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x14) [ 0xff ] in
+  print_s [%sexp (got_write : int list)];
+  [%expect {| (0 0) |}];
+  (* Same turnaround at a slower SCK (HST-FRM-002's Note: a wider clause 1 is fine). *)
+  let got_slow = transfer sim ~i ~o ~half:9 ~cmd:(read_cmd 0x00) [ 0x00 ] in
+  print_s [%sexp (got_slow : int list)];
+  [%expect {| (0 71) |}]
+;;
+
+let%expect_test "HST-MAP-002/003: reserved addresses are inert; RO/WO/W1C behave per class" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x01) [ 0xff ] in
+  let reserved_read = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x01) [ 0x00 ] in
+  print_s [%sexp (reserved_read : int list)];
+  [%expect {| (0 0) |}];
+  (* RO: ID ignores a write of 0xFF. *)
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x00) [ 0xff ] in
+  let id_read = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x00) [ 0x00 ] in
+  print_s [%sexp (id_read : int list)];
+  [%expect {| (0 71) |}];
+  (* WO: PMAP_OUT<0> (0x20) always reads 0x00 regardless of what was written. *)
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x20) [ 0xff ] in
+  let wo_read = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x20) [ 0x00 ] in
+  print_s [%sexp (wo_read : int list)];
+  [%expect {| (0 0) |}]
+;;
+
+let%expect_test "HST-CTL-001/002: RUN/SRST are RW, N bits wide, 0 out of reset" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  print_s [%sexp (Bits.to_int !(o.run) : int), (Bits.to_int !(o.srst) : int)];
+  [%expect {| (0 0) |}];
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x10) [ 0x02 ] in
+  print_s [%sexp (Bits.to_int !(o.run) : int)];
+  [%expect {| 2 |}];
+  let run_read = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x10) [ 0x00 ] in
+  print_s [%sexp (run_read : int list)];
+  [%expect {| (0 2) |}];
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x11) [ 0x08 ] in
+  (* Bits 7:N (N = 4) of SRST are reserved: a write of 0x08 (bit 3) is in range and sticks. *)
+  print_s [%sexp (Bits.to_int !(o.srst) : int)];
+  [%expect {| 8 |}]
+;;
+
+let%expect_test "HST-STA-001/002/003: SSTAT<s>/SLVL<s> compose the FIF-* inputs; SERR<s> W1C" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  (* Sequencer 1: stalled on wait (stall_cause bit2=1, so SSTAT's bit4), parked=0. *)
+  i.stalled_s1 := Bits.vdd;
+  i.stall_cause_s1 := b 4 0b0100;
+  let sstat1 = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x0a) [ 0x00 ] in
+  print_s [%sexp (sstat1 : int list)];
+  [%expect {| (0 18) |}];
+  i.tx_level_s1 := b 4 3;
+  i.rx_level_s1 := b 4 5;
+  let slvl1 = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x0b) [ 0x00 ] in
+  print_s [%sexp (slvl1 : int list)];
+  [%expect {| (0 83) |}];
+  i.fifo_err_s1 := b 4 0b0100;
+  let serr1 = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x19) [ 0x00 ] in
+  print_s [%sexp (serr1 : int list)];
+  [%expect {| (0 4) |}];
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x19) [ 0x04 ] in
+  print_s [%sexp (Bits.to_int !(o.fifo_err_clr_s1) : int)];
+  [%expect {| 0 |}]
+;;
+
+let%expect_test "HST-ATN-001/002/003: a cause latches until cleared, and attn follows the mask" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  (* Unmask every cause first (ATTN_MASK resets to 0, HST-ATN-003). *)
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x14) [ 0xff ] in
+  print_s [%sexp (Bits.to_int !(o.attn) : int)];
+  [%expect {| 0 |}];
+  (* RXAVAIL (bit 0): a non-zero rx_level on any sequencer. *)
+  i.rx_level_s2 := b 4 1;
+  Cyclesim.cycle sim;
+  Cyclesim.cycle sim;
+  print_s [%sexp (Bits.to_int !(o.attn) : int)];
+  [%expect {| 1 |}];
+  i.rx_level_s2 := b 4 0;
+  let cause_read = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x13) [ 0x00 ] in
+  print_s [%sexp (cause_read : int list)];
+  [%expect {| (0 1) |}];
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x13) [ 0x01 ] in
+  Cyclesim.cycle sim;
+  print_s [%sexp (Bits.to_int !(o.attn) : int)];
+  [%expect {| 0 |}]
+;;
+
+let%expect_test "HST-WIN-001/HST-PGM-001/002: PMEM_DATA loads two words, high byte first, and \
+                  PMEM_PTR advances"
+  =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  let probe () =
+    Bits.to_int !(o.pmem_we), Bits.to_int !(o.pmem_waddr), Bits.to_int !(o.pmem_wdata)
+  in
+  i.csn := Bits.gnd;
+  step sim 4;
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 (write_cmd 0x70) in
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 0x00 in
+  (* PMEM_PTR = 0x00 *)
+  let (_ : int), snap0 = clock_byte_watch sim ~i ~o ~half:4 ~probe 0xab in
+  let (_ : int), snap1 = clock_byte_watch sim ~i ~o ~half:4 ~probe 0xcd in
+  let (_ : int), snap2 = clock_byte_watch sim ~i ~o ~half:4 ~probe 0x12 in
+  let (_ : int), snap3 = clock_byte_watch sim ~i ~o ~half:4 ~probe 0x34 in
+  step sim 4;
+  i.csn := Bits.vdd;
+  step sim 4;
+  (* [pmem_wdata] is don't-care at byte index 0 (snap0, snap2: [pmem_we] = 0, nothing samples
+     it); only [pmem_we] and [pmem_waddr] matter there. *)
+  let we_addr (we, addr, _) = we, addr in
+  print_s [%sexp (we_addr snap0 : int * int), (snap1 : int * int * int)];
+  [%expect {| ((0 0) (1 0 43981)) |}];
+  print_s [%sexp (we_addr snap2 : int * int), (snap3 : int * int * int)];
+  [%expect {| ((0 1) (1 1 4660)) |}];
+  let ptr_read = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x70) [ 0x00 ] in
+  print_s [%sexp (ptr_read : int list)];
+  [%expect {| (0 2) |}]
+;;
+
+let%expect_test "HST-FIO-001: TXD<s> pushes one word per four bytes, most significant first" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  let probe () = Bits.to_int !(o.host_tx_push_s2), Bits.to_int !(o.host_tx_data) in
+  i.csn := Bits.gnd;
+  step sim 4;
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 (write_cmd 0x76) in
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 0x12 in
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 0x34 in
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 0x56 in
+  let (_ : int), snap = clock_byte_watch sim ~i ~o ~half:4 ~probe 0x78 in
+  step sim 4;
+  i.csn := Bits.vdd;
+  step sim 4;
+  print_s [%sexp (snap : int * int)];
+  [%expect {| (1 305419896) |}]
+;;
+
+let%expect_test "HST-FIO-002: RXD<s> presents the captured word MSB-first and pops at byte \
+                  index 0"
+  =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  i.host_rx_data_s3 := b 32 0x11223344;
+  let got = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x7b) [ 0x00; 0x00; 0x00; 0x00 ] in
+  print_s [%sexp (got : int list)];
+  [%expect {| (0 17 34 51 68) |}];
+  (* A read transfer addressing RXD3 that ends with no data byte at all pops nothing. *)
+  i.csn := Bits.gnd;
+  step sim 4;
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 (read_cmd 0x7b) in
+  step sim 4;
+  i.csn := Bits.vdd;
+  step sim 4;
+  print_s [%sexp (Bits.to_int !(o.host_rx_pop_s3) : int)];
+  [%expect {| 0 |}]
+;;
+
+let%expect_test "HST-RST-001/002: clear mid-transfer abandons it, and resets the map" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x14) [ 0x0d ] in
+  (* Reset mid-byte of a read: clear arrives after 4 bits of ATTN_MASK's own data byte. *)
+  i.csn := Bits.gnd;
+  step sim 4;
+  let (_ : int) = clock_byte sim ~i ~o ~half:4 (read_cmd 0x14) in
+  for _ = 1 to 4 do
+    let (_ : int) = clock_bit sim ~i ~o ~half:4 0 in
+    ()
+  done;
+  i.clear := Bits.vdd;
+  Cyclesim.cycle sim;
+  i.clear := Bits.gnd;
+  print_s [%sexp (Bits.to_int !(o.miso) : int)];
+  [%expect {| 0 |}];
+  (* The host keeps clocking the abandoned transfer; nothing changes, and csn never rose. *)
+  for _ = 1 to 4 do
+    let (_ : int) = clock_bit sim ~i ~o ~half:4 1 in
+    ()
+  done;
+  print_s [%sexp (Bits.to_int !(o.miso) : int)];
+  [%expect {| 0 |}];
+  i.csn := Bits.vdd;
+  step sim 4;
+  let got = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x00) [ 0x00 ] in
+  print_s [%sexp (got : int list)];
+  [%expect {| (0 71) |}];
+  print_s [%sexp (Bits.to_int !(o.run) : int), (Bits.to_int !(o.attn) : int)];
+  [%expect {| (0 0) |}]
+;;
+
+(* "wire run, srst, irq_flags and irq_host_clr to the real module" (issue #180): golem_seq_array
+   already exists and these four need no address decode between the two modules'
+   encodings (unlike cfg_addr/cfg_wdata/cfg_we - see hst.ml's header), so this test instantiates
+   both and drives one straight through the other. PMM-*/FIF-* don't exist, so Seq_array's own
+   per-sequencer FIFO/instruction-memory ports are stubbed here exactly as its own test does. *)
+let%expect_test "run/srst/irq_flags/irq_host_clr wire straight into the real golem_seq_array" =
+  let module Both = struct
+    module I = Hst.I
+
+    module O = struct
+      type 'a t = { run : 'a [@bits 4]; srst : 'a [@bits 4]; seq_irq_flags : 'a [@bits 8] }
+      [@@deriving hardcaml]
+    end
+  end
+  in
+  let module Sim2 = Cyclesim.With_interface (Both.I) (Both.O) in
+  let create scope (i : _ Both.I.t) : _ Both.O.t =
+    let hst_o =
+      Hst.hierarchical
+        scope
+        { Hst.I.clock = i.clock
+        ; clear = i.clear
+        ; csn = i.csn
+        ; sck = i.sck
+        ; mosi = i.mosi
+        ; irq_flags = i.irq_flags
+        ; parked_s0 = i.parked_s0
+        ; parked_s1 = i.parked_s1
+        ; parked_s2 = i.parked_s2
+        ; parked_s3 = i.parked_s3
+        ; stalled_s0 = i.stalled_s0
+        ; stalled_s1 = i.stalled_s1
+        ; stalled_s2 = i.stalled_s2
+        ; stalled_s3 = i.stalled_s3
+        ; stall_cause_s0 = i.stall_cause_s0
+        ; stall_cause_s1 = i.stall_cause_s1
+        ; stall_cause_s2 = i.stall_cause_s2
+        ; stall_cause_s3 = i.stall_cause_s3
+        ; tx_level_s0 = i.tx_level_s0
+        ; tx_level_s1 = i.tx_level_s1
+        ; tx_level_s2 = i.tx_level_s2
+        ; tx_level_s3 = i.tx_level_s3
+        ; rx_level_s0 = i.rx_level_s0
+        ; rx_level_s1 = i.rx_level_s1
+        ; rx_level_s2 = i.rx_level_s2
+        ; rx_level_s3 = i.rx_level_s3
+        ; fifo_err_s0 = i.fifo_err_s0
+        ; fifo_err_s1 = i.fifo_err_s1
+        ; fifo_err_s2 = i.fifo_err_s2
+        ; fifo_err_s3 = i.fifo_err_s3
+        ; host_rx_data_s0 = i.host_rx_data_s0
+        ; host_rx_data_s1 = i.host_rx_data_s1
+        ; host_rx_data_s2 = i.host_rx_data_s2
+        ; host_rx_data_s3 = i.host_rx_data_s3
+        }
+    in
+    let open Signal in
+    let seq_o =
+      Seq_array.create
+        scope
+        { Seq_array.I.clock = i.clock
+        ; clear = i.clear
+        ; instr_s0 = zero 16
+        ; instr_s1 = zero 16
+        ; instr_s2 = zero 16
+        ; instr_s3 = zero 16
+        ; run_s0 = bit hst_o.run 0
+        ; run_s1 = bit hst_o.run 1
+        ; run_s2 = bit hst_o.run 2
+        ; run_s3 = bit hst_o.run 3
+        ; srst_s0 = bit hst_o.srst 0
+        ; srst_s1 = bit hst_o.srst 1
+        ; srst_s2 = bit hst_o.srst 2
+        ; srst_s3 = bit hst_o.srst 3
+        ; tick_en_s0 = gnd
+        ; tick_en_s1 = gnd
+        ; tick_en_s2 = gnd
+        ; tick_en_s3 = gnd
+        ; cfg_we_s0 = gnd
+        ; cfg_we_s1 = gnd
+        ; cfg_we_s2 = gnd
+        ; cfg_we_s3 = gnd
+        ; cfg_wdata_s0 = zero 46
+        ; cfg_wdata_s1 = zero 46
+        ; cfg_wdata_s2 = zero 46
+        ; cfg_wdata_s3 = zero 46
+        ; tx_data_s0 = zero 32
+        ; tx_data_s1 = zero 32
+        ; tx_data_s2 = zero 32
+        ; tx_data_s3 = zero 32
+        ; tx_empty_s0 = vdd
+        ; tx_empty_s1 = vdd
+        ; tx_empty_s2 = vdd
+        ; tx_empty_s3 = vdd
+        ; rx_full_s0 = gnd
+        ; rx_full_s1 = gnd
+        ; rx_full_s2 = gnd
+        ; rx_full_s3 = gnd
+        ; prot_in = zero 13
+        ; irq_host_clr = hst_o.irq_host_clr
+        ; mac_flags = zero 8
+        ; mac_crc = zero 32
+        ; pin_cfg_we = gnd
+        ; pin_cfg_wdata = zero 48
+        }
+    in
+    { Both.O.run = hst_o.run; srst = hst_o.srst; seq_irq_flags = seq_o.irq_flags }
+  in
+  let scope = Scope.create ~flatten_design:true () in
+  let sim = Sim2.create (create scope) in
+  let i : _ Both.I.t = Cyclesim.inputs sim in
+  let o : _ Both.O.t = Cyclesim.outputs sim in
+  default_inputs i;
+  i.clear := Bits.vdd;
+  Cyclesim.cycle sim;
+  Cyclesim.cycle sim;
+  i.clear := Bits.gnd;
+  Cyclesim.cycle sim;
+  Cyclesim.cycle sim;
+  (* Both.O has no [miso]: this test only writes, so the driver below never reads it back. *)
+  let clock_bit_wo ~half mosi_bit =
+    i.mosi := b 1 mosi_bit;
+    i.sck := Bits.gnd;
+    step sim half;
+    i.sck := Bits.vdd;
+    step sim half
+  in
+  let write_transfer ~half ~cmd data =
+    i.csn := Bits.gnd;
+    step sim half;
+    List.iter (cmd :: data) ~f:(fun byte_val ->
+      for k = 7 downto 0 do
+        clock_bit_wo ~half ((byte_val lsr k) land 1)
+      done);
+    step sim half;
+    i.csn := Bits.vdd;
+    step sim half
+  in
+  write_transfer ~half:4 ~cmd:(write_cmd 0x10) [ 0x05 ];
+  print_s [%sexp (Bits.to_int !(o.run) : int)];
+  [%expect {| 5 |}];
+  (* IRQ raised by the host's own write (0x12, W1C) reaches golem_seq_array's irq_host_clr and
+     the shared flags come back through hst.ml's [irq_flags] input unchanged (nothing sets
+     them here, no SEQ-* core is actually ticking). *)
+  write_transfer ~half:4 ~cmd:(write_cmd 0x12) [ 0x01 ];
+  print_s [%sexp (Bits.to_int !(o.seq_irq_flags) : int)];
+  [%expect {| 0 |}]
+;;

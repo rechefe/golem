@@ -74,16 +74,27 @@ let () =
   let seq_circuit =
     Seq.create_exn ~name:Golem.Seq_array.module_name (Golem.Seq_array.create scope)
   in
+  (* The host SPI link (issue #180) is likewise not wired into the chip top yet - PMM-*, FIF-*
+     and MAC-* (issues #11, #12, #13) do not exist, and golem_seq_array above is not wired into
+     [tt_um_rechefe_golem] either - so it is generated the same way, a third standalone
+     top-level circuit sharing [scope]. *)
+  let module Hst = Circuit.With_interface (Golem.Hst.I) (Golem.Hst.O) in
+  let hst_circuit = Hst.create_exn ~name:Golem.Hst.module_name (Golem.Hst.create scope) in
   let buffer = Buffer.create 65536 in
-  (* The sequencer circuit is emitted first and the chip top last, so the lint pragma below -
-     scoped to the top module's own text by finding it and running to the end of the buffer -
-     covers only the top and not the sequencer's own genuinely-unread bits (SEQ-ENC-008's
-     don't-cares among them). *)
+  (* The sequencer and host-link circuits are emitted first and the chip top last, so the lint
+     pragma below - scoped to the top module's own text by finding it and running to the end of
+     the buffer - covers only the top and not the other two's own genuinely-unread bits
+     (SEQ-ENC-008's don't-cares among them). *)
   Rtl.output
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)
     Verilog
     seq_circuit;
+  Rtl.output
+    ~database:(Scope.circuit_database scope)
+    ~output_mode:(To_buffer buffer)
+    Verilog
+    hst_circuit;
   Rtl.output
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)
