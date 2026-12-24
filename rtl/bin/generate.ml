@@ -17,7 +17,26 @@ let () =
   let scope = Scope.create ~flatten_design:false () in
   let module C = Circuit.With_interface (Golem.Top.I) (Golem.Top.O) in
   let circuit = C.create_exn ~name:Golem.Top.module_name (Golem.Top.create scope) in
+  (* The PHY sequencer core (issue #125) is not wired into the chip top yet - PMM-*, FIF-*,
+     HST-* and MAC-* (issues #11, #12, #9, #13) do not exist - but every SEQ-* requirement it
+     implements still has to reach the generated Verilog (PLAN.md's Definition of done, and the
+     issue's own "Done when"). Generate it as a second top-level circuit in the same file,
+     sharing [scope]'s circuit database so both appear, rather than wiring stub peers into
+     [tt_um_rechefe_golem] and mixing test scaffolding into the chip top. *)
+  let module Seq = Circuit.With_interface (Golem.Seq_array.I) (Golem.Seq_array.O) in
+  let seq_circuit =
+    Seq.create_exn ~name:Golem.Seq_array.module_name (Golem.Seq_array.create scope)
+  in
   let buffer = Buffer.create 65536 in
+  (* The sequencer circuit is emitted first and the chip top last, so the lint pragma below -
+     scoped to the top module's own text by finding it and running to the end of the buffer -
+     covers only the top and not the sequencer's own genuinely-unread bits (SEQ-ENC-008's
+     don't-cares among them). *)
+  Rtl.output
+    ~database:(Scope.circuit_database scope)
+    ~output_mode:(To_buffer buffer)
+    Verilog
+    seq_circuit;
   Rtl.output
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)
