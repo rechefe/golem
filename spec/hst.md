@@ -44,7 +44,7 @@ It does **not** own, and names only across an interface:
 |---------|--------------|----------------------------------------------|
 | `TOP-*` | `top.md`     | The pads, the clock, `clear`, the `CSn`/`SCK`/`MOSI` synchronisers, `L_out`, `L_in`, and the bound on the host's `SCK` (`TOP-CLK-004`). |
 | `SEQ-*` | `seq.md`     | The configuration fields this map carries — name, width, encoding and reset value — the architectural state `srst` resets, and the IRQ flags this map clears. |
-| `PMM-*` | issue #11    | Instruction memory behind the program-load window, and what a running sequencer does when the word at its `PC` is rewritten (park-and-reload). |
+| `PMM-*` | `pmm.md`     | Instruction memory behind the program-load window, and what a running sequencer does when the word at its `PC` is rewritten (park-and-reload). |
 | `FIF-*` | issue #12    | The FIFOs behind the data windows, the levels, the `parked` and `stalled` status bits, the stall causes it reports and the sticky error bits, and which event sets each of them. |
 | `MAC-*` | issue #13    | The fields inside the MAC configuration region, and any cause it adds to `ATTN_CAUSE`'s reserved bits. |
 
@@ -61,8 +61,8 @@ It does **not** own, and names only across an interface:
 ## Interface
 
 **Module name: not fixed by this file**, for the reason `seq.md`'s **Interface** gives: no `unit`
-block binds a requirement here to a Verilog module's ports, and three of the five interfaces below
-belong to block specs that do not exist yet (`PMM-*`, `FIF-*`, `MAC-*`). What this table fixes is
+block binds a requirement here to a Verilog module's ports, and two of the five interfaces below
+belong to block specs that do not exist yet (`FIF-*`, `MAC-*`). What this table fixes is
 the **name and width of every signal an `HST-*` requirement mentions**. How those signals are
 partitioned into Hardcaml modules is the designer's lane.
 
@@ -680,7 +680,7 @@ write of `0x02` with byte-commit edge `E` puts `run[1]` = 1 during cycle `E`, wi
 cycle of its byte-commit edge onwards (`SEQ-EXE-005`).
 
 **Note**: this is the obligation issue #9's own record names as load-bearing. Instruction memory
-has no defined reset contents (`PMM-*`, issue #11), so a sequencer that ran out of reset would
+has no defined reset contents (`PMM-RST-001`), so a sequencer that ran out of reset would
 execute whatever the memory powered up holding and could drive a pad before any configuration
 write arrived — which is what `SEQ-EXE-005`'s Note rests `TOP-RST-002` and `TOP-RST-003` on.
 
@@ -851,8 +851,8 @@ from any state with `clear` = 1 sampled at edge `e`, a read after it returns `0x
 which this file pins that port are the ones `HST-PGM-002` names — the cycle before each
 `pmem_we` = 1 edge, one per complete `PMEM_DATA` word — and between those a design may hold the last
 value, drive `PMEM_PTR` combinationally, or carry anything at all, because `pmem_we` = 0 at every
-other edge and what the memory does with `pmem_waddr` there is `PMM-*`'s (issue #11), which takes it
-only at a write edge. A continuous mirror satisfies the requirement and is the obvious
+other edge and what the memory does with `pmem_waddr` there is `PMM-*`'s (`PMM-LD-001`), which
+takes it only at a write edge. A continuous mirror satisfies the requirement and is the obvious
 implementation; what the requirement does not do is let anyone *read* `PMEM_PTR` off that port
 between writes, which is why `README.md`'s "Why `hst.md` is prose" counts this register as state no
 port exposes at an arbitrary edge, and why this requirement's own Acceptance reads the pointer back
@@ -877,9 +877,10 @@ carries `instr[7:0]`. At the byte-commit edge of byte index 1, `pmem_wdata` carr
 above `N`, in which case the word is discarded and `pmem_we` stays 0; `PMEM_PTR` advances at that
 same edge either way. A read of `0x71` returns `0x00`, asserts no `pmem_we` and advances no
 pointer — its byte index advances as `HST-WIN-001` says, that rule being the same for reads and
-writes — and this file provides no read-back of instruction memory. What the memory then does with the word, and
-what a sequencer whose `PC` addresses a word being rewritten does, is `PMM-*`'s (issue #11); this
-file requires neither `run[s]` = 0 nor `srst[s]` = 1 during a load.
+writes — and this file provides no read-back of instruction memory. What the memory then does with
+the word, and what a sequencer whose `PC` addresses a word being rewritten does, is `PMM-*`'s
+(`PMM-LD-001`, `PMM-LD-003`); this file requires neither `run[s]` = 0 nor `srst[s]` = 1 during a
+load.
 
 **Acceptance**: one write transfer with command byte `0x70`, then `0x00`, then 64 bytes — the
 address advancing from `PMEM_PTR` to `PMEM_DATA` after the pointer byte (`HST-FRM-006`) and
@@ -896,7 +897,7 @@ the window immediately after it at `0x71`: the command byte addresses the pointe
 sets it, the address advances once into the window and then holds there for the program. At the
 6 MHz ceiling `TOP-CLK-004` sets, that is 88 µs for one program and 344 µs for four — a
 configuration cost, outside every deadline window, and the reason park-and-reload exists at all
-(`PMM-*`).
+(`PMM-PAR-005`).
 
 **Note**: high byte first is `HST-FRM-003`'s rule applied one level up, and the order matters here
 more than elsewhere: the two bytes of an instruction word are not interchangeable, and an assembler
@@ -1187,8 +1188,9 @@ Named so that no reader has to infer it from silence:
 - **A FIFO flush** — `srst` resets a sequencer's architectural state and no FIFO
   (`HST-CTL-002`); the host drains an RX FIFO by reading it and cannot drain a TX FIFO. Whether
   `FIF-*` adds one is issue #12's.
-- **Instruction memory read-back and park-and-reload** — `PMM-*`, issue #11, which also owns what a
-  sequencer does when the word at its `PC` is rewritten under it.
+- **Instruction memory read-back and park-and-reload** — `PMM-*`, `pmm.md`, which also owns what a
+  sequencer does when the word at its `PC` is rewritten under it (`PMM-LD-003`) and provides no
+  read-back either (`pmm.md`, **What this file does not specify**).
 - **Which event sets a status bit** — `parked`, `stalled`, the four sticky error bits, the two
   levels and the cycle on which a pushed word becomes visible. `FIF-*`, issue #12. This file owns
   their addresses, bit positions and host-side clears.

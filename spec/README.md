@@ -11,6 +11,7 @@ checks against it; nothing here is inferred from the RTL.
 | `top.md`      | Tiny Tapeout top level: pin map, clock, reset, synchronisers, pad latency |
 | `seq.md`      | PHY sequencer: the instruction set, the architectural state and the protocol pin array |
 | `hst.md`      | Host SPI link: framing, the register map, program load and `ATTN` |
+| `pmm.md`      | Program memory: the instruction memory each sequencer fetches from, its load path and park-and-reload |
 | `emet.md`     | emet: the property language checks are written in (not a block) |
 
 ## Conventions
@@ -211,6 +212,7 @@ turns away, inside one requirement instead of across two.
 | `top.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 | `seq.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 | `hst.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
+| `pmm.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 
 **emet is the default.** A block spec with no row here carries an emet block wherever the tests
 above allow one, so a missing row is not an open question; a row is how a **file-wide**
@@ -421,3 +423,53 @@ So `hst.md` stays in one check language, as its two neighbours do. A different a
 change to emet they need, plus a look-back operator; the first candidate if that ever arrives is
 `HST-ATN-003`, whose `attn` is a function of two registers — the cause register and the mask
 (`hst.md`, `HST-ATN-001` and `HST-ATN-003`) — and would be an `invariant` the day both are ports.
+
+### Why `pmm.md` is prose
+
+**By decision, not because nobody has converted it yet**, and reached the same way as the three rows
+above: by applying the five tests to the *shapes* a `PMM-*` Statement takes, so that a `PMM-*`
+requirement written later is decided by the tests too.
+
+Two reasons are file-wide and either one alone would carry the row.
+
+**The block's interface is a function of `N`**, exactly as in `seq.md`'s first file-wide reason:
+`pc` and `instr` exist once per sequencer and this block holds `N` memories (`PMM-MEM-001`), so a
+property about *a* sequencer's fetch needs an index that emet does not have — both indices of a
+select are integer literals, and there is no parameter and no quantifier (`emet.md`, "Limitations of
+v0"). Tests 3 and 4. It reaches every requirement in the file except `PMM-LD-002`, whose subject is
+the shared write port, and that one is covered by the shapes below.
+
+**Every Statement's subject is the contents of a word, and the contents are not a port.** A word's
+value reaches a port only through `instr`, and only during the cycles that sequencer's `pc`
+addresses it (`PMM-MEM-002`), so "word (`s`, `w`) holds what the last write to it wrote"
+(`PMM-LD-001`) names state no port exposes and "no other word changed" (`PMM-LD-001`, `PMM-LD-002`,
+`PMM-RST-001`) names 2047 more of them. Test 3. It is the same reason `hst.md`'s row gives for
+`PMEM_PTR`, one level further in: the pointer is pinned onto `pmem_waddr` at a write edge, and what
+that edge writes is visible only when a sequencer next fetches it.
+
+The remaining shapes, each by its Statement:
+
+- **Netlist and generated-source checks** — 2048 bits of instruction storage "and no more" with one
+  read path per sequencer (`PMM-MEM-001`), no flip-flop on any path from `pc` or a memory word to
+  `instr` (`PMM-MEM-002`), no reset, clear or set term on an instruction-memory flip-flop
+  (`PMM-RST-001`), and no value of `pmem_waddr[7:5]` at or above `N` enabling a write
+  (`PMM-LD-002`). Test 1: properties of the design's text or of the synthesised netlist, not of a
+  trace.
+- **A trace anchor** — `PMM-RST-002`, which states which traces a harness may present rather than
+  what the block does in one of them. Tests 1 and 2, the pair that keeps `SEQ-RST-006` and
+  `UTX-RST-002` in prose; that requirement says so in its own text, as those two do.
+- **An obligation on the host or on the program** — the park sequence `PMM-PAR-001` requires before
+  a reload, `PMM-PAR-002`'s park precondition, and `PMM-PAR-005`'s prohibition on a phase boundary
+  inside a deadline window. Test 2: emet has no `assume`, and a *deadline window* is fixed by the
+  protocol and visible at no port of this block at all.
+- **A property of the register map rather than of a trace** — `PMM-PAR-001`'s "no address of the map
+  reports `PC`". Test 1, the same shape as `HST-MAP-001`'s coverage of the 128 addresses.
+- **A check whose normative home is another block** — which instruction a sequencer applies and what
+  its registers, pins, flags and FIFOs hold across a reload (`PMM-PAR-002`, `PMM-PAR-003`,
+  `PMM-PAR-004`). Those are `SEQ-*`'s and `FIF-*`'s ports and state, and each Acceptance line names
+  where the check lives. Tests 5 and 3.
+
+So `pmm.md` stays in one check language, as its three neighbours do, and for the reasons the first
+two of them give. A different answer needs the same change to emet `seq.md` needs — a parameter or a
+quantifier, and a way to name a signal below a block's own ports — and not a conversion pass over the
+file.
