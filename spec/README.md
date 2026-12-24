@@ -436,8 +436,10 @@ Two reasons are file-wide and either one alone would carry the row.
 `pc` and `instr` exist once per sequencer and this block holds `N` memories (`PMM-MEM-001`), so a
 property about *a* sequencer's fetch needs an index that emet does not have — both indices of a
 select are integer literals, and there is no parameter and no quantifier (`emet.md`, "Limitations of
-v0"). Tests 3 and 4. It reaches every requirement in the file except `PMM-LD-002`, whose subject is
-the shared write port, and that one is covered by the shapes below.
+v0"). Tests 3 and 4. It reaches every requirement in the file except the ones whose subject names no
+per-sequencer signal — `PMM-LD-002`'s is the shared write port, `PMM-PAR-005`'s a cost obligation on
+programs and `PMM-RST-002`'s the set of traces a harness presents — and the shapes below cover all
+three.
 
 **Every Statement's subject is the contents of a word, and the contents are not a port.** A word's
 value reaches a port only through `instr`, and only during the cycles that sequencer's `pc`

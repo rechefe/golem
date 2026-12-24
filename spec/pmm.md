@@ -67,10 +67,12 @@ off the generated Verilog. At `N` = 8 it is 4096 and nothing else in this file c
 **Module name: not fixed by this file**, for the reason `seq.md`'s and `hst.md`'s **Interface**
 sections give: this file declares no `unit` block (`README.md`, "Which files carry emet"), so no
 requirement here binds to a Verilog module's ports, and two of the five interfaces above belong to
-block specs that do not exist yet. What this table fixes is the **name and width of every signal a
-`PMM-*` requirement mentions**. How those signals are partitioned into Hardcaml modules — whether
-this block is a module of its own or the memories sit inside the sequencer array — is the
-designer's lane.
+block specs that do not exist yet. What this table fixes is the **name and width of every signal of
+this block's own interface**. A `PMM-*` Acceptance line also names signals that are peers' and are
+listed in their tables rather than here — `tick_en`, `run`, `srst`, `stall`, `pin_out` and `pin_oe`
+in `seq.md`'s, `attn` in `hst.md`'s — and every such mention cites the requirement that owns it.
+How the signals below are partitioned into Hardcaml modules — whether this block is a module of its
+own or the memories sit inside the sequencer array — is the designer's lane.
 
 Signals marked *per sequencer* exist once per sequencer and the **Width** column gives one
 sequencer's copy; `s` is the sequencer index, `0` to `N-1`.
@@ -78,7 +80,7 @@ sequencer's copy; `s` is the sequencer index, `0` to `N-1`.
 | Signal | Dir | Width | Peer | Description |
 |--------|-----|-------|------|-------------|
 | `clock` | in | 1 | `TOP-*` | The only clock, rising edge (`TOP-CLK-001`). |
-| `clear` | in | 1 | `TOP-*` | Synchronous reset, active high (`TOP-RST-001`). It writes **no** word of this block and the memory has no reset contents (`PMM-RST-001`); the port is named so that the negative is stated at a port rather than inferred from a missing row. |
+| `clear` | in | 1 | `TOP-*` | Synchronous reset, active high (`TOP-RST-001`). It writes **no** word of this block and the memory has no reset contents (`PMM-RST-001`); the port is named so that the negative is stated at a port rather than inferred from a missing row, and a design that leaves it unconnected at this block conforms. |
 | `pc` | in | 5 | `SEQ-*` | *Per sequencer.* The instruction address — that sequencer's `PC` (`SEQ-REG-001`). |
 | `instr` | out | 16 | `SEQ-*` | *Per sequencer.* The word stored at `pc`, read combinationally (`PMM-MEM-002`). |
 | `pmem_waddr` | in | 8 | `HST-*` | `{sequencer[2:0], word[4:0]}` — the word a load write is to (`HST-PGM-001`). |
@@ -126,7 +128,10 @@ adding one would cost.
 - *Deadline window*: an interval the protocol a program implements fixes — never this chip —
   between an event on a protocol pin and the edge by which the program must have responded. Every
   one of them in v1 is below the 10 µs `PLAN.md` draws the host/chip line at; USB low speed's 240
-  cycles, 5 µs, is the shortest the workloads name (`seq.md`, **Parameters and named constants**).
+  cycles is the shortest the workloads name — issue #11, the owner's, and 240 cycles at
+  `TOP-CLK-002`'s 48 MHz is 5 µs. No requirement of this directory states that window: it is the
+  protocol's and not the chip's, which is why this definition names where it comes from instead of
+  citing a requirement for it.
 
 ## Requirements
 
@@ -136,8 +141,8 @@ adding one would cost.
 `N`, each of `WORDS` = 32 words of `IW` = 16 bits, so `BITS` = 2048 bits in all at v1. Sequencer
 `s`'s `instr` is a function of sequencer `s`'s memory and of sequencer `s`'s `pc` alone: no
 sequencer reads another's memory, and a write reaches a word of exactly one memory (`PMM-LD-001`).
-There is no further storage in this block — no second read port, no shadow copy and no buffer
-between a write edge and the word it writes.
+There is no further storage in this block — no shadow copy and no buffer between a write edge and
+the word it writes — and no read path into a memory other than that sequencer's own `instr`.
 
 **Acceptance**: the generated Verilog holds 2048 bits of instruction storage and no more, with one
 16-bit read path per sequencer and one write path in all; with a different program loaded into each
@@ -238,11 +243,17 @@ rather than of one of its ends.
 block has neither among its ports (**Interface**) and `HST-PGM-002` requires neither `run[s]` = 0
 nor `srst[s]` = 1 during a load — and the write **takes effect immediately**: it is never ignored
 and never undefined. Cycle-exactly, as `PMM-LD-001` and `PMM-MEM-002` compose, for a write to word
-(`s`, `w`) at edge `e`: an instruction of sequencer `s` applied at edge `e` with `PC` = `w` is the
-word the write replaced, `instr` carries the written word from cycle `e` on, and an instruction
-applied at any edge after `e` with `PC` = `w` is the written word. A running sequencer whose
-program is rewritten under it therefore executes a defined mixture of the words the reload has
-already written and the words it has not yet reached, word by word in the order the write edges
+(`s`, `w`) at edge `e`, and for `e'` the next write edge after `e` whose word it is where the trace
+has one: an instruction of sequencer `s` applied at edge `e` with `PC` = `w` is the word the write
+replaced; word (`s`, `w`) holds the written word at every edge after `e` and at or before `e'`, so
+sequencer `s`'s `instr` carries the written word during every cycle from `e` to `e'-1` at which its
+`pc` carries `w` and during no other (`PMM-MEM-002`); and an instruction applied at an edge after
+`e` and at or before `e'` with `PC` = `w` is the written word. Where the trace has no such `e'`
+those clauses run to its end, and where it has one, the write at `e'` stands to it in exactly the
+relation this write stands in to `e`: the word is the written one up to and including `e'` and the
+next write's from there, which is `PMM-LD-001`'s bound read through the fetch. A running sequencer
+whose program is rewritten under it therefore executes a defined mixture of the words the reload
+has already written and the words it has not yet reached, word by word in the order the write edges
 land.
 
 **Acceptance**: a sequencer looping over words 0 and 1 with `tick_en` = 1 at every edge, whose word
@@ -377,15 +388,21 @@ would start the reload while the sequencer still ran, which is `PMM-LD-003` and 
 
 ### PMM-PAR-002 — A reload over a parked sequencer is atomic with respect to execution
 
-**Statement**: where sequencer `s` is parked at every edge of a reload's write window
-(**Definitions**) — `run[s]` = 0 sampled at each of them (`HST-CTL-001`), or `srst[s]` = 1 sampled
-there instead (`HST-CTL-002`) — no instruction of sequencer `s` is applied at any edge of that
-window (`SEQ-EXE-005`, `SEQ-RST-007`). So the reload presents no intermediate state of the memory
-at any applied edge: every instruction sequencer `s` applies after that window, at a word the
-reload wrote, is the word the reload wrote, and every instruction it applied before the window, at
-such a word, was the word the reload replaced. Where the reload rewrites every word the phase uses,
-no instruction of the replaced program is applied after the window and none of the reloaded program
-before it.
+**Statement**: where at every edge of a reload's write window (**Definitions**) sequencer `s` is
+either **parked** (**Definitions**: `run[s]` = 0 sampled at that edge, `HST-CTL-001`) or **held in
+reset** (`srst[s]` = 1 sampled at that edge, `HST-CTL-002`) — the two need not be the same one at
+every edge of the window, only one of them at each — no instruction of sequencer `s` is applied at
+any edge of that window (`SEQ-EXE-005`, `SEQ-RST-007`). So the reload presents no intermediate
+state of the memory at any applied edge. Take a word (`s`, `w`) that a write edge of the reload
+names, let `B` be the data of the last such write edge — the word the reload wrote — and `A` be word
+(`s`, `w`)'s contents at the window's first edge, which is the word the reload replaced. Then every
+instruction sequencer `s` applies with `PC` = `w` at an edge after the window and at or before the
+next write edge whose word it is, where the trace has one (`PMM-LD-001`, `PMM-LD-003`), is `B`; and
+every instruction it applied with `PC` = `w` at an edge at or before the window's first edge, and
+after the latest write edge before the window whose word it is where the trace has one, was `A`.
+Where the reload rewrites every word the phase uses and no write edge outside the window reaches
+any of them, no instruction of the replaced program is applied after the window and none of the
+reloaded program before it.
 
 **Acceptance**: a sequencer parked at a self-`jmp`, reloaded with a 32-word phase over bursts of
 arbitrary length with arbitrary gaps between them and `tick_en` = 1 throughout, applies no
@@ -410,6 +427,14 @@ requirement is about — and the edge after it is already outside the window and
 fully written. Stating the window over the write edges themselves rather than over the host's bytes
 is what makes it one a host can keep by clearing `RUN[s]` before the first byte of the load and
 setting it after the last, and what makes the `srst` route satisfy it on the same reading.
+
+**Note**: `A` and `B` are per word and per reload, and bounding the two claims by the neighbouring
+write edges is what makes this requirement hold of the trace the file exists for — load phase 1,
+run, park, load phase 2, run. Phase 2's write edges are write edges after phase 1's window, so
+phase 1's claim about `B` ends at them and phase 2's `A` is phase 1's `B`: the two reloads compose
+rather than contradict. Unbounded, each reload's claim would be false from the other's writes
+onwards and the canonical trace would satisfy neither. It is the same bound `PMM-LD-001` carries as
+"until the next write edge whose word it is", read one level up.
 
 ### PMM-PAR-003 — The resume address
 
@@ -476,8 +501,9 @@ for one 32-word phase at the 6 MHz ceiling `TOP-CLK-004` sets (`hst.md`, **What 
 no requirement of this directory bounds. **No program may place a phase boundary inside a deadline
 window** (**Definitions**): a park-and-reload falls where the protocol imposes no deadline on the
 response. A protocol whose response window is shorter than one reload — USB low speed's 240 cycles,
-5 µs — is not served by this mechanism at all, and the other escape from the 32-word ceiling, an
-`IRQ` handoff between two sequencers (`SEQ-IRQ-002`), is the one that fits inside such a window.
+5 µs at `TOP-CLK-002`'s 48 MHz (**Definitions**) — is not served by this mechanism at all, and the
+other escape from the 32-word ceiling, an `IRQ` handoff between two sequencers (`SEQ-IRQ-002`), is
+the one that fits inside such a window.
 
 **Acceptance**: discharged by inspection and not by a trace, this being an obligation on the
 program and the host rather than on the block. Every program this project builds that uses
@@ -526,8 +552,12 @@ and not area:
 delay/side-set field would free `instr[12]` and give `JMP` a 6-bit address and 64-word programs —
 and they name `PMM-*` as the real cost of it. It is this: `WORDS` = 64 doubles `BITS` to 4096,
 doubles the read mux with it, and widens `pc` and `PMEM_PTR`'s word index to 6 bits, which pushes
-`PMEM_PTR`'s sequencer index to 2 bits and so caps the map at `N` = 4 (`HST-PGM-001`). The change
-is reserved to the owner and filed as issue #103; this file specifies the 32-word version.
+`PMEM_PTR`'s sequencer index to 2 bits and so caps the map at `N` = 4 (`HST-PGM-001`). The owner
+decided it on issue #103, closed 2026-12-19: **do not narrow the delay/side-set field** — this cost,
+roughly a sixth of the tile becoming roughly a third, falls due before any program has overflowed
+32 words (SWD fits in 28), and the two escapes that already exist are an `IRQ` handoff between
+sequencers (`SEQ-IRQ-002`) and the park-and-reload this file specifies. So this file specifies the
+32-word version, and the question is answered rather than open.
 
 ## What this file does not specify
 

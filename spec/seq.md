@@ -196,7 +196,10 @@ LSB-first, both thresholds 32 and both automatic transfers off.
   holds `tick_en` at 1, a tick edge is every edge and a tick is one cycle.
 - *Presented instruction*: the instruction word `instr` carries while `pc` holds the
   sequencer's `PC`. The read is combinational (`PMM-MEM-002`), so the presented instruction is a
-  function of `PC` alone.
+  function of `PC` and of the addressed word's contents at the same edge, with no stage between
+  them: a word rewritten under a running sequencer is presented from the edge it lands at
+  (`PMM-LD-003`), so two edges with the same `PC` present different words where a write edge falls
+  between them. `SEQ-EXE-006` carries the memory contents in its input list for that reason.
 - *Applied*: an instruction is applied at the tick edge at which its state effects take place
   (`SEQ-EXE-001`). "An instruction applied at edge `e`" always means a tick edge.
 - *Blocked*: the presented instruction cannot be applied at this tick edge, for one of the two
@@ -2529,8 +2532,14 @@ make `SEQ-ENC-006`'s `{pol, —, i[2:0]}` exactly four bits with no don't-care.
 
 Issue #10 reserves the change to the owner and asks for the evidence to be filed rather than
 acted on, so this file specifies the 32-word, 5-bit version and the table above is the evidence.
-It is filed as issue #103, which also names the requirements that would move and the `PMM-*`
-area that is the real cost. It is not a requirement and nothing is built against it.
+It was filed as issue #103 and the owner decided it there on 2026-12-19: **do not narrow the
+field.** The cost is the `PMM-*` area — `WORDS` = 64 doubles `BITS` from 2048 to 4096 flip-flops
+(`pmm.md`, **Observations**) — and it would fall due before any program has overflowed 32 words,
+while re-encoding would reopen `SEQ-ENC-003`, `SEQ-ENC-006`, `SEQ-ENC-008`, `SEQ-JMP-001`,
+`SEQ-REG-001` and `SEQ-EXE-002`. The two escapes from the ceiling are an `IRQ` handoff between
+sequencers (`SEQ-IRQ-002`) and park-and-reload (`PMM-PAR-002`, `PMM-PAR-005`). The table above
+stays as the evidence for a revisit before the MAS v1 freeze if a concrete program needs more than
+32 words; it is not a requirement and nothing is built against it.
 
 ## What this file does not specify
 
