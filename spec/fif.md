@@ -140,8 +140,9 @@ says of every signal in this table.
   and read by the host. Both names are the host's point of view, as `hst.md`'s windows are.
 - *Contents* of a FIFO *at edge e*: a sequence of between 0 and `DEPTH` words of 32 bits, oldest
   first, in the sense of *value at edge e* above. The contents are state of this block and reach a
-  port only through the three values `FIF-TXQ-002`, `FIF-TXQ-003`, `FIF-RXQ-002`, `FIF-RXQ-003`,
-  `FIF-STA-004` and `FIF-STA-005` derive from them. The *oldest word* is the first of the sequence
+  port only through the three values each FIFO exposes — its flag, its head word and its level
+  (`FIF-TXQ-002`, `FIF-TXQ-003`, `FIF-RXQ-002`, `FIF-RXQ-003`, `FIF-STA-004`, `FIF-STA-005`). The
+  *oldest word* is the first of the sequence
   and the *newest* the last; a FIFO is *empty* at edge `e` when its contents at that edge are the
   empty sequence and *full* when they hold `DEPTH` words. Its *level* at edge `e` is how many words
   they hold.
@@ -220,9 +221,11 @@ pushed (**What this file does not specify**).
 
 **Acceptance**: a cocotb test drives every combination of `host_tx_push[0]` and `tx_pop[0]` at one
 edge against a TX FIFO holding 0, 1, `DEPTH-1` and `DEPTH` words, and after each `tx_level[0]`
-(`FIF-STA-004`) is the level the two clauses above give — unchanged where both fired, one higher
-where only a non-full write did, one lower where only a non-empty read did, and unchanged where the
-FIFO was full for the write or empty for the read; and over a randomised run of the whole chip,
+(`FIF-STA-004`) is the level the two clauses above give: one higher where only a non-full write
+fired, one lower where only a non-empty read fired, unchanged where both fired on a FIFO that was
+neither full nor empty, one **lower** where both fired on a full FIFO — the write discarded and the
+read served — and one **higher** where both fired on an empty one; and over a randomised run of the
+whole chip,
 `tx_level[0]` changes at no edge that is neither a write edge nor a read edge of that FIFO.
 
 **Note**: the coincident case is decided on the contents rather than on the other strobe, and that
@@ -366,12 +369,12 @@ lets a read transfer that ends after byte index 0 pop a word it did not deliver 
 
 **Statement**: where sequencer `s` presents a blocking `PULL` (`SEQ-FIO-003`) or an `OUT` that
 `SEQ-OUT-004` blocks, and that instruction is blocked at a tick edge because `tx_empty[s]` = 1
-there, a write edge `e` of that TX FIFO releases it: the instruction is applied at the **first tick
-edge at or after edge `e+1`**, and at no earlier edge. Edge `e+1` is the earliest edge at which
-`tx_empty[s]` = 0 (`FIF-TXQ-002`) and the word is on `tx_data[s]` (`FIF-TXQ-003`), and
-`SEQ-EXE-001` applies the instruction at the first tick edge at which it is not blocked, so with
-`tick_en` = 1 at edge `e+1` the instruction is applied there and the stall costs the program one
-tick edge per edge of the wait and no more.
+there and stays blocked at every tick edge up to a write edge `e` of that TX FIFO, that write edge
+releases it: the instruction is applied at the **first tick edge at or after edge `e+1`**, and at no
+earlier edge. Edge `e+1` is the earliest edge at which `tx_empty[s]` = 0 (`FIF-TXQ-002`) and the
+word is on `tx_data[s]` (`FIF-TXQ-003`), and `SEQ-EXE-001` applies the instruction at the first tick
+edge at which it is not blocked — so with `tick_en` = 1 at edge `e+1` it is applied there, one edge
+after the word arrived and not later.
 
 **Acceptance**: a cocotb test parks a program on `pull block` with an empty TX FIFO and `tick_en`
 held at 1, writes one word to `TXD<s>`, and finds `pc` unchanged and `stalled[s]` = 1 at every edge
@@ -394,10 +397,11 @@ that wants to know a program is waiting on *data* polls `SLVL<s>` in the same bu
 
 **Statement**: where sequencer `s` presents a blocking `PUSH` (`SEQ-FIO-002`) or an instruction
 whose autopush `SEQ-REG-006` blocks, and that instruction is blocked at a tick edge because
-`rx_full[s]` = 1 there, a read edge `e` of that RX FIFO releases it: the instruction is applied at
-the **first tick edge at or after edge `e+1`**, and at no earlier edge. Edge `e+1` is the earliest
-edge at which `rx_full[s]` = 0 (`FIF-RXQ-002`), and `SEQ-EXE-001` applies the instruction at the
-first tick edge at which it is not blocked.
+`rx_full[s]` = 1 there and stays blocked at every tick edge up to a read edge `e` of that RX FIFO,
+that read edge releases it: the instruction is applied at the **first tick edge at or after edge
+`e+1`**, and at no earlier edge. Edge `e+1` is the earliest edge at which `rx_full[s]` = 0
+(`FIF-RXQ-002`), and `SEQ-EXE-001` applies the instruction at the first tick edge at which it is not
+blocked.
 
 **Acceptance**: a cocotb test fills sequencer `s`'s RX FIFO, parks a program on `push block` with
 `tick_en` held at 1, and reads one word out of `RXD<s>`: `pc` is unchanged and `stalled[s]` = 1 at
@@ -586,9 +590,9 @@ host can act on.
 
 ### FIF-RST-001 — Reset: every FIFO is empty
 
-**Statement**: at every edge after an edge at which `clear = 1` was sampled, and at every edge after
-that until a write edge of that FIFO appends a word to it, the contents of each of the `2N` FIFOs
-are empty. So at every such edge `tx_empty[s]` = 1, `rx_full[s]` = 0, `tx_level[s]` = `4'h0`,
+**Statement**: the contents of each of the `2N` FIFOs are empty at every edge after an edge at which
+`clear = 1` was sampled, and at every edge after that until a write edge of **that** FIFO appends a
+word to it. So at every such edge `tx_empty[s]` = 1, `rx_full[s]` = 0, `tx_level[s]` = `4'h0`,
 `rx_level[s]` = `4'h0`, `tx_data[s]` = `32'h00000000` and `host_rx_data[s]` = `32'h00000000`
 (`FIF-TXQ-002`, `FIF-TXQ-003`, `FIF-RXQ-002`, `FIF-RXQ-003`, `FIF-STA-004`, `FIF-STA-005`). A
 `clear` sampled at the same edge as a write edge of a FIFO leaves that FIFO empty: `clear` is the
