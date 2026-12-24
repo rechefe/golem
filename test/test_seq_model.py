@@ -305,6 +305,29 @@ def test_seq_exe_005_run_zero_retires_nothing():
     assert out["pc"][0] == 1  # first instruction applied is the one at address 0.
 
 
+def test_seq_exe_005_run_zero_and_clear_suppress_fio_attempt_strobe():
+    """SEQ-EXE-005/SEQ-RST-001: a non-blocking PUSH on a full RX FIFO and a non-blocking PULL
+    on an empty TX FIFO assert their strobe at the edge they are applied (SEQ-FIO-002,
+    SEQ-FIO-003's attempt amendment) -- but not at an edge sampling run=0, which applies
+    nothing, nor at a clear=1 edge, which resets ahead of every writer."""
+    b = new_block({0: [push(block=0)] + [jmp(0, 0)] * (WORDS - 1)})
+    out = step1(b, run=[0] * N, rx_full=[1] * N)
+    assert out["pc"][0] == 0 and out["rx_push"][0] == 0
+    out = b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, **{**IDLE, "rx_full": [1] * N})
+    assert out["rx_push"][0] == 0
+    out = step1(b, rx_full=[1] * N)  # same full FIFO, now actually applied: strobe asserted.
+    assert out["pc"][0] == 1 and out["rx_push"][0] == 1
+
+    b2 = new_block({0: [pull(block=0)] + [jmp(0, 0)] * (WORDS - 1)})
+    out = step1(b2, run=[0] * N, tx_empty=[1] * N)
+    assert out["pc"][0] == 0 and out["tx_pop"][0] == 0
+    out = b2.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={},
+                   **{**IDLE, "tx_empty": [1] * N})
+    assert out["tx_pop"][0] == 0
+    out = step1(b2, tx_empty=[1] * N)
+    assert out["pc"][0] == 1 and out["tx_pop"][0] == 1
+
+
 def test_seq_exe_006_output_signal_set_pending_the_rtl_comparison():
     """SEQ-EXE-006: a placeholder, not a check of the requirement -- it asserts only that
     `step` reports the nine signals the Acceptance compares (and `maccfg_data`, which it does
@@ -671,13 +694,16 @@ def test_seq_enc_007_overrides_reached():
     # SIDE_WIDTH=6: a WAIT whose condition is false, a PUSH at rx_full=1, a PULL at
     # tx_empty=1, and an `irq set i wait` are each applied, stall 0, PC advanced -- the last
     # also never setting flag 3, SEQ-IRQ-003's own write being one of the three overrides
-    # reachable by the SIDE_WIDTH route alone.
+    # reachable by the SIDE_WIDTH route alone. The PUSH/PULL legs also assert no rx_push/
+    # tx_pop: reserved by SIDE_WIDTH, SEQ-FIO-002/003's attempt-strobe amendment does not
+    # reach them even though the FIFO is in the state that would otherwise trigger it.
     cases6 = [wait(1, 0, 0), push(block=1), pull(block=1), irq(0, 1, 3)]
     for instr in cases6:
         b5 = new_block({0: [instr] + [jmp(0, 0)] * (WORDS - 1)}, cfgs={0: {"SIDE_WIDTH": 6}})
         out5 = step1(b5, prot_in={0: 0}, rx_full=[1] * N, tx_empty=[1] * N)
         assert out5["pc"][0] == 1 and out5["stall"][0] == 0
         assert out5["irq_flags"][3] == 0  # SEQ-ENC-007's override: no SEQ-IRQ-003 flag write.
+        assert out5["rx_push"][0] == 0 and out5["tx_pop"][0] == 0
 
     # SIDE_WIDTH=6 reaches the four either-route overrides too, over instructions whose every
     # field is legal: an OUT with dst=0 (pins, legal) still escapes SEQ-OUT-004's block, an IN
@@ -1188,7 +1214,8 @@ def test_seq_set_001_set_reads_no_register():
 
 def test_seq_fio_002_push_block_and_noblock():
     """SEQ-FIO-002: push block holds pc/raises stall[3] on a full RX FIFO until read out;
-    push noblock advances pc, asserts no rx_push, and still zeroes ISR/isc."""
+    push noblock advances pc, asserts rx_push at that same edge -- marking the attempt, not
+    the acceptance -- with rx_data driven from ISR, and still zeroes ISR/isc."""
     b = new_block({0: [push(block=1)] + [jmp(0, 0)] * (WORDS - 1)})
     b.state[0].isr, b.state[0].isc = 0xABCD, 16
     out1 = step1(b, rx_full=[1] * N)
@@ -1199,13 +1226,14 @@ def test_seq_fio_002_push_block_and_noblock():
     b2 = new_block({0: [push(block=0)] + [jmp(0, 0)] * (WORDS - 1)})
     b2.state[0].isr, b2.state[0].isc = 0xABCD, 16
     out3 = step1(b2, rx_full=[1] * N)
-    assert out3["rx_push"][0] == 0 and out3["pc"][0] == 1
+    assert out3["rx_push"][0] == 1 and out3["rx_data"][0] == 0xABCD and out3["pc"][0] == 1
     assert b2.state[0].isr == 0 and b2.state[0].isc == 0
 
 
 def test_seq_fio_003_pull_block_and_noblock():
     """SEQ-FIO-003: pull block holds pc/raises stall[3] on an empty TX FIFO until a word
-    arrives; pull noblock advances pc and leaves OSR/osc untouched."""
+    arrives; pull noblock advances pc and asserts tx_pop at that same edge -- marking the
+    attempt, not the transfer -- while leaving OSR/osc untouched."""
     b = new_block({0: [pull(block=1)] + [jmp(0, 0)] * (WORDS - 1)})
     out1 = step1(b, tx_empty=[1] * N)
     assert out1["stall"][0] == 0b1000
@@ -1215,7 +1243,8 @@ def test_seq_fio_003_pull_block_and_noblock():
     b2 = new_block({0: [pull(block=0)] + [jmp(0, 0)] * (WORDS - 1)})
     b2.state[0].osr, b2.state[0].osc = 0x55, 3
     out3 = step1(b2, tx_empty=[1] * N)
-    assert out3["pc"][0] == 1 and b2.state[0].osr == 0x55 and b2.state[0].osc == 3
+    assert out3["tx_pop"][0] == 1 and out3["pc"][0] == 1
+    assert b2.state[0].osr == 0x55 and b2.state[0].osc == 3
 
 
 def test_seq_fio_004_iffull_ifempty_below_threshold_never_blocks():

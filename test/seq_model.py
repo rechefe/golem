@@ -584,7 +584,7 @@ class SeqBlock:
         elif opcode == 3:
             self._apply_out(s, operand, value_writes_s, dir_writes_s, fx)
         elif opcode == 4:
-            self._apply_fio(s, instr, tx_data_s, tx_empty_s, rx_full_s, fx)
+            self._apply_fio(s, instr, tx_data_s, tx_empty_s, fx)
         elif opcode == 5:
             self._apply_mov(s, operand, mac_crc, value_writes_s, dir_writes_s)
         elif opcode == 6:
@@ -693,20 +693,23 @@ class SeqBlock:
         self._dest_write(s, dst, w, value_writes_s, dir_writes_s, fx, out_group=True)
         st.pc = (st.pc + 1) % WORDS
 
-    def _apply_fio(self, s, instr, tx_data_s, tx_empty_s, rx_full_s, fx):
+    def _apply_fio(self, s, instr, tx_data_s, tx_empty_s, fx):
         st, cfg = self.state[s], self.cfg[s]
         dir_bit, ifx = (instr >> 7) & 1, (instr >> 6) & 1
         if dir_bit == 0:  # PUSH
             if not (ifx == 1 and st.isc < cfg.push_thresh()):
-                if rx_full_s == 0:
-                    fx.rx_push = True
-                    fx.rx_data = st.isr
+                # SEQ-FIO-002: the strobe marks the attempt, not the acceptance -- asserted
+                # (and `rx_data` driven from ISR) whether or not the RX FIFO is full.
+                fx.rx_push = True
+                fx.rx_data = st.isr
                 st.isr, st.isc = 0, 0
         else:  # PULL
             if not (ifx == 1 and st.osc < cfg.pull_thresh()):
+                # SEQ-FIO-003: same amendment; an empty TX FIFO still asserts `tx_pop`, but
+                # OSR/osc hold -- the all-zero word an empty FIFO presents is never loaded.
+                fx.tx_pop = True
                 if tx_empty_s == 0:
                     st.osr = tx_data_s & MASK32
-                    fx.tx_pop = True
                     st.osc = 0
         st.pc = (st.pc + 1) % WORDS
 
