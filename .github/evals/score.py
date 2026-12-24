@@ -426,7 +426,9 @@ def main():
                  "probes": (sum(1 for p in rp if p["passed"]) / len(rp)) if rp else None}
         if role == "reviewer":
             # Convergence: merged PRs of every role approved within two review rounds.
-            rr_n = [p.get("rounds") for p in merged if p.get("rounds")]
+            rr_n = [p.get("rounds") or sum(1 for v in rr if v.get("pr") == p["number"] and v.get("verdict"))
+                    for p in merged]
+            rr_n = [n for n in rr_n if n]
             comps["convergence"] = (sum(1 for n in rr_n if n <= 2) / len(rr_n)) if rr_n else None
             # Discipline: reviews in round 2 or later that blocked on nothing the previous
             # round had already read (agents/reviewer.md, "Rounds"). The round is counted by

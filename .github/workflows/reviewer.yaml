@@ -248,11 +248,18 @@ jobs:
             fi
           fi
           if [ "$last" != - ] && [ "$last" != "$HEAD" ]; then
-            gh api "repos/$R/compare/$last...$HEAD" -H "Accept: application/vnd.github.diff" > review-delta.diff || : > review-delta.diff
-            # A merge from main since then also shows here: name what main brought, so the
-            # reviewer can tell it from the author's work.
-            mainc=$(gh api "repos/$R/compare/$last...$HEAD" --jq '[.commits[] | select((.parents | length) > 1) | .sha[0:12]] | join(" ")' 2>/dev/null || true)
-            [ -z "$mainc" ] || sed -i "1i # Merge commits in this range (main's changes arrived through them, not the author's work): $mainc" review-delta.diff
+            # A failed compare must not read as "nothing changed": fail the step before any
+            # output is written, so the prompt falls back to round 1, the full review.
+            gh api "repos/$R/compare/$last...$HEAD" -H "Accept: application/vnd.github.diff" > review-delta.diff || exit 1
+            # A merge from main since then also shows here: list the files main brought in
+            # through each merge commit, so the reviewer can tell them from the author's work.
+            merges=$(gh api "repos/$R/compare/$last...$HEAD" --jq '.commits[] | select((.parents | length) > 1) | .sha') || exit 1
+            mfiles=""
+            for m in $merges; do
+              mfiles="$mfiles $(gh api "repos/$R/commits/$m" --jq '[.files[].filename] | join(" ")')" || exit 1
+            done
+            mfiles=$(tr ' ' '\n' <<<"$mfiles" | sed '/^$/d' | sort -u | tr '\n' ' ')
+            [ -z "$mfiles" ] || sed -i "1i # Files changed by merges from main in this range (not the author's work unless the author's own commits touch them too): $mfiles" review-delta.diff
           else
             : > review-delta.diff
           fi
@@ -296,7 +303,7 @@ jobs:
             --max-turns 80
             --add-dir pr-head
             --allowedTools "Read,Glob,Grep,Write(/tmp/**),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(gh issue view:*),Bash(gh run view:*)"
-            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking":{"type":"integer","minimum":0},"late_blocking":{"type":"integer","minimum":0},"round":{"type":"integer","minimum":1},"follow_ups":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["verdict","blocking","summary"]}'
+            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking":{"type":"integer","minimum":0},"late_blocking":{"type":"integer","minimum":0},"follow_ups":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["verdict","blocking","summary"]}'
 
       - name: Verdict
         id: verdict

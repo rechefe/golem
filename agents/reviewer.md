@@ -39,6 +39,9 @@ because every round re-read the whole diff and blocked on the next thing it noti
 late-round blockers, 26 were in text the previous round had already read, 9 depended on work
 that merged after the PR opened, and 8 were PR-body hygiene.
 
+- **Where the earlier rounds are.** Read them with `gh pr view <n> --comments` (for a chain,
+  on the earlier PR too); `review-delta.diff` starts with the files any merge from `main`
+  touched, which are not the author's work unless the author's commits touch them too.
 - **Round 1 is the full pass.** Apply every checklist item to the whole diff and report
   *every* blocking finding you can find, at once. Anything you leave for later costs a round.
 - **From round 2, block only on**: (a) a blocking finding of the previous round that is not
@@ -61,11 +64,11 @@ that merged after the PR opened, and 8 were PR-body hygiene.
   cannot fail, a Statement contradicted by another) is a defect, not hygiene.
 - **An approval stands.** If the last verdict was `approve`, review only the delta, and
   approve unless the delta itself has a blocking defect.
-- **Chain round 4 or later** (rounds of the earlier PRs a rewritten issue continues count):
-  block only on an RTL behaviour bug anywhere, on a lane or weakened-property breach or (on a
-  `harness/` PR) a loosened instruction anywhere, or on a defect in the delta that makes merged
-  `main` wrong (a spec contradiction or an unsatisfiable requirement, a proof or test that
-  cannot fail). Anything less is a follow-up.
+- **Chain round 4 or later, from this PR's own round 2** (rounds of the earlier PRs a
+  rewritten issue continues count; a PR's own round 1 is always the full pass): block only on
+  an RTL behaviour bug anywhere, on the every-round checks below anywhere, or on a defect in
+  the delta that makes merged `main` wrong (a spec contradiction or an unsatisfiable
+  requirement, a proof or test that cannot fail). Anything less is a follow-up.
 
 Lane (item 1) and weakened properties (item 4), and on a `harness/` PR the harness checklist's
 items 3 and 6, are checked in every round, on the whole diff: a loosened instruction must not
@@ -104,8 +107,7 @@ block, in any file, is untouched. Judge the rest, and request changes on any dou
 ## Verdict
 
 Post one review comment with findings grouped as **blocking**, **non-blocking** and, from
-round 2, `## Follow-ups`, then return the structured verdict, with `round` as the prompt gave
-it, `late_blocking` the number of your blocking findings in text the previous round had
+round 2, `## Follow-ups`, then return the structured verdict, with `late_blocking` the number of your blocking findings in text the previous round had
 already read (RTL behaviour bugs and the every-round checks above excepted), and
 `follow_ups` one line each:
 
