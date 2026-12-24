@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests of `seq_model.py`, the executable reference model of spec/seq.md (`SEQ-*`).
 
-Not wired into `make sim` (cocotb-only) or the root `Makefile` (outside every agent's lane,
-`PLAN.md`'s "No owner gates"; `formal/emet/README.md`'s "Build integration" section records
-the same choice for the emet compiler's own pytest suite, and is why this one is run the same
-way). Run directly: `python3 -m pytest test/test_seq_model.py -q`.
+Not wired into `make sim` (cocotb-only); it is pure Python with no DUT. It is wired into the
+root `Makefile`'s `seq-model-test` target, which `ci` runs, and can also be run directly:
+`python3 -m pytest test/test_seq_model.py -q`.
 
 Every requirement's Acceptance line names a design or an RTL-vs-model comparison. What these
 tests do is check the model against the Statement directly -- the same role an Acceptance
@@ -1934,14 +1933,54 @@ def test_seq_rst_006_three_edge_anchor_used_by_every_test():
 # =====================================================================
 # PMM: instruction memory's load path and park-and-reload (model-level,
 # spec/pmm.md -- issue #191). `_apply_pmem_write`'s own docstring (seq_model.py) is the
-# write port's model; `PMM-MEM-001`/`PMM-MEM-002` are statements about the generated
-# Verilog's storage and read path and have no model-level test here. `PMM-RST-002` is a
-# trace-anchor requirement (spec's own Note says it gets no property); `new_block`'s
-# three-`clear`-edge anchor plus `load_program`'s bulk initialisation already establish it
-# for every test in this file, `test_seq_rst_006_three_edge_anchor_used_by_every_test`
-# immediately above checks the `clear` half, and this block starts every memory at zero
-# rather than leaving it undefined, so no test below reads an uninitialised word.
+# write port's model. `PMM-MEM-001`'s and `PMM-MEM-002`'s "generated Verilog" clauses (bit
+# count, read-path structure) are a design/RTL question outside this file and outside this
+# model; their "reference model of `SEQ-EXE-006` checks/agrees... edge by edge" clauses are
+# checked below, by `step`'s `instr` output (issue #191). `PMM-RST-002` is a trace-anchor
+# requirement (spec's own Note says it gets no property); `new_block`'s three-`clear`-edge
+# anchor plus `load_program`'s bulk initialisation already establish it for every test in this
+# file, `test_seq_rst_006_three_edge_anchor_used_by_every_test` immediately above checks the
+# `clear` half, and this block starts every memory at zero rather than leaving it undefined,
+# so no test below reads an uninitialised word.
 # =====================================================================
+
+
+def test_pmm_mem_001_model_cross_memory_isolation():
+    """PMM-MEM-001 (model-level): each sequencer's `instr` is a function of its own `pc` and
+    its own memory alone -- a different program in each of the four memories, read back
+    independently -- and a 32-word reload of sequencer 1's memory changes no word of the
+    other three, read back on `instr` before and after."""
+    progs = {s: [(0x100 * (s + 1) + w) & 0xFFFF for w in range(WORDS)] for s in range(N)}
+    b = new_block(progs)
+    for s in range(N):
+        b.state[s].pc = (0, 1, WORDS - 1, 17)[s]
+    out = step1(b, run=[0] * N, tick_en=[0] * N)
+    for s in range(N):
+        assert out["instr"][s] == progs[s][b.state[s].pc], s
+
+    before = {s: [progs[s][w] for w in (0, 5, 31)] for s in (0, 2, 3)}
+    for w in range(WORDS):
+        step1(b, run=[0] * N, tick_en=[0] * N, pmem_waddr=(1 << 5) | w, pmem_we=1,
+              pmem_wdata=0xBEEF ^ w)
+    for s in (0, 2, 3):
+        for i, w in enumerate((0, 5, 31)):
+            b.state[s].pc = w
+            out = step1(b, run=[0] * N, tick_en=[0] * N)
+            assert out["instr"][s] == before[s][i], (s, w)
+
+
+def test_pmm_mem_002_model_combinational_read_matches_pc():
+    """PMM-MEM-002 (model-level): a two-word `jmp always` program, run with `tick_en` = 1 at
+    every edge, applies an instruction at every edge with `pc` alternating 0, 1, 0, 1, and
+    `instr` at every edge is the word that same edge's (post-update) `pc` addresses -- the
+    combinational-read agreement `SEQ-EXE-006`'s Acceptance names, checked edge by edge."""
+    b = new_block({0: [jmp(0, 1), jmp(0, 0)] + [jmp(0, 0)] * (WORDS - 2)})
+    pcs = []
+    for _ in range(6):
+        out = step1(b)
+        pcs.append(out["pc"][0])
+        assert out["instr"][0] == b.programs[0][out["pc"][0]]
+    assert pcs == [1, 0, 1, 0, 1, 0]
 
 
 def test_pmm_ld_001_write_edge_writes_one_whole_word():
@@ -1961,13 +2000,26 @@ def test_pmm_ld_001_write_edge_writes_one_whole_word():
     step1(b)  # word 5 applied: the written `set x, 17`, read back on `instr` at pc = 5.
     assert b.state[0].x == 17
 
+    # PMM-LD-001's 32-word readback clause: over HST-PGM-002's own 32-word Acceptance burst,
+    # `instr` with `pc` = `w` is the `w`-th word of that burst for every `w` from 0 to 31.
+    burst = [(0x5000 + w) & 0xFFFF for w in range(WORDS)]
+    for w in range(WORDS):
+        step1(b, run=[0] * N, tick_en=[0] * N, pmem_waddr=w, pmem_we=1, pmem_wdata=burst[w])
+    for w in range(WORDS):
+        b.state[0].pc = w
+        out = step1(b, run=[0] * N, tick_en=[0] * N)
+        assert out["instr"][0] == burst[w], w
+
 
 def test_pmm_ld_002_write_to_sequencer_index_at_or_above_n_reaches_no_memory():
-    """PMM-LD-002: a write naming a sequencer index at or above `N` changes no word of any
-    of the four memories -- dropped, not aliased onto one that exists."""
+    """PMM-LD-002: a write naming a sequencer index at or above `N` -- 4, 5, 6 and 7, the
+    full range `pmem_waddr[7:5]` can carry -- changes no word of any of the four memories,
+    dropped rather than aliased onto one that exists."""
     b = new_block({s: [jmp(0, 0)] * WORDS for s in range(N)})
     before = [list(p) for p in b.programs]
-    step1(b, run=[0] * N, tick_en=[0] * N, pmem_waddr=0x85, pmem_we=1, pmem_wdata=0xFFFF)
+    for bad_s in range(N, 8):
+        step1(b, run=[0] * N, tick_en=[0] * N, pmem_waddr=(bad_s << 5) | 0x11, pmem_we=1,
+              pmem_wdata=0xFFFF)
     for s in range(N):
         assert b.programs[s] == before[s]
 
@@ -1988,23 +2040,26 @@ def test_pmm_ld_003_write_while_running_takes_effect_immediately():
 
 
 def test_pmm_rst_001_clear_writes_no_word():
-    """PMM-RST-001: `clear` is not a write of this block, and a write edge sampled at the
-    same edge as `clear` still lands -- the two channels are independent."""
+    """PMM-RST-001: `clear` is not a write of this block -- `clear` alone writes nothing. A
+    write edge sampled at the same edge as `clear` still landing is `PMM-LD-001`'s
+    unconditional write and `PMM-LD-003`'s "whatever that sequencer's `run` and `srst`
+    carry", not `PMM-RST-001` itself, whose literal wording reads the other way for that one
+    case -- issue #208 (`agent:spec`) quotes the passage and asks for the one-line fix that
+    would remove the ambiguity; this model takes the `PMM-LD-001`/`PMM-LD-003` reading, which
+    also matches `golem_pmm`'s unused `clear` port (`src/golem.v`)."""
     b = new_block({0: [setop(2, 1)] * WORDS})
     before = list(b.programs[0])
     b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, **IDLE)
     assert b.programs[0] == before  # clear alone writes nothing.
     b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, pmem_waddr=3, pmem_we=1,
            pmem_wdata=0x1234, **IDLE)
-    assert b.programs[0][3] == 0x1234  # a simultaneous write edge still lands.
+    assert b.programs[0][3] == 0x1234  # a simultaneous write edge still lands (issue #208).
 
 
-def test_pmm_par_002_reload_over_a_parked_sequencer_is_atomic():
-    """PMM-PAR-002: a sequencer parked by `run[s]` = 0 and reloaded with a full 32-word
-    phase over bursts of arbitrary length with arbitrary gaps between them, `tick_en` = 1
-    throughout, applies no instruction between the first and the last write edge -- `pc`
-    holds -- and the first instruction it applies once `RUN[0]` rises again is a word of the
-    reloaded phase, not the one it was parked on."""
+def _par_002_trial(write_groups):
+    """One PMM-PAR-002 trial. `write_groups` is a list of `(burst_len, gap_len)` pairs
+    partitioning the 32-word reload into a burst of that many consecutive write edges
+    followed by that many write-less edges, summing `burst_len` to `WORDS`."""
     parked_word = 7
     old_prog = [jmp(0, 0)] * WORDS
     old_prog[parked_word] = jmp(0, parked_word)  # self-jmp: the park spin (PMM-PAR-001's Note).
@@ -2013,16 +2068,42 @@ def test_pmm_par_002_reload_over_a_parked_sequencer_is_atomic():
     b = new_block({0: old_prog})
     b.state[0].pc = parked_word  # parked at word 7, as if it had already spun there.
 
-    for w in range(WORDS):  # the reload: one write edge per word, with arbitrary gaps.
-        step1(b, run=[0] * N, tick_en=[1] * N,
-              pmem_waddr=w, pmem_we=1, pmem_wdata=new_prog[w])
-        if w % 3 == 0:  # an edge of the window with no write at all -- still parked.
-            step1(b, run=[0] * N, tick_en=[1] * N)
-        assert b.state[0].pc == parked_word  # held throughout (SEQ-EXE-005: run = 0).
+    w = 0
+    for burst_len, gap_len in write_groups:
+        for _ in range(burst_len):
+            out = step1(b, run=[0] * N, tick_en=[1] * N,
+                         pmem_waddr=w, pmem_we=1, pmem_wdata=new_prog[w])
+            assert b.state[0].pc == parked_word  # held throughout (SEQ-EXE-005: run = 0).
+            assert out["stall"][0] == 0  # SEQ-EXE-004/005: stall = 4'b0000 while run = 0.
+            w += 1
+        for _ in range(gap_len):  # an edge of the window with no write at all -- still parked.
+            out = step1(b, run=[0] * N, tick_en=[1] * N)
+            assert b.state[0].pc == parked_word
+            assert out["stall"][0] == 0
+    assert w == WORDS
 
     o = step1(b)  # RUN[0] rises again (step1's default run).
     assert o["pc"][0] == parked_word + 1  # word 7 of the *new* program (`set x, 7`) applied.
     assert b.state[0].x == parked_word
+
+
+def test_pmm_par_002_reload_over_a_parked_sequencer_is_atomic():
+    """PMM-PAR-002: a sequencer parked by `run[s]` = 0 and reloaded with a full 32-word
+    phase over bursts of arbitrary length with arbitrary gaps between them, `tick_en` = 1
+    throughout, applies no instruction between the first and the last write edge -- `pc`
+    holds and `stall` is `4'b0000` (`SEQ-EXE-004`, `SEQ-EXE-005`) -- and the first
+    instruction it applies once `RUN[0]` rises again is a word of the reloaded phase, not the
+    one it was parked on. Checked over the one-burst-no-gap shape and four randomised
+    burst/gap shapes, not only one fixed shape."""
+    _par_002_trial([(WORDS, 0)])
+    rng = random.Random(191002)
+    for _ in range(4):
+        groups, remaining = [], WORDS
+        while remaining:
+            burst = rng.randint(1, remaining)
+            groups.append((burst, rng.randint(0, 5)))
+            remaining -= burst
+        _par_002_trial(groups)
 
 
 def test_pmm_par_003_resume_address():
@@ -2050,14 +2131,28 @@ def test_pmm_par_003_resume_address():
 
 def test_pmm_par_004_reload_writes_no_state_but_instruction_memory():
     """PMM-PAR-004: a write edge changes one word of instruction memory and nothing else --
-    a sequencer parked with known X, Y, OSR, ISR and one IRQ flag set resumes with every one
-    of those unchanged after a full 32-word reload while parked."""
-    b = new_block({0: [jmp(0, 0)] * WORDS})
+    a sequencer parked with known X, Y, OSR, ISR, pin values and directions, one
+    configuration field and one IRQ flag set resumes with every one of those unchanged after
+    a full 32-word reload while parked, and its first applied instruction, which reads X
+    through a `MOV`, reads the value the reload did not touch (FIFO words and levels are out
+    of reach here -- this model stubs them as `step`'s `tx_*`/`rx_*` ports rather than state of
+    its own)."""
+    b = new_block({0: [jmp(0, 0)] * WORDS}, cfgs={0: {"OUT_BASE": 3, "OUT_WIDTH": 2}})
     st = b.state[0]
     st.x, st.y, st.osr, st.osc, st.isr, st.isc = 11, 22, 0xABCD, 5, 0x1234, 3
     b.irq_flags[2] = 1
+    b.pin_value[0] = 1
+    b.pin_dir[0] = 1
+    cfg_before = dict(vars(b.cfg[0]))
+
+    new_prog = [mov(3, 0, 1)] + [setop(2, w) for w in range(1, WORDS)]  # word 0: y <- x.
     for w in range(WORDS):
-        step1(b, run=[0] * N, tick_en=[1] * N, pmem_waddr=w, pmem_we=1, pmem_wdata=setop(2, w))
+        step1(b, run=[0] * N, tick_en=[1] * N, pmem_waddr=w, pmem_we=1, pmem_wdata=new_prog[w])
     st = b.state[0]
     assert (st.x, st.y, st.osr, st.osc, st.isr, st.isc) == (11, 22, 0xABCD, 5, 0x1234, 3)
     assert b.irq_flags[2] == 1
+    assert b.pin_value[0] == 1 and b.pin_dir[0] == 1
+    assert dict(vars(b.cfg[0])) == cfg_before
+
+    step1(b)  # RUN[0] rises: the reloaded program's word 0 (`mov y, x`) is applied first.
+    assert b.state[0].y == 11  # reads the X the reload did not touch, not a clobbered one.

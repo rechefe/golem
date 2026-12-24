@@ -20,9 +20,12 @@ Scope and stubs, by the Interface table's peers (spec/seq.md, "Scope" and "Inter
   model reads combinationally at `pc[s]` -- the one assumption spec/seq.md says it needs of
   that block. Issue #191 (`agent:verifier`) extends the stub with `PMM-LD-*`'s and
   `PMM-RST-001`'s write-edge semantics (`step`'s `pmem_*` arguments, `_apply_pmem_write`) so
-  that this model can stand in for a write under a running or parked sequencer; `PMM-MEM-001`
-  and `PMM-MEM-002` are statements about the generated Verilog's storage and read path that no
-  model can check, and are not attempted here.
+  that this model can stand in for a write under a running or parked sequencer. `step`'s
+  `_outputs` also returns the fetched word as `instr`, so `PMM-MEM-001`'s and `PMM-MEM-002`'s
+  "the reference model of `SEQ-EXE-006` checks/agrees... edge by edge" clauses are checked here
+  (`test_seq_model.py`'s `test_pmm_mem_001_*`/`test_pmm_mem_002_*`); the rest of each
+  Acceptance -- the generated Verilog's bit count and read-path structure -- is a design/RTL
+  question this model has no part to play in.
 - `FIF-*` (issue #12): the FIFOs. Stubbed as the four signals the Interface table already
   gives this block: `tx_data`, `tx_empty`, `tx_pop`, `rx_data`, `rx_full`, `rx_push`.
 - `HST-*` (issue #9): the host register map. Stubbed as direct writes to the configuration
@@ -156,7 +159,8 @@ class SeqBlock:
     `step(...)` advances the block by one clock edge and returns the nine signals
     SEQ-EXE-006's Acceptance compares against the RTL -- `pc`, `stall`, `tx_pop`, `rx_push`,
     `rx_data`, `pin_out`, `pin_oe`, `irq_flags`, `maccfg_we` -- plus `maccfg_data`, which that
-    Acceptance does not name.
+    Acceptance does not name, and `instr` (issue #191, `PMM-MEM-001`/`PMM-MEM-002`): the word
+    `programs[s]` holds at `pc[s]` after this edge's own write, if any, has landed.
     """
 
     def __init__(self) -> None:
@@ -323,6 +327,14 @@ class SeqBlock:
         and then reports the new contents of. `SEQ-EXE-006` compares all nine at every edge
         from a single DUT trace, which lines both conventions up automatically; a reader
         building that comparison by hand has to align this dict's two offsets itself.
+
+        `instr` (issue #191) joins the second group: it is `self.programs[s][pc[s]]` read
+        *after* this call's own `_apply_pmem_write` has landed, which is `PMM-MEM-002`'s
+        combinational read on the memory's post-edge contents and the same reading a cocotb
+        comparison gets by sampling `instr_sN` alongside `pc_sN`, both after the edge
+        (`test_pmm_rtl.py`'s convention). It is undefined in the sense that `self.programs`
+        itself is wherever a word no write has reached (`PMM-RST-001`'s own "this file does
+        not constrain" value), never in the sense of a missing entry.
         """
         assert not (clear and cfg_write is not None), (
             "a configuration write at a `clear` edge is not a case SEQ-RST-003 settles")
@@ -784,6 +796,12 @@ class SeqBlock:
     # -- output composition --------------------------------------------------
 
     def _outputs(self, pc, stall, tx_pop, rx_push, rx_data, maccfg_data, maccfg_we):
+        # PMM-MEM-001/PMM-MEM-002 (issue #191): the word each sequencer's own `pc` -- already
+        # this edge's post-update value, same as the `pc` entry below -- addresses in its own
+        # `programs[s]`, read after this call's `_apply_pmem_write` so a word written this
+        # edge shows up here exactly as it would at `instr_sN` sampled alongside `pc_sN` after
+        # the edge.
+        instr = [self.programs[s][pc[s]] for s in range(N)]
         pin_out = 0
         for idx in range(14):
             raw = self.pin_value[idx]
@@ -800,4 +818,5 @@ class SeqBlock:
             "rx_push": list(rx_push), "rx_data": list(rx_data),
             "pin_out": pin_out, "pin_oe": pin_oe, "irq_flags": list(self.irq_flags),
             "maccfg_data": list(maccfg_data), "maccfg_we": list(maccfg_we),
+            "instr": instr,
         }
