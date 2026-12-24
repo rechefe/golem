@@ -514,7 +514,8 @@ The remaining shapes, each by its Statement:
   value, which is `TOP-PIN-001`'s case — a check with a part that fails a test keeps its Acceptance
   line whole. `FIF-STA-004` and `FIF-STA-005` carry no such clause — they state their levels as a
   function of the contents at that edge and of nothing else, which is a property of a trace — and
-  the second file-wide reason above is what keeps those two in prose.
+  the two file-wide reasons above are what keep those two in prose, as they reach every
+  per-sequencer requirement here.
 - **A counting claim over the whole trace** — `FIF-MEM-002`: the `k`-th read edge that finds a FIFO
   non-empty delivers the `k`-th word its write edges appended. There is no trigger to start from
   and the claim needs auxiliary state — two counters and a model of the queue. Test 4.
