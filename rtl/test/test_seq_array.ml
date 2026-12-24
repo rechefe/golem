@@ -179,6 +179,38 @@ let%expect_test "SEQ-IRQ-001/SEQ-IRQ-004: a flag one sequencer sets is visible t
   [%expect {| irq_flags=00010000 |}]
 ;;
 
+let%expect_test "SEQ-RST-001/SEQ-RST-006/SEQ-EXE-001/SEQ-EXE-005: pc_s0 applies the first \
+                  instruction at the edge run_s0 rises alongside clear falling" =
+  (* Issue #174's repro, at the array's own pc_s0 port rather than Seq_core.create's pc: [clear]
+     = 1 at edges 1-3 (SEQ-RST-006's anchor), run_s0 = 0 throughout it, then clear = 0 and
+     run_s0 = 1 steady from edge 4. [SET x, 5; SET y, 9; JMP 2] (JMP 2 filling the rest) is the
+     issue's program. The trace below is edge-for-edge what SEQ-RST-001's Acceptance and
+     SEQ-RST-006's Note license: the first instruction applies at edge 4 and the JMP 2 self-loop
+     settles pc_s0 at edge 5, not edge 8 with a transient visit to pc_s0 = 3 as the issue's
+     counterexample trace of golem_seq_array describes. *)
+  let sim = create_sim () in
+  let i : _ Seq_array.I.t = Cyclesim.inputs sim in
+  default_inputs i;
+  i.clear := Bits.vdd;
+  let prog = function
+    | 0 -> set_ ~dst:2 ~imm:5
+    | 1 -> set_ ~dst:3 ~imm:9
+    | _ -> (0 lsl 13) lor (0 lsl 5) lor 2 (* JMP 2: opcode 3'd0, cond = always (0), addr = 2. *)
+  in
+  let pc_s0 () = Bits.to_int !((Cyclesim.outputs ~clock_edge:After sim).pc_s0) in
+  let hist = Buffer.create 8 in
+  for e = 1 to 8 do
+    if e <= 3 then i.clear := Bits.vdd else i.clear := Bits.gnd;
+    if e >= 4 then i.run_s0 := Bits.vdd;
+    i.instr_s0 := b 16 (prog (pc_s0 ()));
+    Cyclesim.cycle sim;
+    Buffer.add_string hist (Int.to_string (pc_s0 ()));
+    if e < 8 then Buffer.add_char hist ','
+  done;
+  printf "pc_s0_by_edge=%s\n" (Buffer.contents hist);
+  [%expect {| pc_s0_by_edge=0,0,0,1,2,2,2,2 |}]
+;;
+
 let%expect_test "SEQ-RST-007: sequencer 0's srst leaves pin_out and irq_flags alone while \
                   sequencer 2 drives them (the cross-sequencer \"nothing else\" case)" =
   let sim = create_sim () in

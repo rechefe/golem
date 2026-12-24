@@ -18,7 +18,7 @@ name: evals
 
 on:
   schedule:
-    - cron: "0 3 * * *"  # 05:00 Israel time, an hour before the orchestrator
+    - cron: "0 3 * * *"  # 05:00 Israel time
   workflow_dispatch:
     inputs:
       probes:
@@ -93,9 +93,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/" || true
           q=$(jq -r --arg id "$ID" '.probes[] | select(.id == $id) | .question' .github/evals/probes.json)
           turns=$(jq -r '.max_turns' .github/evals/probes.json)
-          # The role's own model, as agent.yaml and orchestrator.yaml pick it, so the probe
+          # The role's own model, as agent.yaml, reviewer.yaml and orchestrator.yaml pick it, so the probe
           # measures the harness the way the role really uses it.
-          case "$ROLE" in spec) model=opus ;; *) model=sonnet ;; esac
+          case "$ROLE" in spec|reviewer) model=opus ;; *) model=sonnet ;; esac
           # The role's own read fences, a copy of agent.yaml's "Lane read restrictions": keep
           # the two in step. The answer keys are not fenced; they are not secret.
           root="/$GITHUB_WORKSPACE"
@@ -222,7 +222,8 @@ jobs:
           # Merged PRs, with their attempts and review rounds read from GitHub itself, so the
           # score has history from the first night rather than only from the metrics.
           #  - attempts: `Attempt N/3` comments on the PR's issue (agent.yaml's own counter);
-          #  - rounds: commits of the PR that carry a reviewer verdict status.
+          #  - rounds: commits of the PR that carry a reviewer verdict status posted after the
+          #    PR opened (a commit inherited from an earlier PR keeps that PR's statuses).
           # Newest-updated first, page by page, stopping at the first page that reaches back
           # past the window: a PR merged in the window was updated in it too.
           errs=0
@@ -234,14 +235,14 @@ jobs:
               || { errs=$((errs + 1)); break; }
             # A body that is not a JSON list (an error page that came back 200) is an error too.
             jq -e 'type == "array"' page.json >/dev/null 2>&1 || { errs=$((errs + 1)); break; }
-            jq --arg s "$since" --slurpfile p page.json '. + [$p[0][] | select(.merged_at != null and .merged_at >= $s) | {number, head: .head.ref, body: (.body // ""), merged_at}]' merged0.json > m0.tmp && mv m0.tmp merged0.json
+            jq --arg s "$since" --slurpfile p page.json '. + [$p[0][] | select(.merged_at != null and .merged_at >= $s) | {number, head: .head.ref, body: (.body // ""), merged_at, created_at}]' merged0.json > m0.tmp && mv m0.tmp merged0.json
             [ "$(jq length page.json)" -eq 100 ] || break
             [ "$(jq -r '.[-1].updated_at' page.json)" \> "$since" ] || break
           done
           echo '[]' > merged.json
-          jq -c '.[] | {number, head, merged_at, issue: ((.body | capture("(?i)\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#(?<n>[0-9]+)") | .n | tonumber) // null)}' merged0.json > rows.jsonl
+          jq -c '.[] | {number, head, merged_at, created_at, issue: ((.body | capture("(?i)\\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#(?<n>[0-9]+)") | .n | tonumber) // null)}' merged0.json > rows.jsonl
           while read -r row; do
-            n=$(jq .number <<<"$row"); i=$(jq .issue <<<"$row")
+            n=$(jq .number <<<"$row"); i=$(jq .issue <<<"$row"); opened=$(jq -r .created_at <<<"$row")
             att=null
             if [ "$i" != null ]; then
               att=$(gh api "repos/$R/issues/$i/comments?per_page=100" --paginate --slurp \
@@ -252,7 +253,7 @@ jobs:
             shas=$(gh api "repos/$R/pulls/$n/commits?per_page=100" --paginate --jq '.[].sha' 2>/dev/null) || errs=$((errs + 1))
             for sha in $shas; do
               v=$(gh api "repos/$R/commits/$sha/statuses?per_page=100" \
-                    --jq '[.[] | select(.context=="reviewer" and (.description=="Approved" or .description=="Changes requested"))] | length' 2>/dev/null) \
+                    --jq "[.[] | select(.context==\"reviewer\" and .created_at >= \"$opened\" and (.description==\"Approved\" or .description==\"Changes requested\"))] | length" 2>/dev/null) \
                 || { v=0; errs=$((errs + 1)); }
               [ "${v:-0}" -gt 0 ] && rounds=$((rounds + 1))
             done

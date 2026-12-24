@@ -56,9 +56,9 @@ It does **not** own, and names only across an interface:
 | Block   | File / issue | What it owns that this file reads or writes |
 |---------|--------------|----------------------------------------------|
 | `TOP-*` | `top.md`     | The pads, the clock, `clear`, `L_out`, `L_in`, `L_rt`. |
-| `PMM-*` | issue #11    | Instruction memory: 32 words × 16 bits per sequencer, read combinationally at `PC`, the load path, park-and-reload. |
-| `FIF-*` | issue #12    | The TX and RX FIFOs, backpressure, the status bits (`parked`, `stalled` and why, levels, sticky overflow and underflow) and `ATTN`. |
-| `HST-*` | issue #9     | The host SPI link and the register map the configuration registers below are written through, including each one's address and the per-sequencer `run` and `srst` controls. |
+| `PMM-*` | `pmm.md`     | Instruction memory: 32 words × 16 bits per sequencer, read combinationally at `PC`, the load path, park-and-reload. |
+| `FIF-*` | `fif.md`     | The TX and RX FIFOs, backpressure, and the status bits (`parked`, `stalled` and why, levels, sticky overflow and underflow). The levels and sticky bits that three of `ATTN_CAUSE`'s four conditions read are its (`HST-ATN-002`); the register itself is not. |
+| `HST-*` | `hst.md`     | The host SPI link and the register map the configuration registers below are written through, including each one's address, the per-sequencer `run` and `srst` controls, and `ATTN`: the cause register, the mask and the pin's value (`HST-ATN-001` … `HST-ATN-003`). |
 | `MAC-*` | issue #13    | The six MAC-assist units: the tick generator that drives `tick_en`, the stuffer that stalls it, the CRC whose register `MOV` reads, the eight MAC flags, the `maccfg` bits and the deadline timer. |
 
 ## Parameters and named constants
@@ -77,16 +77,16 @@ new instruction set rather than a rebuild.
 
 **Note**: 32 words is the ceiling the study already touches — SWD is 28 words — and the two
 escapes are both outside this file: split a program across two sequencers with an `IRQ` handoff
-(`SEQ-IRQ-002`), or use park-and-reload (`PMM-*`, issue #11), which must never be used inside a
-deadline window.
+(`SEQ-IRQ-002`), or use park-and-reload (`PMM-PAR-001`), which must never be used inside a
+deadline window (`PMM-PAR-005`).
 
 ## Interface
 
 **Module name: not fixed by this file**, and deliberately so. This file declares no `unit`
 block (`README.md`, "Which files carry emet"), so no requirement here binds to a Verilog
-module's ports; and four of the five interfaces below belong to block specs that do not exist
-yet (`PMM-*`, `FIF-*`, `HST-*`, `MAC-*`), so fixing a module boundary now would decide them from
-the wrong file. What this table fixes is the **name and width of every signal a `SEQ-*`
+module's ports; and one of the five interfaces below belongs to a block spec that does not exist
+yet (`MAC-*`), so fixing a module boundary now would decide it from the wrong
+file. What this table fixes is the **name and width of every signal a `SEQ-*`
 requirement mentions**, which is what `agents/spec.md` asks of an interface table and what a
 designer and a verifier need in order to read the same requirement the same way. How those
 signals are partitioned into Hardcaml modules is the designer's lane.
@@ -113,10 +113,10 @@ for a signal of width 1 here, and the two tables agree rather than disagree.
 | `stall` | out | 4 | `FIF-*` | *Per sequencer.* The stall cause, one bit per cause: `stall[0]` tick, `stall[1]` delay, `stall[2]` wait, `stall[3]` fifo (`SEQ-EXE-004`). |
 | `tx_data` | in | 32 | `FIF-*` | *Per sequencer.* The word at the head of the TX FIFO. |
 | `tx_empty` | in | 1 | `FIF-*` | *Per sequencer.* |
-| `tx_pop` | out | 1 | `FIF-*` | *Per sequencer.* 1 at an edge at which the sequencer takes `tx_data`. |
+| `tx_pop` | out | 1 | `FIF-*` | *Per sequencer.* 1 at an edge at which the sequencer takes `tx_data`, **or attempts to and the FIFO is empty** (`SEQ-FIO-003`). |
 | `rx_data` | out | 32 | `FIF-*` | *Per sequencer.* The word the sequencer pushes. |
 | `rx_full` | in | 1 | `FIF-*` | *Per sequencer.* |
-| `rx_push` | out | 1 | `FIF-*` | *Per sequencer.* 1 at an edge at which the sequencer pushes `rx_data`. |
+| `rx_push` | out | 1 | `FIF-*` | *Per sequencer.* 1 at an edge at which the sequencer pushes `rx_data`, **or attempts to and the FIFO is full** (`SEQ-FIO-002`). |
 | `irq_flags` | out | 8 | `HST-*`, `FIF-*` | The eight IRQ flags, shared by every sequencer and readable by the host (`SEQ-IRQ-001`). |
 | `irq_host_clr` | in | 8 | `HST-*` | Host clears of the IRQ flags (`SEQ-IRQ-004`). |
 | `mac_flags` | in | 8 | `MAC-*` | The eight MAC flags (`SEQ-JMP-005`). |
@@ -195,8 +195,12 @@ LSB-first, both thresholds 32 and both automatic transfers off.
   (`SEQ-RST-007`). Ticks are counted in tick edges and never in cycles; where the tick generator
   holds `tick_en` at 1, a tick edge is every edge and a tick is one cycle.
 - *Presented instruction*: the instruction word `instr` carries while `pc` holds the
-  sequencer's `PC`. The read is combinational (`PMM-*`), so the presented instruction is a
-  function of `PC` alone.
+  sequencer's `PC`. The read is combinational (`PMM-MEM-002`), so the presented instruction is a
+  function of `PC` and of the addressed word's contents at the same edge, with no stage between
+  them: a word rewritten under a running sequencer is presented from the edge it lands at
+  (`PMM-LD-003`), so two edges with the same `PC` present different words where a write edge falls
+  between them. That is why `SEQ-EXE-006` carries "every sequencer's program in instruction memory"
+  among the inputs its waveform is a function of, and compares two runs on it at *every* edge.
 - *Applied*: an instruction is applied at the tick edge at which its state effects take place
   (`SEQ-EXE-001`). "An instruction applied at edge `e`" always means a tick edge.
 - *Blocked*: the presented instruction cannot be applied at this tick edge, for one of the two
@@ -463,8 +467,8 @@ sequencer is stopped (`SEQ-IRQ-004`).
 
 **Note**: `run` = 0 in every sequencer out of reset is what keeps `TOP-RST-002` and
 `TOP-RST-003` true — `uio_oe` and `uio_out` are 0 "until a `SEQ-*` pin-configuration write
-enables an output" — on a chip whose instruction memory has no defined reset contents (`PMM-*`,
-issue #11). A sequencer that ran out of reset would execute whatever the memory powered up
+enables an output" — on a chip whose instruction memory has no defined reset contents
+(`PMM-RST-001`). A sequencer that ran out of reset would execute whatever the memory powered up
 holding. The per-sequencer scoping above does not weaken that: `SEQ-RST-001` resets `run` for
 every sequencer, so out of reset no sequencer is a writer of either port.
 
@@ -492,10 +496,11 @@ RTL are compared from edge 2 on.
 
 **Note**: `rx_data` is compared at the edges at which `rx_push` is 1 and not at every edge,
 because no Statement in this file pins it away from such an edge. `SEQ-FIO-002` and
-`SEQ-REG-006` drive it from `ISR` at the tick edge a push is applied and say nothing about any
-other edge, and the Interface calls it "the word the sequencer pushes" against an `rx_push` that
-is "1 at an edge at which the sequencer pushes `rx_data`" — so the value off a push edge is not
-part of what this file hands `FIF-*`. An RTL that leaves `ISR` on the port continuously and a
+`SEQ-REG-006` drive it from `ISR` at every tick edge at which a push is applied — the discarded
+push of a non-blocking `PUSH` on a full FIFO included — and say nothing about any other edge, and
+the Interface calls it "the word the sequencer pushes" against an `rx_push` that is "1 at an edge
+at which the sequencer pushes `rx_data`, **or attempts to and the FIFO is full**" — so the value
+off such an edge is not part of what this file hands `FIF-*`. An RTL that leaves `ISR` on the port continuously and a
 model that holds 0 between pushes are both conformant and disagree at every non-push edge, so
 compared at every edge this check would fail a correct design. The other eight signals are
 pinned at every edge, by the reset requirements out of reset and by this file's instruction
@@ -796,7 +801,7 @@ surprise.
 **Note**: defined rather than undefined because `SEQ-EXE-006` is the block's point. "Undefined"
 would mean a program whose waveform is not computable from its source as soon as a single
 mis-assembled bit reaches instruction memory, and instruction memory has no defined reset
-contents (`PMM-*`).
+contents (`PMM-RST-001`).
 
 **Note**: a no-operation and not a trap because a trap is a stall, and `SEQ-EXE-004` enumerates
 the stalls. The deadline timer's trap (`MAC-TMR-001`) is a `PC` load and not a stall, and it is
@@ -1339,16 +1344,29 @@ constant loads it from the TX FIFO with `OUT x, n` (`GAP-SPI-003`).
 
 - with `block` = 1 the instruction is **blocked** — not applied, `PC` holds, `stall[3]` is 1 —
   until `rx_full` falls;
-- with `block` = 0 the instruction is applied, `rx_push` is **not** asserted, the word is
-  discarded, and `ISR` and `isc` are still set to 0. The sticky overflow bit that records the
-  loss is `FIF-*` (issue #12).
+- with `block` = 0 the instruction is applied, `rx_push` **is** asserted — it marks the attempt,
+  not the acceptance — the word is discarded by the FIFO and not by this block, and `ISR` and
+  `isc` are still set to 0. What becomes of the word, and the sticky overflow bit that records
+  the loss, are `FIF-*`'s (`FIF-RXQ-001`, `FIF-ERR-003`).
 
 A `PUSH` with `ifx` = 1 whose `isc` is below `PUSH_THRESH` is governed by `SEQ-FIO-004` instead,
-and no clause above reaches it.
+and no clause above reaches it, so that instruction asserts no `rx_push` at all; neither does a
+`PUSH` any of whose fields holds a reserved value, which is a no-operation (`SEQ-ENC-007`).
 
 **Acceptance**: `push block` on a full RX FIFO holds `pc` and raises `stall[3]` until a word is
 read out, then pushes; `push noblock` on a full RX FIFO advances `pc` in its own tick edge,
-asserts no `rx_push`, and leaves `ISR` = 0 and `isc` = 0.
+asserts `rx_push` at that edge with `rx_data` driven from `ISR`, and leaves `ISR` = 0 and
+`isc` = 0, the FIFO's own contents being unchanged across it (`FIF-RXQ-001`).
+
+**Note**: the strobe marks the attempt and not the acceptance, which is the reading `hst.md`
+already gives the host's own push and pop — "a push to a full FIFO and a pop of an empty one are
+attempts this block still makes" (`HST-FIO-001`, `HST-FIO-002`) — and the sequencer side is read
+the same way so that one block sees every access to a FIFO. It is also the only way the loss can
+be reported at all: nothing else about a discarded `PUSH` reaches a `FIF-*` port, so a strobe
+withheld here would leave `HST-STA-003`'s sticky RX overflow bit with no event to set it and a
+word dropped with no trace, which is what the owner's decision for issue #12 forbids. Nothing a
+program can observe changes — `PC`, `ISR`, `isc` and `stall` are as they were — so no encoding and
+no program timing moves with it.
 
 ### SEQ-FIO-003 — `PULL`
 
@@ -1357,15 +1375,23 @@ asserts no `rx_push`, and leaves `ISR` = 0 and `isc` = 0.
 
 - with `block` = 1 the instruction is **blocked** — not applied, `PC` holds, `stall[3]` is 1 —
   until `tx_empty` falls;
-- with `block` = 0 the instruction is applied and **nothing happens**: `OSR` and `osc` hold,
-  `tx_pop` is not asserted. The sticky underflow bit that records it is `FIF-*` (issue #12).
+- with `block` = 0 the instruction is applied and **nothing happens to this block's state**:
+  `OSR` and `osc` hold, so the all-zero word an empty TX FIFO presents (`FIF-TXQ-003`) is never
+  loaded. `tx_pop` **is** asserted — it marks the attempt, not the transfer — and the sticky
+  underflow bit that records the attempt is `FIF-*`'s (`FIF-TXQ-001`, `FIF-ERR-002`).
 
 A `PULL` with `ifx` = 1 whose `osc` is below `PULL_THRESH` is governed by `SEQ-FIO-004` instead,
-and no clause above reaches it.
+and no clause above reaches it, so that instruction asserts no `tx_pop` at all; neither does a
+`PULL` any of whose fields holds a reserved value, which is a no-operation (`SEQ-ENC-007`).
 
 **Acceptance**: `pull block` on an empty TX FIFO holds `pc` and raises `stall[3]` until a word
-arrives, then loads it; `pull noblock` on an empty TX FIFO advances `pc` in its own tick edge
-and leaves `OSR` and `osc` exactly as they were.
+arrives, then loads it; `pull noblock` on an empty TX FIFO advances `pc` in its own tick edge,
+asserts `tx_pop` at that edge, and leaves `OSR` and `osc` exactly as they were.
+
+**Note**: the strobe marks the attempt here for the reason `SEQ-FIO-002`'s last Note gives, and
+the two are the same decision: a `PULL` that found the FIFO dry is the event `HST-STA-003`'s
+sticky TX underflow bit exists to report, and `tx_pop` is the only port of this block at which it
+is visible. `OSR` is still left alone, so nothing a program can observe changes.
 
 **Note**: a non-blocking `PULL` on an empty FIFO leaving `OSR` alone is a deliberate departure
 from the RP2040 PIO, which copies `X` into `OSR` there. No workload in the study wants the copy,
@@ -2076,7 +2102,7 @@ the directory.
 a designer can satisfy and one it cannot: nothing this block builds can reset a signal it only
 reads. The obligation matters — `SEQ-EXE-005`'s last Note rests `TOP-RST-002` and `TOP-RST-003` on
 `run` = 0 out of reset, because a sequencer that ran out of reset would execute whatever
-instruction memory powered up holding (`PMM-*`, issue #11) and could drive a pad before any
+instruction memory powered up holding (`PMM-RST-001`) and could drive a pad before any
 configuration write. It is handed to issue #9 on the record there.
 
 ### SEQ-RST-002 — Reset: the architectural state and the instruction boundary
@@ -2529,24 +2555,33 @@ make `SEQ-ENC-006`'s `{pol, —, i[2:0]}` exactly four bits with no don't-care.
 
 Issue #10 reserves the change to the owner and asks for the evidence to be filed rather than
 acted on, so this file specifies the 32-word, 5-bit version and the table above is the evidence.
-It is filed as issue #103, which also names the requirements that would move and the `PMM-*`
-area that is the real cost. It is not a requirement and nothing is built against it.
+It was filed as issue #103 and the owner decided it there on 2026-12-19: **do not narrow the
+field.** The cost is the `PMM-*` area — `WORDS` = 64 doubles `BITS` from 2048 to 4096 flip-flops
+(`pmm.md`, **Observations**) — and it would fall due before any program has overflowed 32 words,
+while re-encoding would reopen `SEQ-ENC-003`, `SEQ-ENC-006`, `SEQ-ENC-008`, `SEQ-JMP-001`,
+`SEQ-REG-001` and `SEQ-EXE-002`. The two escapes from the ceiling are an `IRQ` handoff between
+sequencers (`SEQ-IRQ-002`) and park-and-reload (`PMM-PAR-002`, `PMM-PAR-005`). The table above
+stays as the evidence for a revisit before the MAS v1 freeze if a concrete program needs more than
+32 words; it is not a requirement and nothing is built against it.
 
 ## What this file does not specify
 
 Named so that no reader has to infer it from silence:
 
 - **Instruction memory** — its storage, its reset contents, the load path, what a sequencer
-  started with an unwritten memory does, and park-and-reload. `PMM-*`, issue #11. This file
-  assumes only that the read at `pc` is combinational, which is that issue's first requirement
-  and the reason for its storage choice.
+  started with an unwritten memory does, and park-and-reload. `PMM-*`, `pmm.md`. This file
+  assumes only that the read at `pc` is combinational, which is `PMM-MEM-002` and the reason for
+  that block's storage choice.
 - **The FIFOs** — geometry, the cycle a pushed word becomes visible to the host, the sticky
-  overflow and underflow bits, the `stalled` and `parked` status bits that report `stall` and
-  `run`, and `ATTN`. `FIF-*`, issue #12.
+  overflow and underflow bits, and the `stalled` and `parked` status bits that report `stall` and
+  `run`. `FIF-*`, issue #12.
 - **The host register map** — every configuration field's address, the byte order a 16-bit
-  instruction word arrives in, and the `run` and `srst` controls, including the register each one
-  is a bit of and that register's own reset value (`HST-CTL-002`). `HST-*`, issue #9. What
-  `srst` does to this block's state is `SEQ-RST-007` and is not deferred.
+  instruction word arrives in, the `run` and `srst` controls, including the register each one is a
+  bit of and that register's own reset value (`HST-CTL-002`), and `ATTN`: the cause register, the
+  mask and the pin's value are `HST-ATN-001` … `HST-ATN-003`, while the conditions behind the
+  causes stay with the blocks that own the signals they read — this file's `irq_flags` and
+  `FIF-*`'s levels and sticky bits (`TOP-PIN-003`). `HST-*`, issue #9. What `srst` does to this
+  block's state is `SEQ-RST-007` and is not deferred.
 - **The MAC units** — the tick generator behind `tick_en` and its fractional divider and
   resync, the stuffer's tick stall, the CRC behind `mac_crc`, which condition each of
   `mac_flags` carries, the five `maccfg` bits, and the deadline timer that forces `PC` to a trap

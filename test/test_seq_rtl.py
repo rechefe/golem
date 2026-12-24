@@ -3,28 +3,21 @@
 `test/tb_seq.v`) compared trace by trace against `seq_model.py`, the executable reference model
 of spec/seq.md, from edge 2 on (`SEQ-RST-006`).
 
-**This currently fails, and is expected to until issue #174 lands**: every test below but
-`test_seq_rst_001_first_tick_after_run_rises` (that one *is* the minimal repro) diverges from
-the first instruction any program retires, because `golem_seq_array` applies it one edge later
-than `SEQ-RST-001`/`SEQ-RST-006` license -- see #174 for the counterexample trace. Issue #173's
-PR ships this file anyway, as a draft, because the harness itself (`test/tb_seq.v`,
-`test/Makefile.seq`, this file) is real, settled work independent of that bug, and the broader
-tests below show the bug's reach rather than hiding behind the minimal repro alone.
+Issue #174's counterexample (every test here originally failed against it) is resolved: it
+traced to a sampling race in this file's own harness, not to the RTL (issue #178/PR #185 --
+`get_pc` was read in the same delta as the `RisingEdge` that updates `pc`, then fed as the next
+edge's instruction). `run_trace` below now samples only after `await FallingEdge`, once the
+clocked update has settled, matching PR #185's fix and `test/test.py`'s own convention.
 
-**What this file does not cover even once #174 lands, and why**: the Acceptance also asks for
-"randomised ... configurations", and every destination/source that writes a pin group
-(`OUT`/`SET`/`MOV` `dst` = pins/pindirs) or a side-set. Driving any of those needs a non-default
-write on `cfg_we_s*`/`cfg_wdata_s*` or `pin_cfg_we`/`pin_cfg_wdata`, and this file does not
-attempt one: `spec/seq.md`'s Interface table leaves the concatenation of the **Configuration
-registers** tables into those flat buses to `HST-*` (issue #9, no spec file yet) and to the
-designer's Hardcaml (`agents/verifier.md`'s lane: "its OCaml sources stay unread, so your
-properties encode the spec, not the implementation"), so this file has no spec-backed encoding
-to drive them with -- issue #175. Every program below runs at the all-zero configuration reset
-leaves every sequencer in, which (once #174 lands) is enough to compare every opcode, every
-`JMP` condition, every stall cause, `srst` and `clear` mid-instruction and mid-stall, and the
-cross-sequencer `SEQ-PIN-006`/`SEQ-IRQ-004`/`SEQ-IRQ-005` cases on the IRQ flags and group-less
-pin writes -- but not a non-empty pin group, a side-set, autopull/autopush, or a non-default
-synchroniser depth or pin invert/open-drain.
+Every opcode, every `JMP` condition, every stall cause, `srst` and `clear` mid-instruction and
+mid-stall, and the cross-sequencer `SEQ-PIN-006`/`SEQ-IRQ-004`/`SEQ-IRQ-005` cases on the IRQ
+flags and group-less pin writes are covered at the reset-default configuration, by the directed
+and randomised tests below. A non-empty pin group, a side-set, autopull/autopush, and a
+non-default synchroniser depth or pin invert/open-drain are covered separately, at a random
+non-default configuration, by `test_seq_exe_006_rtl_matches_model_randomised_configs`: now that
+issue #175/PR #177 documents `cfg_wdata`'s and `pin_cfg_wdata`'s bit layout in `src/golem.v`'s
+module header comments, this file has a spec-adjacent encoding to drive them with
+(`encode_cfg_wdata`, `encode_pin_cfg_wdata`).
 """
 
 from __future__ import annotations
@@ -35,7 +28,7 @@ from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import FallingEdge, RisingEdge
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from seq_model import N, SeqBlock, WORDS  # noqa: E402
@@ -110,7 +103,66 @@ IDLE_STIM = {
     "clear": 0, "run": [0] * N, "tick_en": [0] * N, "srst": [0] * N,
     "tx_data": [0] * N, "tx_empty": [1] * N, "rx_full": [0] * N,
     "mac_flags": 0, "mac_crc": 0, "irq_host_clr": 0, "prot_bits": 0,
+    "cfg_we": [0] * N, "cfg_wdata": [0] * N, "pin_cfg_we": 0, "pin_cfg_wdata": 0,
 }
+
+
+def encode_cfg_wdata(cfg: dict) -> int:
+    """Packs one sequencer's Configuration registers into `cfg_wdata`'s 46-bit layout,
+    matching `src/golem.v`'s `golem_seq_core` module header comment (`seq_core.ml`'s `Cfg`)."""
+    return (
+        (cfg["OUT_BASE"] & 0xF) << 0 | (cfg["OUT_WIDTH"] & 0xF) << 4
+        | (cfg["SET_BASE"] & 0xF) << 8 | (cfg["SET_WIDTH"] & 0xF) << 12
+        | (cfg["IN_BASE"] & 0xF) << 16 | (cfg["IN_WIDTH"] & 0xF) << 20
+        | (cfg["SIDE_BASE"] & 0xF) << 24 | (cfg["SIDE_WIDTH"] & 0x7) << 28
+        | (cfg["SIDE_PINDIRS"] & 0x1) << 31
+        | (cfg["OSR_DIR"] & 0x1) << 32 | (cfg["ISR_DIR"] & 0x1) << 33
+        | (cfg["PULL_THRESH"] & 0x1F) << 34 | (cfg["PUSH_THRESH"] & 0x1F) << 39
+        | (cfg["AUTOPULL"] & 0x1) << 44 | (cfg["AUTOPUSH"] & 0x1) << 45
+    )
+
+
+def decode_cfg_wdata(v: int) -> dict:
+    """Inverse of `encode_cfg_wdata`: the model is fed the same bits the RTL was driven with,
+    not the dict that produced them, so this test stays a black-box comparison of the two
+    readings of one bus rather than a comparison that shares Python state between them."""
+    return {
+        "OUT_BASE": (v >> 0) & 0xF, "OUT_WIDTH": (v >> 4) & 0xF,
+        "SET_BASE": (v >> 8) & 0xF, "SET_WIDTH": (v >> 12) & 0xF,
+        "IN_BASE": (v >> 16) & 0xF, "IN_WIDTH": (v >> 20) & 0xF,
+        "SIDE_BASE": (v >> 24) & 0xF, "SIDE_WIDTH": (v >> 28) & 0x7,
+        "SIDE_PINDIRS": (v >> 31) & 0x1,
+        "OSR_DIR": (v >> 32) & 0x1, "ISR_DIR": (v >> 33) & 0x1,
+        "PULL_THRESH": (v >> 34) & 0x1F, "PUSH_THRESH": (v >> 39) & 0x1F,
+        "AUTOPULL": (v >> 44) & 0x1, "AUTOPUSH": (v >> 45) & 0x1,
+    }
+
+
+def encode_pin_cfg_wdata(pin_cfg: dict) -> int:
+    """Packs the per-pin Configuration registers into `pin_cfg_wdata`'s 48-bit layout,
+    matching `src/golem.v`'s `golem_seq_array` module header comment (`seq_pins.ml`'s
+    `Pin_cfg`)."""
+    v = 0
+    for i, b in enumerate(pin_cfg["OD"]):
+        v |= (b & 1) << i
+    for i, b in enumerate(pin_cfg["OINV"]):
+        v |= (b & 1) << (8 + i)
+    for i, b in enumerate(pin_cfg["IINV"]):
+        v |= (b & 1) << (22 + i)
+    for i, b in enumerate(pin_cfg["SDEPTH"]):
+        v |= (b & 1) << (35 + i)
+    return v
+
+
+def decode_pin_cfg_wdata(v: int) -> dict:
+    """Inverse of `encode_pin_cfg_wdata`, for the same black-box reason `decode_cfg_wdata`
+    gives."""
+    return {
+        "OD": [(v >> i) & 1 for i in range(8)],
+        "OINV": [(v >> (8 + i)) & 1 for i in range(14)],
+        "IINV": [(v >> (22 + i)) & 1 for i in range(13)],
+        "SDEPTH": [(v >> (35 + i)) & 1 for i in range(13)],
+    }
 
 
 def get_pc(dut):
@@ -127,6 +179,8 @@ def get_pc(dut):
 
 
 def drive_edge(dut, programs, instr, stim):
+    cfg_we = stim.get("cfg_we", [0] * N)
+    cfg_wdata = stim.get("cfg_wdata", [0] * N)
     for s in range(N):
         getattr(dut, f"instr_s{s}").value = instr[s]
         getattr(dut, f"run_s{s}").value = stim["run"][s]
@@ -135,15 +189,40 @@ def drive_edge(dut, programs, instr, stim):
         getattr(dut, f"tx_data_s{s}").value = stim["tx_data"][s]
         getattr(dut, f"tx_empty_s{s}").value = stim["tx_empty"][s]
         getattr(dut, f"rx_full_s{s}").value = stim["rx_full"][s]
-        getattr(dut, f"cfg_we_s{s}").value = 0
-        getattr(dut, f"cfg_wdata_s{s}").value = 0
+        getattr(dut, f"cfg_we_s{s}").value = cfg_we[s]
+        getattr(dut, f"cfg_wdata_s{s}").value = cfg_wdata[s]
     dut.clear.value = stim["clear"]
     dut.mac_flags.value = stim["mac_flags"]
     dut.mac_crc.value = stim["mac_crc"]
     dut.irq_host_clr.value = stim["irq_host_clr"]
     dut.prot_in.value = stim["prot_bits"]
-    dut.pin_cfg_we.value = 0
-    dut.pin_cfg_wdata.value = 0
+    dut.pin_cfg_we.value = stim.get("pin_cfg_we", 0)
+    dut.pin_cfg_wdata.value = stim.get("pin_cfg_wdata", 0)
+
+
+def cfg_write_for(stim):
+    """Builds the `cfg_write` callable `seq_model.py`'s `step()` takes from this edge's
+    `cfg_we`/`cfg_wdata`/`pin_cfg_we`/`pin_cfg_wdata`, decoding the same bits `drive_edge` fed
+    the RTL rather than sharing the dict that produced them (see `decode_cfg_wdata`). Returns
+    `None` on an edge that writes no configuration, which is every edge but the ones the
+    randomised-configuration test below drives."""
+    cfg_we = stim.get("cfg_we", [0] * N)
+    pin_cfg_we = stim.get("pin_cfg_we", 0)
+    if not any(cfg_we) and not pin_cfg_we:
+        return None
+    cfg_wdata = stim.get("cfg_wdata", [0] * N)
+    pin_cfg_wdata = stim.get("pin_cfg_wdata", 0)
+
+    def cfg_write(model):
+        for s in range(N):
+            if cfg_we[s]:
+                for k, v in decode_cfg_wdata(cfg_wdata[s]).items():
+                    setattr(model.cfg[s], k, v)
+        if pin_cfg_we:
+            for k, v in decode_pin_cfg_wdata(pin_cfg_wdata).items():
+                setattr(model.pin_cfg, k, v)
+
+    return cfg_write
 
 
 def read_outputs(dut):
@@ -185,7 +264,13 @@ def compare(edge, model_out, rtl_out):
 async def run_trace(dut, programs, stims):
     """Drives `programs` (one 32-word list per sequencer) into a freshly reset model and into
     `dut` in lockstep over `stims` (one dict per edge, `IDLE_STIM`'s keys), and compares every
-    edge from edge 2 on. Edges 1 to 3 of `stims` must hold `clear` = 1 (`SEQ-RST-006`)."""
+    edge from edge 2 on. Edges 1 to 3 of `stims` must hold `clear` = 1 (`SEQ-RST-006`).
+
+    Each edge's `pc` -- fed back as the next edge's `instr` -- and the signals `compare`
+    checks are sampled only after `await FallingEdge`, once the edge's clocked update has
+    settled, not in the same delta `await RisingEdge` fires in: sampling there reads a stale
+    value and feeds the wrong instruction next, the sampling race issue #178/PR #185 traced
+    issue #174's counterexample to (same shape of read, this file's own harness)."""
     model = SeqBlock()
     for s in range(N):
         model.load_program(s, programs[s])
@@ -195,8 +280,8 @@ async def run_trace(dut, programs, stims):
         getattr(dut, f"instr_s{s}").value = 0
     drive_edge(dut, programs, [0] * N, IDLE_STIM)
 
+    pcs = [0] * N
     for edge, stim in enumerate(stims, start=1):
-        pcs = get_pc(dut)
         instr = [programs[s][pcs[s]] for s in range(N)]
         drive_edge(dut, programs, instr, stim)
         model_out = model.step(
@@ -205,8 +290,11 @@ async def run_trace(dut, programs, stims):
             tx_data=stim["tx_data"], tx_empty=stim["tx_empty"], rx_full=stim["rx_full"],
             mac_flags=stim["mac_flags"], mac_crc=stim["mac_crc"],
             irq_host_clr=stim["irq_host_clr"], srst=stim["srst"],
+            cfg_write=None if stim["clear"] else cfg_write_for(stim),
         )
         await RisingEdge(dut.clock)
+        await FallingEdge(dut.clock)
+        pcs = get_pc(dut)
         if edge >= 2:
             compare(edge, model_out, read_outputs(dut))
 
@@ -237,6 +325,34 @@ def random_stim(rnd, clear_prob=0.0, srst_prob=0.05):
         "mac_crc": rnd.randrange(1 << 32),
         "irq_host_clr": rnd.randrange(1 << 8),
         "prot_bits": rnd.randrange(1 << 13),
+    }
+
+
+def random_cfg(rnd):
+    """A random, non-default **Configuration registers** row for one sequencer (every base/
+    width in a pin group, every direction/threshold/autopull/autopush bit). `SIDE_WIDTH` is
+    drawn from 0-5 only: 6 and 7 are `SEQ-ENC-008`'s reserved row, a separate, narrower claim
+    this file does not attempt."""
+    return {
+        "OUT_BASE": rnd.randrange(16), "OUT_WIDTH": rnd.randrange(16),
+        "SET_BASE": rnd.randrange(16), "SET_WIDTH": rnd.randrange(16),
+        "IN_BASE": rnd.randrange(16), "IN_WIDTH": rnd.randrange(16),
+        "SIDE_BASE": rnd.randrange(16), "SIDE_WIDTH": rnd.randrange(6),
+        "SIDE_PINDIRS": rnd.randrange(2),
+        "OSR_DIR": rnd.randrange(2), "ISR_DIR": rnd.randrange(2),
+        "PULL_THRESH": rnd.randrange(32), "PUSH_THRESH": rnd.randrange(32),
+        "AUTOPULL": rnd.randrange(2), "AUTOPUSH": rnd.randrange(2),
+    }
+
+
+def random_pin_cfg(rnd):
+    """A random, non-default per-pin configuration row (`SEQ-PIN-007..010`): open drain,
+    output/input invert and synchroniser depth, one bit per pin."""
+    return {
+        "OD": [rnd.randrange(2) for _ in range(8)],
+        "OINV": [rnd.randrange(2) for _ in range(14)],
+        "IINV": [rnd.randrange(2) for _ in range(13)],
+        "SDEPTH": [rnd.randrange(2) for _ in range(13)],
     }
 
 
@@ -310,14 +426,41 @@ async def test_seq_exe_006_rtl_matches_model_randomised(dut):
 
 
 @cocotb.test()
+async def test_seq_exe_006_rtl_matches_model_randomised_configs(dut):
+    """`SEQ-EXE-006`'s Acceptance also asks for randomised *configurations*, which the two
+    tests above do not attempt (this file's module docstring explains why they are limited to
+    the reset default). One edge after the reset anchor closes -- `run`/`tick_en` held low, so
+    no instruction executes on it -- every sequencer's `cfg_we_s*`/`cfg_wdata_s*` and the
+    shared `pin_cfg_we`/`pin_cfg_wdata` each take a random, non-default write (`random_cfg`,
+    `random_pin_cfg`), landing after the anchor because a write sampled alongside `clear`
+    is not a case `SEQ-RST-003` settles (`seq_model.py`'s `step()` refuses one). A random
+    program then runs under that configuration, exercising every pin-group/side-set
+    destination and source, every `SDEPTH`/invert combination and non-default autopull/
+    autopush thresholds across these seeds -- the coverage the reset-default programs above
+    cannot reach."""
+    for seed in range(4):
+        rnd = random.Random(2026_0173_1 + seed)
+        programs = {s: random_program(rnd) for s in range(N)}
+        cfg_edge = {
+            **IDLE_STIM,
+            "cfg_we": [1] * N,
+            "cfg_wdata": [encode_cfg_wdata(random_cfg(rnd)) for _ in range(N)],
+            "pin_cfg_we": 1,
+            "pin_cfg_wdata": encode_pin_cfg_wdata(random_pin_cfg(rnd)),
+        }
+        stims = reset_stims(3) + [cfg_edge] + [random_stim(rnd) for _ in range(150)]
+        await run_trace(dut, programs, stims)
+
+
+@cocotb.test()
 async def test_seq_rst_001_first_tick_after_run_rises(dut):
-    """Minimal counterexample to `SEQ-RST-001`'s Acceptance ("the first instruction applied
-    after `run` rises is the one at address 0") and `SEQ-RST-006`'s Note ("the earliest applied
-    instruction is at edge 4"): one sequencer, `run`/`tick_en` = 1 steady from edge 4 on, no
-    `clear`/`srst` after the anchor. `golem_seq_array` applies its first instruction at edge 5,
-    one edge later than every requirement above licenses -- see issue filed against
-    `agent:designer` (cited in this PR) for the full trace and the open question of whether the
-    lag is confined to `run`'s first rise or recurs at every later one."""
+    """Minimal repro that issue #174 raised against `SEQ-RST-001`'s Acceptance ("the first
+    instruction applied after `run` rises is the one at address 0") and `SEQ-RST-006`'s Note
+    ("the earliest applied instruction is at edge 4"): one sequencer, `run`/`tick_en` = 1
+    steady from edge 4 on, no `clear`/`srst` after the anchor. Resolved (issue #178/PR #185):
+    the counterexample traced to this file's own sampling race (fixed in `run_trace` above,
+    matching PR #185's fix), not to the RTL -- `golem_seq_array` applies its first instruction
+    at edge 4, as licensed, and this test now asserts that trace rather than the lag."""
     programs = {s: ([setop(2, 5), setop(3, 9), jmp(0, 2)] + [jmp(0, 2)] * (WORDS - 3)) for s in range(N)}
     stims = reset_stims(3) + [{**IDLE_STIM, "run": [1] * N, "tick_en": [1] * N} for _ in range(5)]
     await run_trace(dut, programs, stims)

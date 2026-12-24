@@ -11,6 +11,7 @@ test/sim_build
 test/__pycache__/
 test/results.xml
 test/results_seq.xml
+test/results_seq_rst001.xml
 test/gate_level_netlist.v
 __pycache__/
 .pytest_cache/

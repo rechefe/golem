@@ -47,11 +47,11 @@ and writes, per role, a health score from 0 to
 | Role | Components (points) |
 |---|---|
 | spec, designer, verifier | delivery: merged PRs against stuck and blocked issues (25); first-pass review: PRs approved in one round (15); mean attempts per merged issue (10); run reliability: runs that ended `success` without hitting the turn limit (15); understanding tokens against budget (10); tokens per merged PR against budget (10); probes passed (15) |
-| reviewer | runs that returned a verdict (60); tokens per run against budget (40) |
+| reviewer | merged PRs approved within two review rounds (30); the reviewer probes: a planted bug blocked in round 1 and in a round-2 delta, and a round 2 that fixed its blocker approved despite leftover nits (30); round-2+ reviews that blocked on nothing the previous round had already read (15); runs that returned a verdict (15); tokens per run against budget (10) |
 | orchestrator | runs that finished cleanly (50); tokens per run against budget (30); probes passed (20) |
 
-A component with no data in the window is left out and the rest are rescaled; a worker
-with fewer than two components that have data gets no health score that night.
+A component with no data in the window is left out and the rest are rescaled; a worker or the
+reviewer with fewer than two components that have data gets no health score that night.
 Reliability counts what the action reported (`success`), not whether the execution file
 parsed; a run whose file did not parse is its own finding. Delivery sets the window's merges
 against the stuck and blocked issues open tonight, so a long-stuck issue weighs on its role
@@ -65,7 +65,8 @@ The scorecard lands in the job summary, a `scorecard` artifact (which the next n
 against), and the open issue labelled `evals`, rewritten each night. Its **Findings** list
 names runs that hit the turn limit, failed, reported done without editing, PRs that needed
 three or more review rounds, stuck and blocked issues, high tool-failure rates, budget
-overruns and failed probes. That list is the input a harness-fixing agent works from.
+overruns, failed probes, fewer than half of merged PRs approved within two review rounds, and a
+round-2+ review that blocked on text an earlier round had read and not reported. That list is the input a harness-fixing agent works from.
 
 ## Token budgets (`budgets.json`)
 

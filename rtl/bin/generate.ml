@@ -8,6 +8,53 @@ let header =
    // change the OCaml and run `make rtl`.\n"
 ;;
 
+(* Hardcaml's [Rtl.output] emits no port comments, so a field layout that lives only in an
+   OCaml comment (seq_core.ml's [Cfg], seq_pins.ml's [Pin_cfg]) is unreadable from the
+   generated Verilog alone - exactly what a verifier needs, since their lane (agents/
+   verifier.md) leaves rtl/'s OCaml unread and reads only module headers here. Insert the
+   layout as a comment directly above [decl]'s unique occurrence instead. *)
+let annotate_port_decl verilog ~decl ~comment =
+  let pattern = "    " ^ decl ^ "\n" in
+  match String.substr_index verilog ~pattern with
+  | None -> failwith ("port declaration not found: " ^ decl)
+  | Some at ->
+    (match String.substr_index verilog ~pattern ~pos:(at + 1) with
+     | Some _ -> failwith ("port declaration not unique: " ^ decl)
+     | None -> String.prefix verilog at ^ comment ^ String.drop_prefix verilog at)
+;;
+
+(* [comment_lines ls] joins [ls] into Verilog comment text, one trailing newline per line and
+   after the whole block, so it can be spliced directly above a port declaration. *)
+let comment_lines ls = String.concat (List.map ls ~f:(fun l -> l ^ "\n"))
+
+(* spec/seq.md's "Configuration registers", per-sequencer table: SEQ-RST-003 names every field
+   below, [cfg_wdata]'s own LSB-first packing is seq_core.ml's [Cfg] module. *)
+let cfg_wdata_comment =
+  comment_lines
+    [ "    // Configuration registers (per sequencer, SEQ-RST-003), packed LSB-first pending"
+    ; "    // HST-*'s register map (issue #9) - this module's own choice, seq_core.ml's [Cfg]:"
+    ; "    //   [3:0] OUT_BASE, [7:4] OUT_WIDTH, [11:8] SET_BASE, [15:12] SET_WIDTH,"
+    ; "    //   [19:16] IN_BASE, [23:20] IN_WIDTH, [27:24] SIDE_BASE, [30:28] SIDE_WIDTH,"
+    ; "    //   [31] SIDE_PINDIRS, [32] OSR_DIR, [33] ISR_DIR, [38:34] PULL_THRESH,"
+    ; "    //   [43:39] PUSH_THRESH, [44] AUTOPULL, [45] AUTOPUSH."
+    ; "    // golem_seq_array's cfg_wdata_s0..s3 below are wired straight to each instance's"
+    ; "    // own cfg_wdata and share this same layout."
+    ]
+;;
+
+(* spec/seq.md's "Configuration registers", per-pin table: SEQ-PIN-007..010 name these fields,
+   [pin_cfg_wdata]'s own packing is seq_pins.ml's [Pin_cfg] module. *)
+let pin_cfg_wdata_comment =
+  comment_lines
+    [ "    // Per-pin configuration (SEQ-PIN-007..010), packed OD, then OINV, then IINV, then"
+    ; "    // SDEPTH, each in pin-index order, pending HST-*'s register map (issue #9) - this"
+    ; "    // module's own choice, seq_pins.ml's [Pin_cfg]:"
+    ; "    //   [7:0] OD (uio[7:0]), [21:8] OINV (14 bits, the output pin space),"
+    ; "    //   [34:22] IINV (13 bits, the input pin space),"
+    ; "    //   [47:35] SDEPTH (13 bits, the same pins as IINV)."
+    ]
+;;
+
 let () =
   let out =
     match Sys.get_argv () with
@@ -27,11 +74,25 @@ let () =
   let seq_circuit =
     Seq.create_exn ~name:Golem.Seq_array.module_name (Golem.Seq_array.create scope)
   in
+  (* The host SPI link (issue #180) is likewise not wired into the chip top yet - PMM-*, FIF-*
+     and MAC-* (issues #11, #12, #13) do not exist, and golem_seq_array above is not wired into
+     [tt_um_rechefe_golem] either - so it is generated the same way, a third standalone
+     top-level circuit sharing [scope]. *)
+  let module Hst = Circuit.With_interface (Golem.Hst.I) (Golem.Hst.O) in
+  let hst_circuit = Hst.create_exn ~name:Golem.Hst.module_name (Golem.Hst.create scope) in
+  (* Program memory (issue #190) sits between the two above - golem_seq_core's [instr]/[pc] and
+     golem_hst's [pmem_waddr]/[pmem_wdata]/[pmem_we] - but neither of those is wired into this
+     one yet for the same reason golem_seq_array and golem_hst are not wired into each other:
+     FIF-* (issue #12) does not exist and the chip-top wiring is deferred to the whole-chip
+     integration step (PLAN.md's Focus item 6). A fourth standalone top-level circuit, sharing
+     [scope]. *)
+  let module Pmm = Circuit.With_interface (Golem.Pmm.I) (Golem.Pmm.O) in
+  let pmm_circuit = Pmm.create_exn ~name:Golem.Pmm.module_name (Golem.Pmm.create scope) in
   let buffer = Buffer.create 65536 in
-  (* The sequencer circuit is emitted first and the chip top last, so the lint pragma below -
-     scoped to the top module's own text by finding it and running to the end of the buffer -
-     covers only the top and not the sequencer's own genuinely-unread bits (SEQ-ENC-008's
-     don't-cares among them). *)
+  (* The sequencer, host-link and program-memory circuits are emitted first and the chip top
+     last, so the lint pragma below - scoped to the top module's own text by finding it and
+     running to the end of the buffer - covers only the top and not the other three's own
+     genuinely-unread bits (SEQ-ENC-008's don't-cares among them). *)
   Rtl.output
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)
@@ -41,10 +102,32 @@ let () =
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)
     Verilog
+    hst_circuit;
+  Rtl.output
+    ~database:(Scope.circuit_database scope)
+    ~output_mode:(To_buffer buffer)
+    Verilog
+    pmm_circuit;
+  Rtl.output
+    ~database:(Scope.circuit_database scope)
+    ~output_mode:(To_buffer buffer)
+    Verilog
     circuit;
   (* The Tiny Tapeout top has fixed ports, some unused by a given wiring (e.g. [ena]).
      Silence unused-signal lint for that module only; design blocks stay fully linted. *)
   let verilog = Buffer.contents buffer in
+  (* The layout a black-box verifier needs to drive [cfg_wdata]/[pin_cfg_wdata] into any
+     non-default configuration, documented where their lane permits reading it - a comment on
+     the generated port declaration, not rtl/'s OCaml. *)
+  let verilog =
+    annotate_port_decl verilog ~decl:"input [45:0] cfg_wdata;" ~comment:cfg_wdata_comment
+  in
+  let verilog =
+    annotate_port_decl
+      verilog
+      ~decl:"input [47:0] pin_cfg_wdata;"
+      ~comment:pin_cfg_wdata_comment
+  in
   let top = "module " ^ Golem.Top.module_name in
   let verilog =
     match String.substr_index verilog ~pattern:top with

@@ -8,9 +8,11 @@ simulation, by an executable reference model, or by reading the generated Verilo
 for one; it is written in Python, not OCaml, because -- exactly as `formal/emet/README.md`
 gives for the emet compiler -- it has no use for Hardcaml's circuit-description API and
 `test/` is already Python, which is what lets `SEQ-EXE-006`'s own Acceptance ("the model and
-the RTL are compared from edge 2 on") drive it from a cocotb test once a sequencer module
-exists in `src/*.v`. Issue #125 (designer, same `SEQ-*` IDs) had not landed one when this file
-was written; see the PR this file ships in for what that leaves open.
+the RTL are compared from edge 2 on") drive it from a cocotb test against the sequencer
+modules in `src/*.v`. Issue #125 (designer, same `SEQ-*` IDs) landed those -- `golem_seq_core`
+and `golem_seq_array` in `src/golem.v`, PR #163 -- so that comparison is writable today; it is
+issue #173 (`agent:verifier`) and not this file, which checks the model against the Statement
+directly.
 
 Scope and stubs, by the Interface table's peers (spec/seq.md, "Scope" and "Interface"):
 
@@ -147,9 +149,10 @@ class Effects:
 class SeqBlock:
     """N sequencers sharing one pin array and one set of IRQ flags.
 
-    `step(...)` advances the block by one clock edge and returns the signals SEQ-EXE-006's
-    Acceptance compares against the RTL: `pc`, `stall`, `tx_pop`, `rx_push`, `rx_data`,
-    `pin_out`, `pin_oe`, `irq_flags`, `maccfg_data`, `maccfg_we`.
+    `step(...)` advances the block by one clock edge and returns the nine signals
+    SEQ-EXE-006's Acceptance compares against the RTL -- `pc`, `stall`, `tx_pop`, `rx_push`,
+    `rx_data`, `pin_out`, `pin_oe`, `irq_flags`, `maccfg_we` -- plus `maccfg_data`, which that
+    Acceptance does not name.
     """
 
     def __init__(self) -> None:
