@@ -21,6 +21,20 @@ let create_sim () =
   Sim.create ~config:Cyclesim.Config.trace_all (Hst.create scope)
 ;;
 
+(* The write-commit strobes (cfg_we, pmem_we, host_tx_push_*, host_rx_pop_*, irq_host_clr,
+   fifo_err_clr_* ) and the bus they ride (cfg_addr/cfg_wdata/pmem_waddr/pmem_wdata/
+   host_tx_data) are combinational in [bitcnt] (HST-FRM-005's byte-commit edge), and [bitcnt]
+   is itself reset by that same strobe's own condition. `Cyclesim.outputs`'s default
+   [~clock_edge:Side.After] settles its combinational outputs *after* this call's register
+   updates, so re-deriving an expression like [cfg_we] that way reads [bitcnt] already reset to
+   0 and the strobe cancels itself - every cycle would read it as 0. [Side.Before] settles the
+   same expression from the registers' state *entering* this call, which is what a real
+   synchronous consumer samples and what the Strobe convention (spec/hst.md Definitions) means
+   by "1 during cycle p" for the sample cycle p this call's `Cyclesim.cycle` advances past.
+   Every probe of one of those signals in this file reads it from the `ob` this returns, not
+   from the ordinary, [After]-side `o`. *)
+let outputs_before sim = Cyclesim.outputs ~clock_edge:Side.Before sim
+
 let b n v = Bits.of_int ~width:n v
 
 let default_inputs (i : _ Hst.I.t) =
@@ -77,13 +91,16 @@ let step sim n = for _ = 1 to n do Cyclesim.cycle sim done
 (* One SPI bit, mode 0: drives [mosi_bit] before the rising edge, holds SCK low then high for
    [half] cycles each, and returns the MISO bit sampled at the end of the high phase - at least
    HST-RDL-001's 4-cycle turnaround past the rising edge when [half] >= 4. *)
-(* The rising edge itself is one cycle() call (SCK low -> high); the slave's combinational
-   write strobes (cfg_we, pmem_we, ...) and [miso] are both already correct exactly at that
-   call's own sample cycle p (HST-FRM-005's "cfg_addr and cfg_wdata carry ... during cycle p";
-   HST-RDL-001 holds the outgoing bit through p+1, one cycle later still), so this is also
-   where [clock_bit] reads [miso] back - reading any later, once [half] is large, would run
-   past HST-RDL-001's p+2 transition into the *next* bit's value. The remaining [half - 1]
-   cycles only finish out a conformant SCK high level (HST-FRM-002's clause 1). *)
+(* The rising edge itself is one `Cyclesim.cycle` call (SCK low -> high); that call is this
+   bit's own sample cycle p (**Definitions**), is_sample's own cycle now that it carries no
+   extra register (hst.ml's [is_sample]). [miso] is a plain register one cycle behind
+   [out_bit_value], so reading it right after this same call already reflects HST-RDL-001's
+   turnaround correctly - it is insensitive to exactly when within the high phase it is read,
+   which is why this reads it here rather than at the end of [half - 1] below. The combinational
+   write-commit strobes ([cfg_we], [pmem_we], ...) are a different matter: see
+   [outputs_before]'s comment, and [clock_byte_watch]'s probe, which reads them through it
+   rather than through [o] directly. The remaining [half - 1] cycles only finish out a
+   conformant SCK high level (HST-FRM-002's clause 1). *)
 let clock_bit sim ~(i : _ Hst.I.t) ~(o : _ Hst.O.t) ~half mosi_bit =
   i.mosi := b 1 mosi_bit;
   i.sck := Bits.gnd;
@@ -106,7 +123,9 @@ let clock_byte sim ~i ~o ~half byte_val =
 
 (* [clock_byte_watch] is [clock_byte] plus a snapshot of [probe] taken at the same sample-cycle
    point as [clock_bit]'s own read of [miso] - see its comment - for the 8th bit of the byte,
-   which is when this module's combinational write strobes (cfg_we, pmem_we, ...) are valid. *)
+   which is the sample cycle the byte commits on (HST-FRM-005). [probe] is the caller's own
+   closure; every caller in this file builds it from [outputs_before]'s record for the
+   combinational write-commit signals it watches, not from [o]. *)
 let clock_byte_watch sim ~(i : _ Hst.I.t) ~(o : _ Hst.O.t) ~half ~probe byte_val =
   let acc = ref 0 in
   let snap = ref None in
@@ -174,8 +193,11 @@ let%expect_test "HST-FRM-005/006: a write commits at the byte-commit edge and th
   let sim = create_sim () in
   let i : _ Hst.I.t = Cyclesim.inputs sim in
   let o : _ Hst.O.t = Cyclesim.outputs sim in
+  let ob : _ Hst.O.t = outputs_before sim in
   reset sim;
-  let probe () = Bits.to_int !(o.cfg_we), Bits.to_int !(o.cfg_addr), Bits.to_int !(o.cfg_wdata) in
+  let probe () =
+    Bits.to_int !(ob.cfg_we), Bits.to_int !(ob.cfg_addr), Bits.to_int !(ob.cfg_wdata)
+  in
   i.csn := Bits.gnd;
   step sim 4;
   let (_ : int) = clock_byte sim ~i ~o ~half:4 (write_cmd 0x20) in
@@ -326,9 +348,10 @@ let%expect_test "HST-WIN-001/HST-PGM-001/002: PMEM_DATA loads two words, high by
   let sim = create_sim () in
   let i : _ Hst.I.t = Cyclesim.inputs sim in
   let o : _ Hst.O.t = Cyclesim.outputs sim in
+  let ob : _ Hst.O.t = outputs_before sim in
   reset sim;
   let probe () =
-    Bits.to_int !(o.pmem_we), Bits.to_int !(o.pmem_waddr), Bits.to_int !(o.pmem_wdata)
+    Bits.to_int !(ob.pmem_we), Bits.to_int !(ob.pmem_waddr), Bits.to_int !(ob.pmem_wdata)
   in
   i.csn := Bits.gnd;
   step sim 4;
@@ -358,8 +381,9 @@ let%expect_test "HST-FIO-001: TXD<s> pushes one word per four bytes, most signif
   let sim = create_sim () in
   let i : _ Hst.I.t = Cyclesim.inputs sim in
   let o : _ Hst.O.t = Cyclesim.outputs sim in
+  let ob : _ Hst.O.t = outputs_before sim in
   reset sim;
-  let probe () = Bits.to_int !(o.host_tx_push_s2), Bits.to_int !(o.host_tx_data) in
+  let probe () = Bits.to_int !(ob.host_tx_push_s2), Bits.to_int !(ob.host_tx_data) in
   i.csn := Bits.gnd;
   step sim 4;
   let (_ : int) = clock_byte sim ~i ~o ~half:4 (write_cmd 0x76) in

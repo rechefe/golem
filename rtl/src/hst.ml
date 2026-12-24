@@ -136,7 +136,12 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
     [ i.host_rx_data_s0; i.host_rx_data_s1; i.host_rx_data_s2; i.host_rx_data_s3 ]
   in
   (* -- HST-FRM-001: transfer/sample-cycle bookkeeping. -- *)
-  let csn_prev = reg spec i.csn -- "csn_prev" in
+  (* [csn_prev] must reset to the idle level (1), not 0: otherwise a [clear] sampled while [csn]
+     already carries 0 (HST-RST-001's own Acceptance trace, "from any state") leaves [csn_prev] =
+     0 right after reset, so [transfer_start] never fires for as long as the host holds [CSn] low
+     through that reset - the first transfer after [clear] is dropped with no byte ever
+     committing. *)
+  let csn_prev = reg (Reg_spec.override spec ~clear_to:vdd) i.csn -- "csn_prev" in
   let sck_prev = reg spec i.sck -- "sck_prev" in
   let transfer_start = (csn_prev &: ~:(i.csn)) -- "transfer_start" in
   (* [link_live]: this module's own state, not a spec register. It is 1 only from a genuine
@@ -151,16 +156,13 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
     reg_fb spec ~width:1 ~f:(fun cur -> mux2 transfer_start vdd (mux2 i.csn gnd cur))
     -- "link_live"
   in
-  (* [is_sample_raw] detects the rising edge itself (the edge ending the cycle *before* the
-     sample cycle, HST-FRM-001's own "sck carries 1 and carried 0 during the cycle before").
-     HST-FRM-005's byte-commit edge is one edge *later* than that - "edge p+1" for a sample
-     cycle p, p itself being the cycle *after* the rising edge, not the edge - so every write
-     to the link state below (the shift register included: HST-FRM-003's bit value is read
-     over the whole of sample cycle p, not only at its first instant) is gated on [is_sample],
-     [is_sample_raw] delayed by exactly one more cycle to land on cycle p rather than the edge
-     that begins it. *)
-  let is_sample_raw = (~:(i.csn) &: link_live &: i.sck &: ~:sck_prev) -- "is_sample_raw" in
-  let is_sample = reg spec is_sample_raw -- "is_sample" in
+  (* [is_sample] is already **Definitions**' *sample cycle* predicate: 1 during exactly the
+     cycle `p` in which [sck] carries 1 and carried 0 during the cycle before (the registered
+     [sck_prev] is that cycle-before value, read during cycle `p`). Every write below gated on
+     [is_sample] therefore takes effect at edge `p+1`, the *byte-commit edge* for the 8th bit of
+     a byte (**Definitions**) - exactly where HST-FRM-005 and friends put it. An extra register
+     here would delay every one of those writes to edge `p+2`, one edge later than the spec. *)
+  let is_sample = (~:(i.csn) &: link_live &: i.sck &: ~:sck_prev) -- "is_sample" in
   (* -- Link state (HST-RST-001/002): bit/byte counters, the shift register, current address,
      direction and window byte index. -- *)
   let bitcnt = Variable.reg spec ~width:3 in
@@ -269,9 +271,32 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   in
   let read_cases = List.init 128 ~f:classify in
   let read_value a = mux a read_cases in
-  let read_byte_next = read_value addr_next in
   (* -- HST-FIO-002: the RXD<s> capture condition, stated once over the unified next-state. -- *)
   let capture s = (dir_next &: is_rxd addr_next s &: (win_next ==:. 0)) -- sprintf "capture_%d" s in
+  (* [commit_prev]/[capture_prev] land on the byte-commit edge itself: [commit_now] (and
+     [capture]) are combinational predicates valid during the sample cycle [p] of a byte's 8th
+     bit, one cycle *before* the edge they describe (edge `p+1`, HST-RDL-003's cycle `E`). A
+     register write gated on [commit_now] therefore already carries its new value from cycle
+     `p+1` = `E` onward (standard synchronous timing) - right for [addr]/[dir]/[win_idx]/
+     [bitcnt]/[is_cmd] and the write-commit/strobe side effects below, all of which only need to
+     be *correct from E onward*. [read_byte]/[rxd_word] are different: HST-RDL-003 requires the
+     value **the live register held during cycle E itself**, which this module cannot know
+     until addr/dir/win_idx have already taken on their new ([addr_cur]-visible) values - i.e.
+     not until cycle `E`, one cycle after [commit_now]/[capture] fire. Hence the extra register
+     here, and the live bypass at [selected_byte] below for the one cycle (`E` itself) before
+     [read_byte]/[rxd_word] catch up. *)
+  let commit_prev = reg spec commit_now -- "commit_prev" in
+  (* [capture s] alone is not scoped to the commit: it reads [win_next] (and [addr_next]),
+     which predict the state a commit *would* produce, so it is already 1 throughout a window
+     byte at [win_cur] = 3 - [win_inc] (hence [win_next]) wraps to 0 for every cycle of that
+     byte, not only its 8th. The original code never saw this, since its [capture s] lived
+     inside the [when_ (capture s) [...]] nested in [if_ commit_now [...]], so the surrounding
+     [commit_now] scoped it implicitly; registering [capture s] on its own here needs that
+     same scoping spelled out. *)
+  let capture_prev =
+    List.init 4 ~f:(fun s ->
+      reg spec (capture s &: commit_now) -- sprintf "capture_prev_%d" s)
+  in
   (* -- Write-side classification of the byte committing *now* (HST-FRM-005/006/007): only a
      data byte (not the command byte, HST-FRM-004) in the write direction commits anything. -- *)
   let data_commit = (commit_now &: ~:(is_cmd.value)) -- "data_commit" in
@@ -304,9 +329,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
                 ; addr <-- addr_next
                 ; dir <-- dir_next
                 ; win_idx <-- win_next
-                ; read_byte <-- read_byte_next
                 ; when_ is_cmd.value [ is_cmd <-- gnd ]
-                ; proc (List.init 4 ~f:(fun s -> when_ (capture s) [ (List.nth_exn rxd_word s) <-- (List.nth_exn host_rx_data s) ]))
                 ; (* -- HST-FRM-005: write-triggered register and window updates, keyed on the
                        byte that is committing now ([addr_cur]/[win_cur]/[new_shift]). -- *)
                   when_
@@ -338,6 +361,15 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
              write_commit &: (addr_cur ==:. 0x13) &: bit new_shift idx
            in
            bit_reg <-- mux2 (List.nth_exn cause_cond idx) vdd (mux2 host_clear gnd bit_reg.value)))
+      (* -- HST-RDL-003: capture the addressed register / RXD<s> word at cycle E itself, one
+         edge after [commit_now]/[capture] - see [commit_prev]'s comment above. [addr_cur] has
+         already advanced to the byte that is about to be read by the time this fires. -- *)
+    ; when_ commit_prev [ read_byte <-- read_value addr_cur ]
+    ; proc
+        (List.init 4 ~f:(fun s ->
+           when_
+             (List.nth_exn capture_prev s)
+             [ (List.nth_exn rxd_word s) <-- (List.nth_exn host_rx_data s) ]))
     ];
   (* -- Combinational strobes (the *Strobe* convention, Definitions): 1 during the sample cycle
      of the byte's 8th bit, i.e. during [commit_now]'s own cycle, so a consumer samples them at
@@ -389,7 +421,37 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
       ; select rxd_selected_word 7 0
       ]
   in
-  let selected_byte = mux2 (is_rxd_any addr_cur) rxd_selected_byte read_byte.value in
+  (* [read_byte]/[rxd_word] only carry the byte addr_cur now addresses from cycle `E + 1` (one
+     cycle after [commit_prev]/[capture_prev], see their comment above), but [selected_bit] must
+     already be right during cycle `E` itself (HST-RDL-001's Note: "the addressed register is
+     read during cycle p8 + 1 [E]... the first data bit is on the pad during cycle p8 + 2
+     [E+1]", and [miso] is one more register past [selected_bit]). During cycle `E`,
+     [commit_prev]/[capture_prev] are exactly the one-cycle-early signal of this, so bit 7 of
+     the byte is read live off [read_value addr_cur]/[host_rx_data] instead of the
+     not-yet-updated register for that one cycle; every other bit of the byte is read after
+     [read_byte]/[rxd_word] have caught up, so it always comes from the captured, held copy
+     (HST-RDL-003's "one capture cycle per byte"). *)
+  let live_byte = read_value addr_cur in
+  let host_rx_data_sel =
+    mux2
+      (is_rxd addr_cur 0)
+      (List.nth_exn host_rx_data 0)
+      (mux2
+         (is_rxd addr_cur 1)
+         (List.nth_exn host_rx_data 1)
+         (mux2
+            (is_rxd addr_cur 2)
+            (List.nth_exn host_rx_data 2)
+            (List.nth_exn host_rx_data 3)))
+  in
+  let rxd_live_byte = select host_rx_data_sel 31 24 in
+  let capture_pending = reduce ~f:( |: ) capture_prev in
+  let selected_byte =
+    mux2
+      (is_rxd_any addr_cur)
+      (mux2 capture_pending rxd_live_byte rxd_selected_byte)
+      (mux2 commit_prev live_byte read_byte.value)
+  in
   let selected_bit = dyn_bit8 selected_byte out_bitpos in
   let force_zero = (i.csn |: is_cmd.value |: ~:(dir.value)) -- "force_zero" in
   let out_bit_value = mux2 force_zero gnd selected_bit in
