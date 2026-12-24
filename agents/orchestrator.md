@@ -36,7 +36,7 @@ its `status:` label says, and never label, rewrite or close it.
 | `harness:owner`   | A harness change outside the harness lane, for the owner. Leave it alone. |
 | `evals`           | The nightly health report from `evals.yaml`. Not a work item: leave it with no status, never close, label or dispatch it, and file nothing from its findings. |
 
-## Steps (daily run)
+## Steps (every run, every three hours)
 
 1. **Budget**: count agent runs started in the last 24 hours — `agent.yaml` workflow runs
    whose conclusion is **not** `skipped`. A run the `if:` guard rejects starts no agent and

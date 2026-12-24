@@ -120,22 +120,27 @@ The project runs fully autonomously; nothing waits for the owner.
 Half of a $100 Max plan's weekly usage; the orchestrator paces to ~1/7 of that per day.
 CI runs on free GitHub-hosted runners (public repo).
 
-## Focus (set by the owner on 2026-12-19)
+## Focus (set by the owner on 2026-12-24)
 
-The milestone dates below have passed with only the UART TX built. Until the submission, the
-orchestrator dispatches in this order before anything else:
+Goal for the 2027-01-18 submission: a working chip. The host loads a program over SPI, a
+sequencer runs it, and UART, SPI and I2C programs pass in a whole-chip cocotb simulation,
+with GDS and precheck green. The orchestrator dispatches in this order before anything else:
 
-1. The 48 MHz retarget (designer; #8, or whatever issue step 2 rewrites it into), which #80
-   and the pin-latency work wait on.
-2. #10: the sequencer core and instruction set (spec), then its designer and verifier issues.
-3. #9: the host SPI link (spec), then its designer and verifier issues.
-4. #11 program memory, #12 data path, #13 MAC-assist units, in that order.
+1. The PHY sequencer core (`SEQ-*`; #160, or whatever step 2 rewrites it into) and its
+   reference model (#161).
+2. #11: program memory and its load path (`PMM-*`).
+3. #9: the host SPI link (`HST-*`, continued as #148 and #165), then its designer and
+   verifier issues.
+4. #12: the data path, only as much as the three programs need.
+5. An assembler for `spec/seq.md`'s instruction set, in `test/asm/` (verifier lane), and the
+   UART, SPI and I2C programs, taken from the workload study (branch `spec/3-workload-study`).
+6. Whole-chip cocotb tests that load and run each program through the host SPI link.
 
-Paused, not cancelled: emet notation polish, the traceability matrix and `mcy` mutation-score
-tooling, and citation or wording issues. They run only when a role has no Focus issue ready,
-and emet grows only where a Focus block's properties need it. The Definition of done below
-still holds: a Focus block is done only once items 1 to 5 are met, so the paused tooling comes
-back as soon as a Focus block needs it to be called done.
+Cut until a working chip exists: #13 (MAC-assist units, so USB and Ethernet), programs for
+JTAG, SWD, PS/2 and CAN, emet notation polish, the traceability matrix, `mcy` mutation
+scores, and citation or wording issues. They run only when a role has nothing from the list
+above ready. A PR for a Focus block keeps to one block and the fewest files it needs, so it
+can be reviewed in one round.
 
 ## Milestones
 

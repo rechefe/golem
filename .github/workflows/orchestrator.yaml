@@ -1,11 +1,13 @@
-# Orchestrator agent: daily dispatch and planning; weekly digest on Sundays.
+# Orchestrator agent: dispatch and planning every three hours; weekly digest on Sundays.
 # `display_report: true` puts the run report in the job's Step Summary; `track_progress`
 # throws on schedule/workflow_dispatch triggers, so it is not set.
 name: orchestrator
 
 on:
   schedule:
-    - cron: "0 4 * * *"  # 07:00 Israel time
+    # Every three hours, so a freed slot, a stuck issue or a lost review waits hours, not a day.
+    # The agent-run budget is per 24 hours (AGENT_RUNS_PER_DAY), so more runs spend no more.
+    - cron: "17 */3 * * *"
   workflow_dispatch:
     inputs:
       digest:
@@ -172,8 +174,13 @@ jobs:
         id: mode
         env:
           FORCE: ${{ inputs.digest }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$(date -u +%u)" = 7 ] || [ "$FORCE" = true ]; then echo "digest=yes" >> "$GITHUB_OUTPUT"
+          # Several runs a day now, so Sunday's digest is written by the first run that finds
+          # no `Digest YYYY-Www` issue for this week.
+          week="Digest $(date -u +%G)-W$(date -u +%V)"
+          have=$(gh api -X GET search/issues -f q="repo:$GITHUB_REPOSITORY is:issue in:title \"$week\"" --jq .total_count 2>/dev/null || echo 0)
+          if [ "$FORCE" = true ] || { [ "$(date -u +%u)" = 7 ] && [ "$have" = 0 ]; }; then echo "digest=yes" >> "$GITHUB_OUTPUT"
           else echo "digest=no" >> "$GITHUB_OUTPUT"; fi
 
       # Copied before Claude runs, as in agent.yaml, so the telemetry is main's script whatever
