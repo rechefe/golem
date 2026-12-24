@@ -431,16 +431,17 @@ let%expect_test "write_cfg round-trips SIDE_WIDTH: a configured side-set is writ
   [%expect {| side_active=true side_domain=false side_data_bit0=true |}]
 ;;
 
-let%expect_test "SEQ-RST-001/SEQ-RST-006/SEQ-EXE-001/SEQ-EXE-005: run rises at the anchor's \
-                  last clear edge, the first instruction applies at that same edge" =
+let%expect_test "SEQ-RST-001/SEQ-RST-006/SEQ-EXE-001/SEQ-EXE-005: pc applies the first \
+                  instruction at the edge run rises alongside clear falling" =
   (* Issue #174's repro, driven edge by edge rather than through [reset]/[run]: [clear] = 1 at
      edges 1-3 (SEQ-RST-006's anchor) and [run] = 0 throughout it, then [clear] = 0 and [run] = 1
      steady from edge 4 on, so [run] rises at the same edge [clear] falls. [SET x, 5; SET y, 9;
      JMP 2] (JMP 2 filling the rest) is the issue's own program. SEQ-RST-001's Acceptance ("the
      first instruction applied after run rises is the one at address 0") and SEQ-RST-006's Note
      ("the earliest applied instruction is at edge 4") both license applying it at edge 4, and
-     that is what this already produces: pc = 1 at edge 4, 2 at edge 5, settled at the JMP 2
-     self-loop from there with no extra edge spent at pc = 3. *)
+     that is what this already produces: the instruction at address 0 is applied at edge 4, pc
+     reaches 2 at edge 5, settled at the JMP 2 self-loop from there with no extra edge spent at
+     pc = 3. *)
   let sim = create_sim () in
   let i : _ Seq_core.I.t = Cyclesim.inputs sim in
   default_inputs i;

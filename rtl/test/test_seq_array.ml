@@ -186,7 +186,7 @@ let%expect_test "SEQ-RST-001/SEQ-RST-006/SEQ-EXE-001/SEQ-EXE-005: pc_s0 applies 
      run_s0 = 1 steady from edge 4. [SET x, 5; SET y, 9; JMP 2] (JMP 2 filling the rest) is the
      issue's program. The trace below is edge-for-edge what SEQ-RST-001's Acceptance and
      SEQ-RST-006's Note license: the first instruction applies at edge 4 and the JMP 2 self-loop
-     settles pc_s0 at edge 5, not edge 6 with a transient visit to pc_s0 = 3 as the issue's
+     settles pc_s0 at edge 5, not edge 8 with a transient visit to pc_s0 = 3 as the issue's
      counterexample trace of golem_seq_array describes. *)
   let sim = create_sim () in
   let i : _ Seq_array.I.t = Cyclesim.inputs sim in
