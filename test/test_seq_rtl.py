@@ -18,6 +18,14 @@ non-default configuration, by `test_seq_exe_006_rtl_matches_model_randomised_con
 issue #175/PR #177 documents `cfg_wdata`'s and `pin_cfg_wdata`'s bit layout in `src/golem.v`'s
 module header comments, this file has a spec-adjacent encoding to drive them with
 (`encode_cfg_wdata`, `encode_pin_cfg_wdata`).
+
+**This currently fails, and is expected to until issue #207 lands**: every test below but
+`test_seq_rst_001_first_tick_after_run_rises` retires at least one instruction whose delay
+field is nonzero (likely by chance alone, once programs are randomised: `SEQ-ENC-003` reserves
+no value of that 5-bit field), and `golem_seq_core` raises `stall[1]` one tick edge earlier
+than `SEQ-EXE-003`/`SEQ-EXE-004` license -- see `test_seq_exe_003_delay_tick_stall_timing` for
+the isolated repro and #207 for the full trace. This file ships the fix and the extended
+coverage anyway, as a draft, because both are real, settled work independent of that bug.
 """
 
 from __future__ import annotations
@@ -368,7 +376,7 @@ async def test_seq_exe_006_rtl_matches_model_directed(dut):
     prog_common = [
         setop(2, 5),                 # set x, 5
         setop(3, 9),                 # set y, 9
-        jmp(2, 0, delay=1),          # jmp x--, 0 [1]: delay tick, then taken/not taken.
+        jmp(2, 2, delay=1),          # jmp x--, 2 [1]: self-loop, 5 taken passes then not taken.
         irqop(0, 0, 2),              # irq set 2
         irqop(0, 1, 3),              # irq set 3 wait (first-tick-edge set, then blocks)
         irqop(1, 0, 2),              # irq clear 2
@@ -450,6 +458,23 @@ async def test_seq_exe_006_rtl_matches_model_randomised_configs(dut):
         }
         stims = reset_stims(3) + [cfg_edge] + [random_stim(rnd) for _ in range(150)]
         await run_trace(dut, programs, stims)
+
+
+@cocotb.test()
+async def test_seq_exe_003_delay_tick_stall_timing(dut):
+    """Minimal counterexample to `SEQ-EXE-003`'s Acceptance ("`stall[1]` is 1 at exactly the
+    `d` tick edges between" an instruction's application and the next one's) and
+    `SEQ-EXE-004`'s Statement ("at every edge at which an instruction is applied ... `stall` =
+    4'b0000"): one sequencer, `set x, 5` then `set y, 9 [1]` then `set maccfg, 1`, `run`/
+    `tick_en` = 1 steady from edge 4. `set y, 9 [1]` applies at edge 5 (`PC` advances there, to
+    2, same as the model) but `golem_seq_array` also raises `stall_s0` = `4'b0010` at that same
+    edge instead of at edge 6, the one genuine delay-tick edge between it and `set maccfg, 1`'s
+    application at edge 7 -- `stall[1]` is one edge early relative to the application it
+    follows, at every delay this file's broader comparisons exercise. See issue #207 (filed
+    against `agent:designer`) for the full trace."""
+    programs = {s: ([setop(2, 5), setop(3, 9, delay=1), setop(5, 1), jmp(0, 3)] + [jmp(0, 3)] * (WORDS - 4)) for s in range(N)}
+    stims = reset_stims(3) + [{**IDLE_STIM, "run": [1] * N, "tick_en": [1] * N} for _ in range(5)]
+    await run_trace(dut, programs, stims)
 
 
 @cocotb.test()
