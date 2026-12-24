@@ -152,3 +152,15 @@ not have.
 | HST-ATN-003 | — (`hst.md`) | (none — prose Acceptance) | n/a |
 | HST-RST-001 | — (`hst.md`) | (none — prose Acceptance) | n/a |
 | HST-RST-002 | — (`hst.md`) | (none — prose Acceptance) | n/a |
+| PMM-MEM-001 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-MEM-002 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-LD-001 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-LD-002 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-LD-003 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-RST-001 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-RST-002 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-PAR-001 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-PAR-002 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-PAR-003 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-PAR-004 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
+| PMM-PAR-005 | — (`pmm.md`) | (none — prose Acceptance) | n/a |
