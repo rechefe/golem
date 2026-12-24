@@ -93,7 +93,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/golem-evals" && cp .github/evals/extract.py "$RUNNER_TEMP/golem-evals/" || true
           q=$(jq -r --arg id "$ID" '.probes[] | select(.id == $id) | .question' .github/evals/probes.json)
           turns=$(jq -r '.max_turns' .github/evals/probes.json)
-          # The role's own model, as agent.yaml and orchestrator.yaml pick it, so the probe
+          # The role's own model, as agent.yaml, reviewer.yaml and orchestrator.yaml pick it, so the probe
           # measures the harness the way the role really uses it.
           case "$ROLE" in spec|reviewer) model=opus ;; *) model=sonnet ;; esac
           # The role's own read fences, a copy of agent.yaml's "Lane read restrictions": keep

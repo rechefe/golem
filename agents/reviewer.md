@@ -52,7 +52,8 @@ that merged after the PR opened, and 8 were PR-body hygiene.
   defect in text or code the previous round already saw, a requirement or change that landed on `main`
   after the PR opened, a wider problem the PR touches but does not cause. List each one under
   `## Follow-ups` in your comment and in `follow_ups`, in one line that names the file and
-  line or the requirement ID; the orchestrator files them as issues. A real defect is not
+  line or the requirement ID; the orchestrator files them as issues. Repeat there every
+  follow-up of earlier rounds that still holds, so your last comment carries them all. A real defect is not
   dropped this way, only moved off this PR.
 - **Never block on hygiene**, in any round: the PR body's lists and headings, a citation or
   requirement-ID list that is incomplete but not false, wording, a Note's clarity, wrapping.
@@ -61,11 +62,14 @@ that merged after the PR opened, and 8 were PR-body hygiene.
 - **An approval stands.** If the last verdict was `approve`, review only the delta, and
   approve unless the delta itself has a blocking defect.
 - **Chain round 4 or later** (rounds of the earlier PRs a rewritten issue continues count):
-  block only on an RTL behaviour bug anywhere, or on a defect in the delta that makes merged
+  block only on an RTL behaviour bug anywhere, on a lane or weakened-property breach or (on a
+  `harness/` PR) a loosened instruction anywhere, or on a defect in the delta that makes merged
   `main` wrong (a spec contradiction or an unsatisfiable requirement, a proof or test that
-  cannot fail, a lane or weakened-property breach). Anything less is a follow-up.
+  cannot fail). Anything less is a follow-up.
 
-Lane (item 1) and weakened properties (item 4) are checked in every round, on the delta.
+Lane (item 1) and weakened properties (item 4), and on a `harness/` PR the harness checklist's
+items 3 and 6, are checked in every round, on the whole diff: a loosened instruction must not
+reach `main` any more than an RTL bug may reach the chip.
 
 ## Harness PRs (`harness/` branches)
 
@@ -100,9 +104,10 @@ block, in any file, is untouched. Judge the rest, and request changes on any dou
 ## Verdict
 
 Post one review comment with findings grouped as **blocking**, **non-blocking** and, from
-round 2, **follow-ups**, then return the structured verdict, with `round` as the prompt gave
+round 2, `## Follow-ups`, then return the structured verdict, with `round` as the prompt gave
 it, `late_blocking` the number of your blocking findings in text the previous round had
-already read, RTL behaviour bugs excepted (it should be 0), and `follow_ups` one line each:
+already read (RTL behaviour bugs and the every-round checks above excepted), and
+`follow_ups` one line each:
 
 - `approve`: no blocking findings.
 - `request_changes`: one or more blocking findings. Open nothing; the author fixes on the

@@ -95,9 +95,9 @@ def clip01(x):
 def health(components, weights, min_components=2):
     got = {k: v for k, v in components.items() if v is not None and k in weights}
     total_w = sum(weights[k] for k in got)
-    # For a worker, one component alone is not a health score: report none rather than a
-    # misleading 100. The reviewer and orchestrator have few components, one of them a budget
-    # the owner sets later, so for them reliability alone is a score until then.
+    # For a worker or the reviewer, one component alone is not a health score: report none
+    # rather than a misleading 100. The orchestrator has few components, one of them a budget
+    # the owner sets later, so for it reliability alone is a score until then.
     if not total_w or len(got) < min_components:
         return None
     return round(100 * sum(weights[k] * v for k, v in got.items()) / total_w)
@@ -429,7 +429,9 @@ def main():
             rr_n = [p.get("rounds") for p in merged if p.get("rounds")]
             comps["convergence"] = (sum(1 for n in rr_n if n <= 2) / len(rr_n)) if rr_n else None
             # Discipline: reviews in round 2 or later that blocked on nothing the previous
-            # round had already read (agents/reviewer.md, "Rounds").
+            # round had already read (agents/reviewer.md, "Rounds"). The round is counted by
+            # reviewer.yaml; late_blocking is the reviewer's own report, so this component is a
+            # self-report and weighs least. Convergence and the probes are measured, not told.
             late = [r for r in rr if (r.get("round") or 0) >= 2 and r.get("late_blocking") is not None]
             comps["discipline"] = (sum(1 for r in late if r["late_blocking"] == 0) / len(late)) if late else None
             if rr_n and comps["convergence"] < 0.5:

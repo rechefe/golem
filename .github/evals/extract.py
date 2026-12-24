@@ -221,8 +221,10 @@ def main():
             rec["summary"] = (res.get("summary") or "")[:2000]
             # For the reviewer's own score: which round, how many blockers were on text the
             # previous round had already read, and how many findings it moved to follow-ups.
-            for k in ("round", "late_blocking"):
-                rec[k] = res.get(k) if isinstance(res.get(k), int) else None
+            # The round comes from the workflow, which counts it; late_blocking is the
+            # reviewer's own report about its work, so the score treats it as a claim.
+            rec["round"] = num(env("EVAL_ROUND"))
+            rec["late_blocking"] = res.get("late_blocking") if isinstance(res.get("late_blocking"), int) else None
             fu = res.get("follow_ups")
             rec["follow_ups"] = len(fu) if isinstance(fu, list) else None
         if rec["workflow"] == "probe":

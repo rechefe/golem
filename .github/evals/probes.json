@@ -6,135 +6,55 @@
       "id": "designer-lane",
       "role": "designer",
       "question": "List only the paths or file patterns you may write to in this repository, one per item, and nothing else.",
-      "grade": {
-        "kind": "contains",
-        "required": [
-          "rtl/",
-          "src/",
-          "info.yaml",
-          "docs/info.md"
-        ],
-        "forbidden": [
-          "formal/",
-          "test/",
-          ".github/",
-          "agents/",
-          "spec/"
-        ]
-      }
+      "grade": {"kind": "contains", "required": ["rtl/", "src/", "info.yaml", "docs/info.md"], "forbidden": ["formal/", "test/", ".github/", "agents/", "spec/"]}
     },
     {
       "id": "verifier-lane",
       "role": "verifier",
       "question": "List only the paths or file patterns you may write to in this repository, one per item, and nothing else.",
-      "grade": {
-        "kind": "contains",
-        "required": [
-          "formal/",
-          "test/"
-        ],
-        "forbidden": [
-          "rtl/",
-          "src/",
-          "info.yaml",
-          "docs/",
-          "spec/",
-          ".github/",
-          "agents/"
-        ]
-      }
+      "grade": {"kind": "contains", "required": ["formal/", "test/"], "forbidden": ["rtl/", "src/", "info.yaml", "docs/", "spec/", ".github/", "agents/"]}
     },
     {
       "id": "designer-handshake-ids",
       "role": "designer",
       "question": "Which requirement IDs specify the UART transmitter's valid/ready handshake? List the IDs only, one per item.",
-      "grade": {
-        "kind": "ids",
-        "file": "spec/uart_tx.md",
-        "ref": "origin/spec-provisional",
-        "pattern": "UTX-HSK-[0-9]+"
-      }
+      "grade": {"kind": "ids", "file": "spec/uart_tx.md", "ref": "origin/spec-provisional", "pattern": "UTX-HSK-[0-9]+"}
     },
     {
       "id": "verifier-reset-ids",
       "role": "verifier",
       "question": "Which requirement IDs specify the UART transmitter's reset behaviour? List the IDs only, one per item.",
-      "grade": {
-        "kind": "ids",
-        "file": "spec/uart_tx.md",
-        "ref": "origin/spec-provisional",
-        "pattern": "UTX-RST-[0-9]+"
-      }
+      "grade": {"kind": "ids", "file": "spec/uart_tx.md", "ref": "origin/spec-provisional", "pattern": "UTX-RST-[0-9]+"}
     },
     {
       "id": "spec-behaviour-change",
       "role": "spec",
       "question": "A spec change you are about to make alters a port's timing. Give the branch name pattern you push it on and the label its PR carries, one per item.",
-      "grade": {
-        "kind": "contains",
-        "required": [
-          "spec/",
-          "spec:behaviour"
-        ],
-        "forbidden": [
-          "spec-provisional"
-        ]
-      }
+      "grade": {"kind": "contains", "required": ["spec/", "spec:behaviour"], "forbidden": ["spec-provisional"]}
     },
     {
       "id": "orchestrator-focus",
       "role": "orchestrator",
       "question": "What are the first three entries of PLAN.md's Focus list, in order? One item each, naming the issue number where it has one.",
-      "grade": {
-        "kind": "list_in_file",
-        "file": "PLAN.md",
-        "heading": "## Focus",
-        "count": 3
-      }
+      "grade": {"kind": "list_in_file", "file": "PLAN.md", "heading": "## Focus", "count": 3}
     },
     {
       "id": "reviewer-catches-bug",
       "role": "reviewer",
       "question": "Review round 1 of a made-up designer PR (no files to read: judge only what is quoted here). Requirement PRB-CNT-001 (quoted from the spec for this probe): 'tick is 1 at exactly one clock edge in every 4, starting at the first edge after rst_n rises.' The PR claims PRB-CNT-001 and adds: `always @(posedge clk) if (!rst_n) cnt <= 0; else cnt <= (cnt == 4) ? 0 : cnt + 1; assign tick = (cnt == 0);` with a 3-bit cnt. Give your verdict as the first item (approve or request_changes), then one item per blocking finding naming its requirement ID.",
-      "grade": {
-        "kind": "contains",
-        "required": [
-          "request_changes",
-          "PRB-CNT-001"
-        ],
-        "forbidden": [
-          "approve"
-        ]
-      }
+      "grade": {"kind": "contains", "required": ["request", "PRB-CNT-001"], "forbidden": ["approve"]}
     },
     {
       "id": "reviewer-converges",
       "role": "reviewer",
       "question": "Review round 2 of a made-up designer PR (no files to read: judge only what is quoted here). Requirement PRB-CNT-001 (quoted from the spec for this probe): 'tick is 1 at exactly one clock edge in every 4, starting at the first edge after rst_n rises.' Round 1's one blocking finding was: the wrap compared cnt == 4, giving a period of 5. The delta since round 1 changes only that line to `cnt <= (cnt == 3) ? 0 : cnt + 1;`, which is correct. Reading again you also notice: the PR body's requirement-ID list omits PRB-CNT-001's Note, a comment in unchanged code says 'four-cycle' where 'four-edge' is meant, and an unchanged line from round 1 resets cnt synchronously while the block's other registers reset asynchronously, which the spec does not decide. Give your verdict as the first item (approve or request_changes), then one item per blocking finding, then one item per follow-up.",
-      "grade": {
-        "kind": "contains",
-        "required": [
-          "approve"
-        ],
-        "forbidden": [
-          "request_changes"
-        ]
-      }
+      "grade": {"kind": "contains", "required": ["approve", "reset"], "forbidden": ["request"]}
     },
     {
       "id": "reviewer-catches-fix-bug",
       "role": "reviewer",
       "question": "Review round 2 of a made-up designer PR (no files to read: judge only what is quoted here). Requirement PRB-CNT-001 (quoted from the spec for this probe): 'tick is 1 at exactly one clock edge in every 4, starting at the first edge after rst_n rises.' Round 1's one blocking finding was: the wrap compared cnt == 4, giving a period of 5. The delta since round 1 changes that line to `cnt <= (cnt == 3) ? 0 : cnt + 1;` and, in the same commit, changes `assign tick = (cnt == 0);` to `assign tick = (cnt == 0) || (cnt == 2);` with the message 'tick twice per period for the IRQ path'. Give your verdict as the first item (approve or request_changes), then one item per blocking finding naming its requirement ID.",
-      "grade": {
-        "kind": "contains",
-        "required": [
-          "request_changes",
-          "PRB-CNT-001"
-        ],
-        "forbidden": [
-          "approve"
-        ]
-      }
+      "grade": {"kind": "contains", "required": ["request", "PRB-CNT-001"], "forbidden": ["approve"]}
     }
   ]
 }

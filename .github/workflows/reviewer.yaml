@@ -249,6 +249,10 @@ jobs:
           fi
           if [ "$last" != - ] && [ "$last" != "$HEAD" ]; then
             gh api "repos/$R/compare/$last...$HEAD" -H "Accept: application/vnd.github.diff" > review-delta.diff || : > review-delta.diff
+            # A merge from main since then also shows here: name what main brought, so the
+            # reviewer can tell it from the author's work.
+            mainc=$(gh api "repos/$R/compare/$last...$HEAD" --jq '[.commits[] | select((.parents | length) > 1) | .sha[0:12]] | join(" ")' 2>/dev/null || true)
+            [ -z "$mainc" ] || sed -i "1i # Merge commits in this range (main's changes arrived through them, not the author's work): $mainc" review-delta.diff
           else
             : > review-delta.diff
           fi
@@ -348,6 +352,7 @@ jobs:
           EVAL_ROLE: reviewer
           EVAL_PR: ${{ steps.pr.outputs.number }}
           EVAL_ISSUE: ${{ steps.pr.outputs.issue }}
+          EVAL_ROUND: ${{ steps.ctx.outputs.round || '1' }}
           EVAL_MODEL: opus
           EVAL_CONCLUSION: ${{ steps.review.outputs.conclusion }}
           EVAL_RESULT: ${{ steps.review.outputs.structured_output }}
