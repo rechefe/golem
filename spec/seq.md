@@ -496,10 +496,11 @@ RTL are compared from edge 2 on.
 
 **Note**: `rx_data` is compared at the edges at which `rx_push` is 1 and not at every edge,
 because no Statement in this file pins it away from such an edge. `SEQ-FIO-002` and
-`SEQ-REG-006` drive it from `ISR` at the tick edge a push is applied and say nothing about any
-other edge, and the Interface calls it "the word the sequencer pushes" against an `rx_push` that
-is "1 at an edge at which the sequencer pushes `rx_data`" — so the value off a push edge is not
-part of what this file hands `FIF-*`. An RTL that leaves `ISR` on the port continuously and a
+`SEQ-REG-006` drive it from `ISR` at every tick edge at which a push is applied — the discarded
+push of a non-blocking `PUSH` on a full FIFO included — and say nothing about any other edge, and
+the Interface calls it "the word the sequencer pushes" against an `rx_push` that is "1 at an edge
+at which the sequencer pushes `rx_data`, **or attempts to and the FIFO is full**" — so the value
+off such an edge is not part of what this file hands `FIF-*`. An RTL that leaves `ISR` on the port continuously and a
 model that holds 0 between pushes are both conformant and disagree at every non-push edge, so
 compared at every edge this check would fail a correct design. The other eight signals are
 pinned at every edge, by the reset requirements out of reset and by this file's instruction

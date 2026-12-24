@@ -487,8 +487,9 @@ requirement written later is decided by the tests too.
 Two reasons are file-wide and either one alone would carry the row.
 
 **The block's interface is a function of `N`**, as in `seq.md`'s and `pmm.md`'s first file-wide
-reason: this block holds two FIFOs per sequencer (`FIF-MEM-001`) and every port but `host_tx_data`
-exists once per sequencer, so a property about *one* FIFO needs an index emet does not have — both
+reason: this block holds two FIFOs per sequencer (`FIF-MEM-001`) and every port but `clock`, `clear`
+and `host_tx_data` exists once per sequencer, so a property about *one* FIFO needs an index emet
+does not have — both
 indices of a select are integer literals, and there is no parameter and no quantifier (`emet.md`,
 "Limitations of v0"). Tests 3 and 4. It reaches every requirement in the file except the three
 whose subject names no per-sequencer signal — `FIF-MEM-001`'s is the geometry, `FIF-RXQ-004`'s a
@@ -507,12 +508,14 @@ The remaining shapes, each by its Statement:
 
 - **Netlist and generated-source checks** — 1024 bits of FIFO storage "and no more" with one write
   port and one read port per FIFO (`FIF-MEM-001`), and the "no flip-flop of its own" clause that
-  nine requirements carry for the values this block derives combinationally from the contents, from
+  seven requirements carry for the values this block derives combinationally from the contents, from
   `run[s]` and from `stall[s]` (`FIF-TXQ-002`, `FIF-TXQ-003`, `FIF-RXQ-002`, `FIF-RXQ-003`,
-  `FIF-STA-001` … `FIF-STA-005`). Test 1: properties of the design's text or of the synthesised
-  netlist, not of a trace. In the nine it is a clause inside a requirement whose other clause is a
+  `FIF-STA-001` … `FIF-STA-003`). Test 1: properties of the design's text or of the synthesised
+  netlist, not of a trace. In the seven it is a clause inside a requirement whose other clause is a
   value, which is `TOP-PIN-001`'s case — a check with a part that fails a test keeps its Acceptance
-  line whole.
+  line whole. `FIF-STA-004` and `FIF-STA-005` carry no such clause — they state their levels as a
+  function of the contents at that edge and of nothing else, which is a property of a trace — and
+  the second file-wide reason above is what keeps those two in prose.
 - **A counting claim over the whole trace** — `FIF-MEM-002`: the `k`-th read edge that finds a FIFO
   non-empty delivers the `k`-th word its write edges appended. There is no trigger to start from
   and the claim needs auxiliary state — two counters and a model of the queue. Test 4.

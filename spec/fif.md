@@ -333,10 +333,14 @@ falsifies in both of the cases that Note names.
 
 **Statement**: this block sees no capture cycle of the `RXD<s>` window — `HST-FIO-002`'s capture
 asserts no strobe — so a read edge of an RX FIFO removes the oldest word of its contents at that
-edge whether or not that word is the one the host captured. A word appended at a write edge later
-than the capture cycle `E` of a read of `RXD<s>` and no later than that read's pop edge `C` is
-therefore removed at `C` and is not delivered by that read, and no sticky bit records it: the FIFO
-is not empty at `C`, so `FIF-ERR-004`'s condition does not hold there. **A host therefore reads
+edge whether or not that word is the one the host captured. Where the contents of sequencer `s`'s
+RX FIFO are **empty at the capture cycle `E`** of a read of `RXD<s>`, so that the host captured the
+empty-FIFO `32'h00000000` of `FIF-RXQ-003`, a word appended at a write edge later than `E` and no
+later than that read's pop edge `C` is therefore removed at `C` and is not delivered by that read,
+and no sticky bit records it: the FIFO is not empty at `C`, so `FIF-ERR-004`'s condition does not
+hold there. Where those contents are not empty at `E`, nothing is lost — the read edge removes the
+word the host captured, and a word appended between `E` and `C` is still in the FIFO after `C` and
+is delivered by the next read. **A host therefore reads
 `RXD<s>` only while `rx_level[s]` is non-zero, and reads no more words in one burst than the
 `rx_level[s]` it last read reported**; a host that keeps that rule meets no capture of an empty
 FIFO, since words leave its RX FIFO only at its own pops, and so loses no word.
@@ -466,9 +470,10 @@ levels of one sequencer in two bytes.
 
 **Statement**: `tx_level[s]`'s value at edge `e` is sequencer `s`'s TX FIFO's level at edge `e` as
 a 4-bit unsigned, **saturating at 15**: a level above 15 reads `4'hF` (`HST-STA-002`). It is a
-combinational function of the contents and this block holds no second counter for it, so a word
-appended at a write edge `e` is counted from edge `e+1` and one removed at a read edge `e` is
-uncounted from edge `e+1`. At `DEPTH` = 4 the field never saturates and `tx_level[s]` is 0 to 4.
+function of that FIFO's contents at edge `e` and of nothing else, so a word appended at a write edge
+`e` is counted from edge `e+1` and one removed at a read edge `e` is uncounted from edge `e+1`, and
+no edge reads a level that the contents at that edge do not have. At `DEPTH` = 4 the field never
+saturates and `tx_level[s]` is 0 to 4.
 
 **Acceptance**: with `k` words in sequencer `s`'s TX FIFO, a read of `SLVL<s>` returns `k` in its
 low nibble for every `k` from 0 to `DEPTH`, and a read changes it by nothing; and over a randomised
@@ -479,8 +484,9 @@ the reads `FIF-TXQ-001` admits at edge `e`.
 
 **Statement**: `rx_level[s]`'s value at edge `e` is sequencer `s`'s RX FIFO's level at edge `e` as
 a 4-bit unsigned, **saturating at 15**, and is otherwise exactly what `FIF-STA-004` states of
-`tx_level[s]`: combinational on the contents, no second counter, a word appended at a write edge
-`e` counted from edge `e+1` and one removed at a read edge `e` uncounted from edge `e+1`.
+`tx_level[s]`: a function of that FIFO's contents at edge `e` and of nothing else, a word appended
+at a write edge `e` counted from edge `e+1` and one removed at a read edge `e` uncounted from edge
+`e+1`.
 
 **Acceptance**: with `k` words in sequencer `s`'s RX FIFO and none in its TX FIFO, a read of
 `SLVL<s>` returns `k` in its high nibble and 0 in its low one, for every `k` from 0 to `DEPTH`
@@ -652,8 +658,9 @@ rather than describing one trace, which no property inside a trace can see — t
 shape and say the same of themselves.
 
 **Note**: one edge, where `SEQ-RST-006` needs three. Every bit of state this block holds — the
-contents of `2N` FIFOs and `4N` sticky bits — has a reset value and reads it at the edge after a
-single asserted edge (`FIF-RST-001`, `FIF-RST-002`); this block holds no synchroniser chain, which
+contents of `2N` FIFOs, whatever length or pointer state an implementation keeps to present them,
+and `4N` sticky bits — has a reset value and reads it at the edge after a single asserted edge
+(`FIF-RST-001`, `FIF-RST-002`); this block holds no synchroniser chain, which
 is the whole of what buys `seq.md` its second and third edges. A harness for the chip therefore
 establishes both anchors at once: every trace `SEQ-RST-006` admits is a trace this requirement
 admits.
@@ -688,7 +695,7 @@ whole packet has to be in flight at once (issue #12).
 
 `srst` resets no FIFO (`HST-CTL-002`) and this file adds no flush (**What this file does not
 specify**). A host that wants a clean TX FIFO before restarting a program has the program drain it,
-in three words of its prologue and with `AUTOPULL` = 0:
+in three words of its prologue, with `AUTOPULL` = 0 across them:
 
 ```
 drain:  out null, 32        ; osc := 32, so osre is true
@@ -701,7 +708,11 @@ sets `osc` to 0 and a `pull noblock` on an empty FIFO leaves it at 32 (`SEQ-FIO-
 `JMP !osre` branches exactly where `osc` is below `PULL_THRESH` (`SEQ-REG-007`, `SEQ-JMP-002`), so
 the loop runs once per queued word and falls through on the first empty `PULL`. It costs three of
 the 32 words (`WORDS`) and at most `DEPTH + 1` iterations, it sets the TX underflow bit on its last
-one (`FIF-ERR-002`), and it is the reason a flush register is not worth an address.
+one (`FIF-ERR-002`), and it is the reason a flush register is not worth an address. A phase that
+wants autopull pays more than the three words: the host has to write `AUTOPULL` = 0 before the
+drain and restore it after, so the stand-in is three words plus two host writes and the
+synchronisation point that orders them against the loop — still less than an address of a map whose
+128 are all assigned (`HST-MAP-001`), a decode and a per-sequencer strobe.
 
 ## What this file does not specify
 
