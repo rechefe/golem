@@ -1,0 +1,19 @@
+# golem_seq_array vs seq_model.py (spec/seq.md, SEQ-EXE-006): a second cocotb run, its own
+# toplevel and build directory, folded into the combined `results.xml` the root Makefile's
+# `sim` target checks -- see `Makefile`'s default goal and `merge_results.py`.
+#
+# RTL only: `golem_seq_array` is not yet instantiated by `tt_um_rechefe_golem` (issue
+# #9/#11/#12/#13 territory), so there is no gate-level netlist of it to simulate.
+
+SIM ?= icarus
+FST ?= -fst
+TOPLEVEL_LANG ?= verilog
+SRC_DIR = $(PWD)/../src
+
+SIM_BUILD = sim_build/seq
+VERILOG_SOURCES = $(SRC_DIR)/golem.v $(PWD)/tb_seq.v
+TOPLEVEL = tb_seq
+
+COCOTB_TEST_MODULES = test_seq_rtl
+
+include $(shell cocotb-config --makefiles)/Makefile.sim

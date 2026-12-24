@@ -1,12 +1,30 @@
 # Makefile
 # See https://docs.cocotb.org/en/stable/quickstart.html for more info
 
+# golem_seq_array vs seq_model.py (SEQ-EXE-006, issue #173): a second cocotb run, its own
+# toplevel, defined in `Makefile.seq` because its TOPLEVEL/VERILOG_SOURCES/COCOTB_TEST_MODULES
+# differ from this file's and cocotb's own included rules bind those as plain variables, not
+# per-target state a second run here could override. This default goal -- "all", the first
+# target in the file and so make's default with no explicit one named -- runs both and merges
+# their results into the one `results.xml` the root Makefile's `sim` target checks; it has to
+# precede `include $(shell cocotb-config --makefiles)/Makefile.sim` below, whose own first
+# target ("all", "sim") would otherwise become the default instead.
+.PHONY: all seq-rtl
+
+all: results.xml seq-rtl
+	$(PYTHON_BIN) merge_results.py results.xml results_seq.xml
+
+seq-rtl:
+	$(MAKE) -f Makefile.seq clean
+	$(MAKE) -f Makefile.seq COCOTB_RESULTS_FILE=results_seq.xml
+
 # defaults
 SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
 PROJECT_SOURCES = golem.v
+PYTHON_BIN ?= python3
 
 ifneq ($(GATES),yes)
 

@@ -303,20 +303,13 @@ def test_seq_exe_005_run_zero_retires_nothing():
     assert out["pc"][0] == 1  # first instruction applied is the one at address 0.
 
 
-def test_seq_exe_006_output_signal_set_pending_the_rtl_comparison():
-    """SEQ-EXE-006: a placeholder, not a check of the requirement -- it asserts only that
-    `step` reports the ten signals the Acceptance compares. The requirement is covered
-    structurally: every other test in this file *is* an exercise of
-    the reference model this requirement's Acceptance names; once issue #125 lands a
-    sequencer module, a cocotb test compares this model's outputs against the RTL's trace by
-    trace, from edge 2 on (SEQ-RST-006), which is the comparison this requirement's Acceptance
-    actually asks for and which cannot be written against a model alone."""
-    b = new_block({0: [mov(3, 0, 2)] * WORDS})
-    out = step1(b)
-    assert set(out.keys()) >= {
-        "pc", "stall", "tx_pop", "rx_push", "rx_data", "pin_out", "pin_oe",
-        "irq_flags", "maccfg_data", "maccfg_we",
-    }
+# SEQ-EXE-006: the placeholder that used to stand here (before issue #125 landed a sequencer
+# module) is retired. The comparison its Acceptance actually names -- this model's outputs
+# against the RTL's, trace by trace, from edge 2 on (SEQ-RST-006) -- now exists, at
+# test/test_seq_rtl.py (issue #173); that file's module docstring records the one requirement
+# ID (SEQ-RST-001) and the one open issue (cfg_wdata's encoding, #175) it does not yet cover.
+# Every other test in this file is still an exercise of the reference model that Acceptance
+# names, and stays.
 
 
 # =====================================================================
