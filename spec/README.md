@@ -12,6 +12,7 @@ checks against it; nothing here is inferred from the RTL.
 | `seq.md`      | PHY sequencer: the instruction set, the architectural state and the protocol pin array |
 | `hst.md`      | Host SPI link: framing, the register map, program load and `ATTN` |
 | `pmm.md`      | Program memory: the instruction memory each sequencer fetches from, its load path and park-and-reload |
+| `fif.md`      | Data path: the per-sequencer TX and RX FIFOs, backpressure, and the status the host reads |
 | `emet.md`     | emet: the property language checks are written in (not a block) |
 
 ## Conventions
@@ -213,6 +214,7 @@ turns away, inside one requirement instead of across two.
 | `seq.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 | `hst.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 | `pmm.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
+| `fif.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 
 **emet is the default.** A block spec with no row here carries an emet block wherever the tests
 above allow one, so a missing row is not an open question; a row is how a **file-wide**
@@ -475,3 +477,64 @@ So `pmm.md` stays in one check language, as its three neighbours do, and for the
 two of them give. A different answer needs the same change to emet `seq.md` needs — a parameter or a
 quantifier, and a way to name a signal below a block's own ports — and not a conversion pass over the
 file.
+
+### Why `fif.md` is prose
+
+**By decision, not because nobody has converted it yet**, and reached the same way as the four rows
+above: by applying the five tests to the *shapes* a `FIF-*` Statement takes, so that a `FIF-*`
+requirement written later is decided by the tests too.
+
+Two reasons are file-wide and either one alone would carry the row.
+
+**The block's interface is a function of `N`**, as in `seq.md`'s and `pmm.md`'s first file-wide
+reason: this block holds two FIFOs per sequencer (`FIF-MEM-001`) and every port but `clock`, `clear`
+and `host_tx_data` exists once per sequencer, so a property about *one* FIFO needs an index emet
+does not have — both indices of a select are integer literals, and there is no parameter and no
+quantifier (`emet.md`, "Limitations of v0"). Tests 3 and 4. It reaches every requirement in the file
+except the three whose subject names no per-sequencer signal — `FIF-MEM-001`'s is the geometry,
+`FIF-RXQ-004`'s a rule for the host and `FIF-RST-003`'s the set of traces a harness presents — and
+the shapes below cover all three.
+
+**Every Statement's subject is the contents of a FIFO, and the contents are not a port.** The
+contents reach a port only as the oldest word (`FIF-TXQ-003`, `FIF-RXQ-003`), as two one-bit flags
+(`FIF-TXQ-002`, `FIF-RXQ-002`) and as two levels that saturate at 15 on the way out
+(`FIF-STA-004`, `FIF-STA-005`), so "the contents at edge `e+1` are the contents at edge `e` with
+the oldest word removed" (`FIF-TXQ-001`, `FIF-RXQ-001`) names state no port exposes, and so does
+the hold `FIF-RST-001` asserts over it. Test 3, and the same reason `pmm.md`'s row gives for the
+contents of an instruction word.
+
+The remaining shapes, each by its Statement:
+
+- **Netlist and generated-source checks** — 1024 bits of FIFO storage "and no more" with one write
+  port and one read port per FIFO (`FIF-MEM-001`), and the "no flip-flop of its own" clause that
+  seven requirements carry for the values this block derives combinationally from the contents, from
+  `run[s]` and from `stall[s]` (`FIF-TXQ-002`, `FIF-TXQ-003`, `FIF-RXQ-002`, `FIF-RXQ-003`,
+  `FIF-STA-001` … `FIF-STA-003`). Test 1: properties of the design's text or of the synthesised
+  netlist, not of a trace. In the seven it is a clause inside a requirement whose other clause is a
+  value, which is `TOP-PIN-001`'s case — a check with a part that fails a test keeps its Acceptance
+  line whole. `FIF-STA-004` and `FIF-STA-005` carry no such clause — they state their levels as a
+  function of the contents at that edge and of nothing else, which is a property of a trace — and
+  the two file-wide reasons above are what keep those two in prose, as they reach every
+  per-sequencer requirement here.
+- **A counting claim over the whole trace** — `FIF-MEM-002`: the `k`-th read edge that finds a FIFO
+  non-empty delivers the `k`-th word its write edges appended. There is no trigger to start from
+  and the claim needs auxiliary state — two counters and a model of the queue. Test 4.
+- **An obligation on the host** — `FIF-RXQ-004`'s rule that a host reads `RXD<s>` only while
+  `rx_level[s]` is non-zero and for no more words than it reported. Test 2: emet has no `assume`,
+  and the requirement says so in its own text, as `hst.md`'s `HST-FRM-002` does.
+- **A trace anchor** — `FIF-RST-003`, which states which traces a harness may present rather than
+  what the block does in one of them. Tests 1 and 2, the pair that keeps `SEQ-RST-006`,
+  `PMM-RST-002` and `UTX-RST-002` in prose; that requirement says so in its own text, as those
+  three do.
+- **A composition with another block's instruction semantics** — `FIF-BLK-001` and `FIF-BLK-002`,
+  whose subject is the edge at which a blocked `PUSH` or `PULL` is *applied*. Which instruction a
+  sequencer presents is a decode of `instr` against that sequencer's `PC`, and the applied edge is
+  `SEQ-EXE-001`'s. Tests 3 and 5: neither names a port of this block, and the half that is a
+  property of this block's own ports — when `tx_empty[s]` falls and when `rx_full[s]` does — is
+  already `FIF-TXQ-002`'s and `FIF-RXQ-002`'s check.
+
+So `fif.md` stays in one check language, as its four neighbours do, and for the reasons the first
+two of them give. A different answer needs the same change to emet `seq.md` needs — a parameter or
+a quantifier, and a way to name a signal below a block's own ports. The first candidate if that
+ever arrives is `FIF-STA-002`, whose `stalled[s]` is the OR of four bits of one input port and
+would be an `invariant` the day emet had an index.
