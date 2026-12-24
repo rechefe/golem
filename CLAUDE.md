@@ -87,6 +87,14 @@ checkout's `origin/main` is current only at run start, and a prerequisite PR can
 — then `git log --oneline --left-right origin/main...HEAD`, and bring the branch up to date, or
 you read a spec section or a source file as it was before its prerequisite landed.
 
+A rework also starts from the reviewer's findings, and those arrive as a plain PR comment:
+`reviewer.yaml` posts each round as an issue comment and carries the verdict only in the
+`reviewer` check, so on a PR that has been reviewed `gh pr view <n> --json reviews` and the
+review-comments API (`repos/<owner>/<repo>/pulls/<n>/comments`) both come back empty — both
+checked on PR #185 on 2026-12-24. Read the rounds with
+`gh pr view <n> --json comments --jq '.comments[].body'`; the plain `--comments` flag prints
+them too, but it cannot be combined with `--json`.
+
 `git merge origin/main` is the fix in both cases, a squash-merged base included: the duplicated
 changes conflict once and stay resolved, and a branch that already has an open PR still takes a
 plain `git push` afterwards. (`reviewer.yaml` retargets such a PR to `main` when its base merges
