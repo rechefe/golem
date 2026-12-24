@@ -489,12 +489,11 @@ Two reasons are file-wide and either one alone would carry the row.
 **The block's interface is a function of `N`**, as in `seq.md`'s and `pmm.md`'s first file-wide
 reason: this block holds two FIFOs per sequencer (`FIF-MEM-001`) and every port but `clock`, `clear`
 and `host_tx_data` exists once per sequencer, so a property about *one* FIFO needs an index emet
-does not have — both
-indices of a select are integer literals, and there is no parameter and no quantifier (`emet.md`,
-"Limitations of v0"). Tests 3 and 4. It reaches every requirement in the file except the three
-whose subject names no per-sequencer signal — `FIF-MEM-001`'s is the geometry, `FIF-RXQ-004`'s a
-rule for the host and `FIF-RST-003`'s the set of traces a harness presents — and the shapes below
-cover all three.
+does not have — both indices of a select are integer literals, and there is no parameter and no
+quantifier (`emet.md`, "Limitations of v0"). Tests 3 and 4. It reaches every requirement in the file
+except the three whose subject names no per-sequencer signal — `FIF-MEM-001`'s is the geometry,
+`FIF-RXQ-004`'s a rule for the host and `FIF-RST-003`'s the set of traces a harness presents — and
+the shapes below cover all three.
 
 **Every Statement's subject is the contents of a FIFO, and the contents are not a port.** The
 contents reach a port only as the oldest word (`FIF-TXQ-003`, `FIF-RXQ-003`), as two one-bit flags
@@ -515,7 +514,8 @@ The remaining shapes, each by its Statement:
   value, which is `TOP-PIN-001`'s case — a check with a part that fails a test keeps its Acceptance
   line whole. `FIF-STA-004` and `FIF-STA-005` carry no such clause — they state their levels as a
   function of the contents at that edge and of nothing else, which is a property of a trace — and
-  the second file-wide reason above is what keeps those two in prose.
+  the two file-wide reasons above are what keep those two in prose, as they reach every
+  per-sequencer requirement here.
 - **A counting claim over the whole trace** — `FIF-MEM-002`: the `k`-th read edge that finds a FIFO
   non-empty delivers the `k`-th word its write edges appended. There is no trigger to start from
   and the claim needs auxiliary state — two counters and a model of the queue. Test 4.

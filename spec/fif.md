@@ -338,12 +338,12 @@ RX FIFO are **empty at the capture cycle `E`** of a read of `RXD<s>`, so that th
 empty-FIFO `32'h00000000` of `FIF-RXQ-003`, a word appended at a write edge later than `E` and no
 later than that read's pop edge `C` is therefore removed at `C` and is not delivered by that read,
 and no sticky bit records it: the FIFO is not empty at `C`, so `FIF-ERR-004`'s condition does not
-hold there. Where those contents are not empty at `E`, nothing is lost — the read edge removes the
-word the host captured, and a word appended between `E` and `C` is still in the FIFO after `C` and
-is delivered by the next read. **A host therefore reads
-`RXD<s>` only while `rx_level[s]` is non-zero, and reads no more words in one burst than the
-`rx_level[s]` it last read reported**; a host that keeps that rule meets no capture of an empty
-FIFO, since words leave its RX FIFO only at its own pops, and so loses no word.
+hold there. Where those contents are not empty at `E`, nothing is lost — no read edge of that FIFO
+falls between `E` and `C`, so the oldest word at `C` is still the one the host captured, and a word
+appended between the two is in the FIFO after `C` and is delivered by the next read. **A host
+therefore reads `RXD<s>` only while `rx_level[s]` is non-zero, and reads no more words in one burst
+than the `rx_level[s]` it last read reported**; a host that keeps that rule meets no capture of an
+empty FIFO, since words leave its RX FIFO only at its own pops, and so loses no word.
 
 **Acceptance**: discharged as an obligation on the host, not as a property of this block, and read
 in two places. A cocotb test that keeps the rule — reading `RXD<s>` only after `SLVL<s>`
