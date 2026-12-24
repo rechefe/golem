@@ -320,10 +320,21 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   (* -- Autopull/autopush actually firing this edge (gated by application happening at all). -- *)
   let autopull_fires = (autopull_due_raw &: ~:(i.tx_empty) &: apply_edge) -- "autopull_fires" in
   let autopush_fires = (autopush_due_tentative &: ~:(i.rx_full) &: apply_edge) -- "autopush_fires" in
-  (* -- stall (SEQ-EXE-004): combinational, priority-ordered, one-hot or 0000. [srst] sits in
-     this clause exactly where [clear] does (SEQ-EXE-004's second Note): a sequencer held in
-     reset is reset, not stalled. -- *)
-  let stall =
+  (* -- stall (SEQ-EXE-004): priority-ordered, one-hot or 0000, computed from the *pre*-edge
+     registers exactly like [apply_edge]'s own decision (it uses [delay_outstanding], the same
+     signal). [srst] sits in this clause exactly where [clear] does (SEQ-EXE-004's second Note):
+     a sequencer held in reset is reset, not stalled.
+
+     This has to be a registered output ([stall_reg] below), not the bare combinational mux: for
+     every other cause the registers it reads ([pc], [instr]) hold still across the edge whose
+     outcome they describe, applied or blocked, so sampling them live after that edge reads the
+     same decision either way. [delay_ctr] does not - an applying edge with a nonzero delay field
+     loads it in the very same edge - so a live combinational reader sampled after the edge sees
+     the *next* edge's [delay_outstanding], one tick early. Registering the decision made with
+     the pre-edge value, and updating that register at every edge (not gated on [is_tick_edge]:
+     [stall[0]] fires exactly at edges where [tick_en] = 0, which are not tick edges) keeps the
+     output aligned with the edge it describes (SEQ-EXE-003, SEQ-EXE-004). *)
+  let stall_next =
     mux2
       (~:(i.run) |: i.clear |: i.srst)
       (zero 4)
@@ -337,8 +348,10 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
                (is_wait_blocked |: is_irqwait_blocked)
                (of_int ~width:4 0b0100)
                (mux2 is_fifo_blocked (of_int ~width:4 0b1000) (zero 4)))))
-    -- "stall"
+    -- "stall_next"
   in
+  let stall_reg = Variable.reg spec ~width:4 in
+  ignore (stall_reg.value -- "stall_reg" : Signal.t);
   (* -- JMP condition evaluation (SEQ-JMP-002). osre reads osc as autopull this edge leaves it
      (SEQ-REG-007). -- *)
   let osc_post_pull = mux2 autopull_fires (zero 6) osc.value in
@@ -483,7 +496,8 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
     -- "side_active"
   in
   compile
-    [ if_
+    [ stall_reg <-- stall_next
+    ; if_
         is_tick_edge
         [ (* SEQ-EXE-003: the [d] delay ticks after an application, counted down here; no
              state changes during them. *)
@@ -535,7 +549,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
         []
     ];
   { O.pc = pc.value
-  ; stall
+  ; stall = stall_reg.value
   ; tx_pop
   ; rx_data
   ; rx_push
