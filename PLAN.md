@@ -126,11 +126,13 @@ CI runs on free GitHub-hosted runners (public repo).
 
 ## Focus (set by the owner on 2026-12-24)
 
-Goal for the 2027-01-18 submission: a working chip. The host loads a program over SPI, a
+The milestone dates below have passed with only the UART TX built; the table is history. Goal
+for the 2027-01-18 submission: a working chip. The host loads a program over SPI, a
 sequencer runs it, and UART, SPI and I2C programs pass in a whole-chip cocotb simulation,
 with GDS and precheck green. The orchestrator dispatches in this order before anything else:
 
-1. The PHY sequencer core's reference model (#161). The core itself merged in #163.
+1. The sequencer's reference model: #161 reworks `seq_model.py`, and the model and its tests
+   land on `main`. The core itself merged in #163.
 2. #11: program memory and its load path (`PMM-*`).
 3. The host SPI link (`HST-*`): the spec (#165, which continues the closed #9 and #148),
    then its designer and verifier issues.
