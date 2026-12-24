@@ -7,26 +7,25 @@ clean, spec-conforming trace for this exact stimulus via `Seq_core.create`/`Seq_
 driven directly through Hardcaml's `Cyclesim`, and asked (via this issue) whether a counterexample
 against the real cocotb harness narrows the divergence to the harness.
 
-It does not narrow it there. This file drives `golem_seq_array` (`src/golem.v`), standalone via
-`test/tb_seq_rst001.v`, through icarus/cocotb -- a different simulator and a different Verilog
-text than `Seq_array.create`'s own Hardcaml circuit, even though `make rtl` claims the two
-describe the same design -- with #174's exact repro, twice: once with every input `golem_seq_array`
-exposes driven exactly as PR #179's regression test drives `Seq_array.create` (`tick_en_s0` held
-high through the anchor, sequencers 1-3 held inert), and once with `tick_en_s0` low through the
-anchor instead (`SEQ-RST-006`'s anchor says nothing about `tick_en`, so both are traces the
-Statement admits). Both reproduce #174's exact counterexample trace byte for byte
-(`pc_s0` = 0,0,0,0,1,2,3,2 for edges 1-8, not the model's and PR #179's 0,0,0,0,1,2,2,2) --
-ruling out both hypotheses this issue raised (a `tick_en`-during-reset edge case, and a
-cross-sequencer interaction this file's own single-sequencer variant also does not need).
+It does narrow it there: it is a harness artifact, not a netlist bug. An earlier revision of
+this file sampled `pc_s0` in the same delta as the clock edge that updates it and fed the next
+instruction from that same read (`await RisingEdge(dut.clock)` immediately followed by a read),
+reproducing #174's exact counterexample trace. That is exactly the sampling race issue #178
+itself named as a hypothesis ("a sampling-time race between when the harness reads `pc_s0` and
+drives the next `instr_sN`") and PR #176's `tb_seq.v`/`test_seq_rtl.py` harness shares the same
+shape of read. Once `run_minimal_repro` instead samples `pc_s0` after the clocked update has
+settled (`await FallingEdge(dut.clock)`, the same half-cycle-later point `test/test.py` samples
+at) and feeds `instr_s0` from that settled value, `golem_seq_array` under icarus produces the
+model's own licensed trace, not #174's -- for both `tick_en` variants this file drives. The
+stale read, not the netlist, explains #174's "extra edge at `pc` = 3": at a one-address-stale
+feed, the design executes a different opcode than the spec-licensed trace does, and recovers
+from it exactly as the arithmetic in #178's own discussion predicts.
 
-The remaining difference between PR #179's clean trace and this file's reproduction is the
-simulator, not the stimulus: Hardcaml's `Cyclesim` evaluates `Seq_array.create`'s own circuit
-graph directly, while this file drives icarus against the text `rtl/bin/generate.ml` emits into
-`src/golem.v`. That the two disagree for byte-identical RTL on this exact scenario means
-`Cyclesim`-only regression tests (PR #179's) are not a sufficient oracle for #174: #174 is a
-real, reproducible divergence from `SEQ-RST-001`/`SEQ-RST-006` in the netlist an actual simulator
-(and the taped-out chip) runs, and should not be closed on PR #179's strength alone -- see this
-file's issue (#178) for the designer-facing writeup.
+So: `golem_seq_array` (`src/golem.v`) is spec-conforming for this exact stimulus under icarus,
+Hardcaml's `Cyclesim` (PR #179) and the Python reference model all agree on the same trace, and
+#174's counterexample traces to a stale-read race in the comparison harness that produced it
+(issue #173 / PR #176), not to the RTL. See this file's issue (#178) for the full derivation and
+#174 for the designer-facing writeup.
 """
 
 from __future__ import annotations
@@ -36,7 +35,7 @@ from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import FallingEdge, RisingEdge
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from seq_model import SeqBlock  # noqa: E402
@@ -52,12 +51,10 @@ _PROGRAM = [(7 << 13) | (2 << 5) | 5, (7 << 13) | (3 << 5) | 9] + [_JMP2] * (WOR
 
 
 def get_pc(dut):
-    """`pc_s0`'s value, or 0 where it is still `X`: within the `clear` hold this trace opens
-    with, icarus's 4-state registers read `X` until their first clock edge, one edge of
-    simulation's own unknown start state that `clear` itself makes moot (the instruction
-    presented at that one edge is ignored either way)."""
-    v = dut.pc_s0.value
-    return int(v) if v.is_resolvable else 0
+    """`pc_s0`'s value, sampled after the clocked update has settled (see `run_minimal_repro`'s
+    `FallingEdge` sample point), so by the time this is ever called `clear` has already forced
+    a resolvable value onto the register (`SEQ-RST-006`)."""
+    return int(dut.pc_s0.value)
 
 
 async def run_minimal_repro(dut, tick_en_during_anchor: int):
@@ -77,7 +74,7 @@ async def run_minimal_repro(dut, tick_en_during_anchor: int):
     cocotb.start_soon(Clock(dut.clock, CLOCK_NS, unit="ns").start())
     dut.instr_s0.value = 0
     for s in range(1, 4):
-        getattr(dut, f"instr_s{s}").value = 0
+        getattr(dut, f"instr_s{s}").value = _JMP2
         getattr(dut, f"run_s{s}").value = 0
         getattr(dut, f"tick_en_s{s}").value = 0
         getattr(dut, f"srst_s{s}").value = 0
@@ -100,11 +97,12 @@ async def run_minimal_repro(dut, tick_en_during_anchor: int):
     dut.pin_cfg_wdata.value = 0
 
     rtl_trace, model_trace = [], []
+    pc = 0  # pre-edge-1 pc is X; SEQ-RST-006 excludes edge 1 from comparison either way.
     for edge in range(1, 9):
         dut.clear.value = 1 if edge <= 3 else 0
         dut.run_s0.value = 1 if edge >= 4 else 0
         dut.tick_en_s0.value = 1 if (edge >= 4 or tick_en_during_anchor) else 0
-        dut.instr_s0.value = _PROGRAM[get_pc(dut)]
+        dut.instr_s0.value = _PROGRAM[pc]
 
         model_out = model.step(
             clear=1 if edge <= 3 else 0,
@@ -115,7 +113,9 @@ async def run_minimal_repro(dut, tick_en_during_anchor: int):
         )
 
         await RisingEdge(dut.clock)
-        rtl_trace.append(get_pc(dut))
+        await FallingEdge(dut.clock)
+        pc = get_pc(dut)
+        rtl_trace.append(pc)
         model_trace.append(model_out["pc"][0])
     return rtl_trace, model_trace
 
@@ -124,21 +124,17 @@ async def run_minimal_repro(dut, tick_en_during_anchor: int):
 async def test_seq_rst_001_tick_en_high_through_anchor(dut):
     """Matches PR #179's own `Seq_array.create` regression stimulus exactly (`tick_en_s0` held
     high even through the `clear` anchor). PR #179 reports `pc_s0` = 0,0,0,1,2,2,2,2 for this
-    under Hardcaml's `Cyclesim`; the real netlist under icarus instead applies the first
-    instruction one edge later and visits `pc_s0` = 3 for an extra edge before settling, exactly
-    as issue #174's counterexample describes -- a genuine, simulator-independent divergence from
-    `SEQ-RST-001`/`SEQ-RST-006`'s licensed trace, not a `tick_en`-during-reset edge case this
-    stimulus already rules out."""
+    under Hardcaml's `Cyclesim`; sampled after the clocked update settles (not in the same delta
+    as the edge that produces it), the real netlist under icarus agrees -- `SEQ-RST-001`'s first
+    post-reset instruction applies at edge 4, and `SEQ-RST-006`'s anchor licenses no earlier
+    effect. Issue #174's counterexample does not reproduce here; see this file's module
+    docstring."""
     rtl_trace, model_trace = await run_minimal_repro(dut, tick_en_during_anchor=1)
     assert model_trace[1:] == [0, 0, 1, 2, 2, 2, 2], model_trace
-    # cover: the scenario really reaches the applied-at-edge-4 state the Acceptance licenses,
-    # on the model side, so a vacuously-true RTL assertion below could not hide behind a
-    # trivial model trace.
-    assert rtl_trace[1:] == [0, 0, 0, 1, 2, 3, 2], (
-        "golem_seq_array no longer reproduces issue #174's counterexample under icarus -- "
-        f"got {rtl_trace[1:]} for edges 2-8, expected the model's licensed trace "
-        f"{model_trace[1:]}. If this now matches the model, #174 is fixed and this file's "
-        "assertion (not the model's) should be tightened to require it."
+    assert rtl_trace[1:] == model_trace[1:], (
+        f"golem_seq_array's pc_s0 trace {rtl_trace[1:]} diverges from the model's licensed "
+        f"trace {model_trace[1:]} for edges 2-8 -- this is issue #174's counterexample "
+        "reproducing against the real netlist; reopen #174 with this trace."
     )
 
 
@@ -146,13 +142,11 @@ async def test_seq_rst_001_tick_en_high_through_anchor(dut):
 async def test_seq_rst_001_tick_en_low_through_anchor(dut):
     """The other trace `SEQ-RST-006`'s anchor admits: `tick_en_s0` = 0 through the anchor
     (`test_seq_rtl.py`'s own `IDLE_STIM`, issue #173/PR #176, drives it this way), rising to 1
-    only alongside `run_s0` at edge 4. Same result as the high-through-anchor variant above --
-    ruling out this issue's `tick_en`-during-reset hypothesis a second way."""
+    only alongside `run_s0` at edge 4. Same result as the high-through-anchor variant above."""
     rtl_trace, model_trace = await run_minimal_repro(dut, tick_en_during_anchor=0)
     assert model_trace[1:] == [0, 0, 1, 2, 2, 2, 2], model_trace
-    assert rtl_trace[1:] == [0, 0, 0, 1, 2, 3, 2], (
-        "golem_seq_array no longer reproduces issue #174's counterexample under icarus -- "
-        f"got {rtl_trace[1:]} for edges 2-8, expected the model's licensed trace "
-        f"{model_trace[1:]}. If this now matches the model, #174 is fixed and this file's "
-        "assertion (not the model's) should be tightened to require it."
+    assert rtl_trace[1:] == model_trace[1:], (
+        f"golem_seq_array's pc_s0 trace {rtl_trace[1:]} diverges from the model's licensed "
+        f"trace {model_trace[1:]} for edges 2-8 -- this is issue #174's counterexample "
+        "reproducing against the real netlist; reopen #174 with this trace."
     )

@@ -14,6 +14,11 @@ import xml.etree.ElementTree as ET
 
 
 def main(dst: str, src: str) -> None:
+    """Appends `src`'s `<testsuite>` elements under `dst`'s root as-is, including each one's own
+    `tests`/`failures`/`errors` counts; it does not roll those into a `<testsuites>` root's own
+    counters, if `dst` has one. The root `Makefile`'s `grep -q failure` reads the merged file's
+    text directly and does not care, but a consumer that trusts the root's aggregate totals
+    would under-count."""
     dst_tree = ET.parse(dst)
     dst_root = dst_tree.getroot()
     src_root = ET.parse(src).getroot()
