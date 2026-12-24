@@ -109,8 +109,10 @@ adding one would cost.
   value *during cycle c* exactly when its *value at edge c+1* is that value.
 - *Word (`s`, `w`)*: word `w` of sequencer `s`'s instruction memory, for `s` below `N` and `w` below
   `WORDS`. Its *contents at edge e* are the 16 bits it holds at that edge, in the sense of *value at
-  edge e* above; the contents are state of this block and reach a port only through `instr`, and
-  only while that sequencer's `pc` addresses that word.
+  edge e* above, and its *contents during cycle c* are its contents at edge `c+1` — the same
+  identity as the one above, read on this state rather than on a port. The contents are state of
+  this block and reach a port only through `instr`, and only while that sequencer's `pc` addresses
+  that word.
 - *Write edge*: an edge at which `pmem_we` = 1 is sampled. *The write's word* is the word
   `pmem_waddr`'s value at that edge names, and *the write's data* is `pmem_wdata`'s value at that
   edge — the two values `HST-PGM-002` presents during the cycle before it.
