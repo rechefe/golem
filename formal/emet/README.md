@@ -49,8 +49,9 @@ through the pin-mapped top.
 ## 2. Build integration
 
 **Wired into the root `Makefile` and `ci.yaml` with #50.** CI's `formal` job runs
-`make emet-test` and `make check-emet-generated`, and `make ci` runs them in the order below.
-One item is still open: the generated `.sby` jobs are not in `make formal` (see `SBY_JOBS`).
+`make emet-test` and `make check-emet-generated`; its `sim` job runs `make check-emet-generated`
+too, before the cocotb tests that compile the monitors. One item is still open on #50 for the
+owner: the generated `.sby` jobs are not in `make formal` (see `SBY_JOBS`), which waits on #164.
 The integration:
 
 - `make emet`, invoking the compiler in `formal/emet/`, writing `formal/emet/generated/`: one
@@ -80,7 +81,7 @@ The integration:
 
 CI's artifact globs include the generated jobs' run directories under
 `formal/emet/generated/`. Wiring the generated jobs into
-`make formal` waits on **issue #164**.
+`make formal` waits on **issue #164**, then on the owner's `SBY_JOBS` change (issue #50).
 
 ## 3. What the two harnesses do with the monitor
 

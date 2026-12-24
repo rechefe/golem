@@ -9,7 +9,7 @@ SBY_JOBS  := $(wildcard formal/*.sby)
 
 all: ci
 
-ci: rtl unit check-generated emet-test emet check-emet-generated seq-model-test sim formal
+ci: rtl unit check-generated emet check-emet-generated seq-model-test sim formal emet-test
 
 # Build the Hardcaml design and regenerate the Verilog Tiny Tapeout consumes.
 rtl:
@@ -48,8 +48,10 @@ check-emet-generated: emet
 	  echo "error: $(EMET_GEN) is stale; run make emet and commit the result" >&2; exit 1; \
 	fi
 
-# The emet compiler's own tests. Two of them run iverilog on the formal branch, which needs the
-# OSS CAD Suite's Icarus, not ubuntu's, so CI runs this in the formal job.
+# The emet compiler's own tests. Three of test_compiler.py's iverilog calls compile without
+# EMET_SIM (the labelled assertions), which apt Icarus 12.0 rejects and the OSS CAD Suite's
+# accepts, so CI runs this in the formal job. Last in `ci`, so a local run under apt Icarus
+# fails only here, after everything else has run.
 emet-test:
 	python3 -m pytest formal/emet/test -q
 
