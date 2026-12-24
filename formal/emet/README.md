@@ -59,19 +59,19 @@ The integration:
   `covers.py` (cover-flag labels for cocotb) and `traceability.md` per unit found.
 - `check-emet-generated`: `git status --porcelain` (not `git diff` -- the monitor for a
   newly-added unit is an *untracked* file, which `git diff` does not see) after a fresh
-  `make emet`, the same role `check-generated` plays for `src/golem.v`. Should fail when a
-  spec edit wasn't recompiled.
+  `make emet`, the same role `check-generated` plays for `src/golem.v`. Fails when a spec
+  edit wasn't recompiled.
 - `make emet-test`, running the compiler's own pytest suite (`formal/emet/test`). While
   `spec/` holds only one emet-converted block, this suite is most of what exercises the
-  compiler, so it belongs in `make ci` rather than something a developer has to remember.
-- An ordering in `make ci` of `rtl unit check-generated emet-test emet check-emet-generated
-  sim formal` -- `emet` before `sim`/`formal`, since both harnesses consume its output.
+  compiler, so it is in `make ci`.
+- `make ci`'s order: `rtl unit check-generated emet-test emet check-emet-generated
+  seq-model-test sim formal` -- `emet` before `sim`/`formal`, since both harnesses consume its output.
 - `SBY_JOBS` to pick up `formal/emet/generated/*.sby` alongside the hand-written
   `formal/*.sby`, with `make formal`'s recipe `cd`ing to each job's own directory
   (`dirname`) rather than assuming every job lives flat in `formal/`. **Not yet for the `prove`
   task**: #76 and #55 (the pair encoding) have both landed and the 20-bit counter is gone, but
   the generated `prove` task still cannot pass as committed -- it ends `DONE (TIMEOUT)` with six
-  of eighteen assertions unproved (§4, measured after #55; root-causing it is **issue #156**) --
+  of eighteen assertions unproved (§4, measured after #55; root-caused on #156, the fix is **issue #164**) --
   so wiring the generated jobs in today turns `make formal`, and so `make ci`, red. What changed
   with #55 is the *cause*, not the status. The `cover` task does pass (§4) if it is worth wiring
   the two tasks in separately.
@@ -80,7 +80,7 @@ The integration:
 
 CI's artifact globs include the generated jobs' run directories under
 `formal/emet/generated/`. Wiring the generated jobs into
-`make formal` waits on **issue #156**.
+`make formal` waits on **issue #164**.
 
 ## 3. What the two harnesses do with the monitor
 
@@ -162,10 +162,10 @@ Confirmed the concern the issue raised, and issue **#55** (emit the pair encodin
   `UTX-HSK-002` itself (`ready` is low while busy), so the two must be found as one joint
   invariant relating `L_r`/`L_q` to the DUT's own `cycle`/`bit_index`. The hand-written model
   instead *drives* its `active` from the accept edge and never asserts anything about overlap.
-  Untested; it is where the next round should start. Tracked as **issue #156**, with these
-  measurements in it.
+  Untested; it is where the next round should start. Measured on #156 (closed);
+  the fix is tracked as **issue #164**.
 - This is not a `make ci` regression: the generated `prove` job still is not wired into
-  `make formal` (§2, issue #50), and the `cover` task -- BMC, not PDR -- re-ran in the same
+  `make formal` (§2, issue #164), and the `cover` task -- BMC, not PDR -- re-ran in the same
   session as a PASS in 1 s with all 12 cover statements reached, none unreached. But it is the
   reason §2's `SBY_JOBS` bullet still carries a blocker: #55 removed the counter width as the
   cause and did not make the `prove` task pass.

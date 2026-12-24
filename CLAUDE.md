@@ -47,8 +47,9 @@ make unit     # Hardcaml expect tests
 make sim      # cocotb tests on the generated Verilog
 make formal   # every SymbiYosys job in formal/
 make emet     # compile spec/'s emet blocks to formal/emet/generated/ (commit the output)
-make emet-test             # the emet compiler's own tests
+make emet-test             # the emet compiler's own tests (pytest; the suite's Icarus)
 make check-emet-generated  # fail if formal/emet/generated/ is stale
+make seq-model-test        # spec/seq.md's reference model tests (pytest)
 make ci       # all of the above, as CI runs it
 ```
 
@@ -62,9 +63,14 @@ the compile command instead of erroring):
 
 ```
 sudo apt-get install -y iverilog        # once per container
-PATH=/usr/bin:$PATH make sim            # or make ci: /usr/bin holds no Yosys,
-                                        # so formal still finds the suite's
+python3 -m pip install pytest==8.4.2    # once per container, for the pytest targets
+PATH=/usr/bin:$PATH make sim            # /usr/bin holds no Yosys, so formal still finds the suite's
+make emet-test                          # unprefixed: apt Icarus 12.0 rejects the monitors'
+                                        # labelled assertions, so this needs the suite's
 ```
+
+`make ci` under the `PATH=/usr/bin:$PATH` prefix therefore fails `emet-test` on an unmodified
+tree; run `make emet-test` unprefixed and the rest of `make ci` prefixed.
 
 CI does not hit this: its `sim` job installs apt Icarus and cocotb with no suite on `PATH`,
 and its `formal` job installs the suite with no cocotb.

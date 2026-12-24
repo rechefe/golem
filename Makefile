@@ -40,9 +40,11 @@ EMET_GEN := formal/emet/generated
 emet:
 	python3 formal/emet/compile.py
 
+# The status is read on its own line, so a git error fails the check rather than reading as clean.
 check-emet-generated: emet
-	@if [ -n "$$(git status --porcelain -- $(EMET_GEN))" ]; then \
-	  git status --porcelain -- $(EMET_GEN); \
+	@out=$$(git status --porcelain -- $(EMET_GEN)); \
+	if [ -n "$$out" ]; then \
+	  echo "$$out"; \
 	  echo "error: $(EMET_GEN) is stale; run make emet and commit the result" >&2; exit 1; \
 	fi
 
@@ -73,4 +75,4 @@ clean:
 	cd rtl && dune clean
 	cd test && $(MAKE) clean || true
 	find formal -mindepth 1 -maxdepth 1 -type d ! -name emet -exec rm -rf {} +
-	find formal/emet/generated -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
+	[ ! -d formal/emet/generated ] || find formal/emet/generated -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +

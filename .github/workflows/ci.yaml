@@ -76,6 +76,10 @@ jobs:
       - name: Reference model tests (spec/seq.md)
         run: make seq-model-test
 
+      # The cocotb tests compile formal/emet/generated/'s monitors, so check them here too.
+      - name: emet output is up to date
+        run: make check-emet-generated
+
       - name: cocotb tests
         run: make sim
 
