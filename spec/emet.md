@@ -1283,11 +1283,16 @@ Named so that no one has to guess whether they exist:
   *constrain* the engine, under simulation it could at best *check* that the testbench complied.
   One construct, two meanings, two harnesses — exactly what "No `assume`" above is there to
   prevent. So the anchor lives in the MAS as a prose requirement instead, in the block spec whose
-  checks need it, where it is traceable and cannot be dropped silently: `README.md`,
-  "Initial-state anchor" says which specs state one, how long it is and why it is never an emet
-  block, and `UTX-RST-002` in `spec/uart_tx.md` is the worked example. `UTX-HSK-004` in the same
-  file is the worked example of a property that needs one. The harnesses that discharge it are
-  the verifier's lane.
+  checks need it, where it has an ID to cite and an **Acceptance** line a reviewer can hold a
+  harness against: `README.md`, "Initial-state anchor" says which specs state one, how long it
+  is, why it is never an emet block, and what does and does not catch a harness that drops it,
+  and `UTX-RST-002` in `spec/uart_tx.md` is the worked example.
+
+  A requirement in that position — one whose own check needs the anchor — **must say in a Note**
+  where its anchor comes from and that the anchor is an obligation on the harness (`README.md`,
+  "Initial-state anchor", which states that rule; `UTX-HSK-004` in `spec/uart_tx.md` is the
+  worked example of a property that needs one and of the Note). The harnesses that discharge it
+  are the verifier's lane.
 - No `$past` and no look-back operators; no `rose`/`fell`.
 - One clock per unit; no clock-domain-crossing properties.
 - No liveness: every pattern is a safety property, and "eventually" is `within` with a

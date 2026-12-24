@@ -216,9 +216,13 @@ instead.
 
 **Note**: a requirement of this shape carries an **Acceptance** line and no emet property, so
 what catches a harness that stops asserting `clear` at those edges is a reviewer reading that
-line, not a tool; nothing downstream should assume otherwise. Whether an ID with no property of
-its own can satisfy `PLAN.md`'s per-block definition of done is issue #84, an owner's question
-and not this file's.
+line, not a tool; nothing downstream should assume otherwise. An ID with no property of its own
+satisfies `PLAN.md`'s per-block definition of done all the same: item 1 carves out the
+trace-anchor shape and asks instead for the harness assumption, stimulus or absence of an
+assumption that discharges it to cite `UTX-RST-002` in a comment in `test/` or `formal/`. The
+earlier wording of that item, which asked every ID for a property or a test, left this shape
+unmeetable; the conflict was raised as issue #84 and item 1 answers it (`README.md`,
+"Initial-state anchor").
 
 ### UTX-IDL-001 — Idle line is high
 
