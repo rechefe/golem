@@ -285,9 +285,11 @@ instruction has a second stage and none is applied partially" is undisturbed.
 ### PMM-RST-001 — No reset contents, and `clear` writes no word
 
 **Statement**: instruction memory has **no reset contents**. At an edge at which `clear = 1` is
-sampled, the contents of every word at the next edge are what they were at that edge: `clear` is
-not a write of this block, and a write edge is the only thing in this file that changes a word
-(`PMM-LD-001`, `PMM-LD-002`). A word that no write edge of the trace has reached therefore carries
+sampled, the contents of every word at the next edge are what they were at that edge — except, where
+that edge is also a **write edge** (**Definitions**), for that write's word, about which this
+requirement says nothing and `PMM-LD-001` and `PMM-LD-003` say everything: `clear` is not a write of
+this block, and a write edge is the only thing in this file that changes a word (`PMM-LD-001`,
+`PMM-LD-002`). A word that no write edge of the trace has reached therefore carries
 **one unchanging value** over the whole of that trace — the same 16 bits at every edge — and which
 value that is, this file does not constrain. A sequencer whose `run` rises before any word of its
 memory was written executes those unchanging words as the program they encode (`SEQ-ENC-001`): a
@@ -297,8 +299,24 @@ defined trace of this block, and an undefined program.
 after it, every word written before `e` reads the written value at every edge after `e` at which no
 later write edge has reached that word — read back
 by running the sequencer, and in the reference model of `SEQ-EXE-006`, whose memory `clear`
-likewise does not change; and in the generated Verilog no instruction-memory flip-flop has a reset,
-a clear or a set term on it, so the 2048 bits cost no reset logic and `clear` reaches none of them.
+likewise does not change; a single write edge at which `clear` = 1 is also sampled leaves its word
+holding that write's data at every edge after it and every other word unchanged, in the RTL and in
+that same reference model, exactly as `PMM-LD-001`'s Acceptance reads a write back at an edge where
+`clear` = 0; and in the generated Verilog no instruction-memory flip-flop has a reset, a clear or a
+set term on it, so the 2048 bits cost no reset logic and `clear` reaches none of them.
+
+**Note**: the exception is why `clear` and `pmem_we` are two independent channels at this block. An
+edge at which both are sampled is a write edge like any other and its word takes the write's data
+(`PMM-LD-001`), as it does whatever `run` and `srst` carry (`PMM-LD-003`); `clear` neither
+suppresses such a write nor delays it. That edge is not a hypothetical: `HST-RST-001` abandons a
+transfer in progress by committing no byte of it at any edge **later** than the one at which `clear`
+is sampled, so a `PMEM_DATA` byte whose own commit edge is that edge still asserts `pmem_we`
+(`HST-PGM-002`). Nor could this block decline the write if this file asked it to — the **Interface**
+table lets a design leave `clear` unconnected here, and a design that does cannot gate a write on
+it. Read without the exception, the sentence above would contradict `PMM-LD-001`'s "at **every**
+write edge … word (`s`, `w`) takes the write's data" at exactly that edge, which is the ambiguity
+issue #208 reports; the exception removes it in favour of the write, and adds no behaviour that
+`PMM-LD-001` and `PMM-LD-003` did not already state unconditionally.
 
 **Note**: this is the silence three peer requirements already quote, and it is now stated rather
 than deferred. `HST-CTL-001`'s last Note, `SEQ-EXE-005`'s last Note and `SEQ-RST-001`'s last Note
