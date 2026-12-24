@@ -95,7 +95,8 @@ The project runs fully autonomously; nothing waits for the owner.
   it noticed. From round 2 the reviewer blocks only on its previous round's unfixed findings and
   on what changed since; anything else it notices, a real defect included, becomes a follow-up
   that the orchestrator files as an issue, and hygiene never blocks (`agents/reviewer.md`,
-  "Rounds"). Speed over polish while the submission is close; a defect is moved, not dropped.
+  "Rounds"). One exception, the owner's: a real bug in RTL behaviour blocks in every round, so
+  it never reaches the chip. Speed over polish while the submission is close; a defect is moved, not dropped.
   The nightly evals score the reviewer on both halves: convergence, and probes that plant a bug.
 - **Harness lane (since 2026-12-19, owner's choice).** One agent may change the other agents'
   instructions: the harness agent (`agents/harness.md`), on `harness/` branches. Its lane is

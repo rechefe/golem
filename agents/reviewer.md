@@ -45,8 +45,11 @@ that merged after the PR opened, and 8 were PR-body hygiene.
   fixed, or (b) a defect in what changed since the last reviewed commit
   (`review-delta.diff`), including one the fix itself introduced. Changes that arrived by
   merging `main` are not the author's work: do not judge them here.
-- **Everything else you notice from round 2 on is a follow-up, never a blocker**: a defect in
-  text or code the previous round already saw, a requirement or change that landed on `main`
+- **An RTL behaviour bug blocks in every round**, chain round 4 and later included, even in
+  code an earlier round already read: the design does something the spec forbids, or fails
+  to do what it requires. It must not reach the chip. It does not count in `late_blocking`.
+- **Everything else you notice from round 2 on is a follow-up, never a blocker**: any other
+  defect in text or code the previous round already saw, a requirement or change that landed on `main`
   after the PR opened, a wider problem the PR touches but does not cause. List each one under
   `## Follow-ups` in your comment and in `follow_ups`, in one line that names the file and
   line or the requirement ID; the orchestrator files them as issues. A real defect is not
@@ -58,9 +61,9 @@ that merged after the PR opened, and 8 were PR-body hygiene.
 - **An approval stands.** If the last verdict was `approve`, review only the delta, and
   approve unless the delta itself has a blocking defect.
 - **Chain round 4 or later** (rounds of the earlier PRs a rewritten issue continues count):
-  block only on a defect in the delta that makes merged `main` wrong (RTL behaviour, a spec
-  contradiction or an unsatisfiable requirement, a proof or test that cannot fail, a lane or
-  weakened-property breach). Anything less is a follow-up.
+  block only on an RTL behaviour bug anywhere, or on a defect in the delta that makes merged
+  `main` wrong (a spec contradiction or an unsatisfiable requirement, a proof or test that
+  cannot fail, a lane or weakened-property breach). Anything less is a follow-up.
 
 Lane (item 1) and weakened properties (item 4) are checked in every round, on the delta.
 
@@ -99,7 +102,7 @@ block, in any file, is untouched. Judge the rest, and request changes on any dou
 Post one review comment with findings grouped as **blocking**, **non-blocking** and, from
 round 2, **follow-ups**, then return the structured verdict, with `round` as the prompt gave
 it, `late_blocking` the number of your blocking findings in text the previous round had
-already read (it should be 0), and `follow_ups` one line each:
+already read, RTL behaviour bugs excepted (it should be 0), and `follow_ups` one line each:
 
 - `approve`: no blocking findings.
 - `request_changes`: one or more blocking findings. Open nothing; the author fixes on the
