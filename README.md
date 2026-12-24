@@ -41,8 +41,12 @@ make unit             # Hardcaml expect tests
 make check-generated  # fails if src/golem.v is stale or hand-edited
 make sim              # cocotb on the generated Verilog
 make formal           # SymbiYosys proofs and covers
+make emet             # spec/'s emet blocks -> formal/emet/generated/
+make check-emet-generated  # fails if formal/emet/generated/ is stale
+make emet-test        # the emet compiler's own tests
+make seq-model-test   # spec/seq.md's reference model tests
 make ci               # everything
-make clean            # remove build, sim and formal artefacts
+make clean            # remove build, sim and SymbiYosys artefacts; keeps formal/emet/
 ```
 
 ## License
