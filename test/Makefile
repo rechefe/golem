@@ -1,18 +1,42 @@
 # Makefile
 # See https://docs.cocotb.org/en/stable/quickstart.html for more info
 
+# golem_seq_array's SEQ-RST-001 minimal repro (issue #178): a second cocotb run, its own
+# toplevel, defined in `Makefile.seq_rst001` because its own TOPLEVEL/VERILOG_SOURCES/
+# COCOTB_TEST_MODULES differ from this file's and cocotb's own included rules bind those as
+# plain variables, not per-target state a second run here could override. This default goal --
+# "all", the first target in the file and so make's default with no explicit one named -- runs
+# both and merges their results into the one `results.xml` the root Makefile's `sim` target
+# checks; it has to precede `include $(shell cocotb-config --makefiles)/Makefile.sim` below,
+# whose own first target ("all", "sim") would otherwise become the default instead.
+.PHONY: all seq-rst001
+
+all: results.xml seq-rst001
+	$(PYTHON_BIN) merge_junit.py results.xml results_seq_rst001.xml
+
+seq-rst001:
+	$(MAKE) -f Makefile.seq_rst001 clean
+	$(MAKE) -f Makefile.seq_rst001 COCOTB_RESULTS_FILE=results_seq_rst001.xml
+
 # defaults
 SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
 PROJECT_SOURCES = golem.v
+PYTHON_BIN ?= python3
 
 ifneq ($(GATES),yes)
 
 # RTL simulation:
 SIM_BUILD				= sim_build/rtl
 VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(PROJECT_SOURCES))
+
+# emet monitors (issue #19): RTL only, see tb.v -- a gate-level netlist doesn't
+# preserve the block-level instance names the monitors are wired to.
+COMPILE_ARGS += -DEMET_SIM
+-include ../formal/emet/generated/sim_sources.mk
+VERILOG_SOURCES += $(EMET_GENERATED_SOURCES)
 
 else
 

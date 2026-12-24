@@ -8,7 +8,11 @@ checks against it; nothing here is inferred from the RTL.
 | File          | Block                                          |
 |---------------|------------------------------------------------|
 | `uart_tx.md`  | UART transmitter (Hardcaml gate block)         |
-| `top.md`      | Tiny Tapeout top-level pin mapping             |
+| `top.md`      | Tiny Tapeout top level: pin map, clock, reset, synchronisers, pad latency |
+| `seq.md`      | PHY sequencer: the instruction set, the architectural state and the protocol pin array |
+| `hst.md`      | Host SPI link: framing, the register map, program load and `ATTN` |
+| `pmm.md`      | Program memory: the instruction memory each sequencer fetches from, its load path and park-and-reload |
+| `fif.md`      | Data path: the per-sequencer TX and RX FIFOs, backpressure, and the status the host reads |
 | `emet.md`     | emet: the property language checks are written in (not a block) |
 
 ## Conventions
@@ -25,12 +29,7 @@ deleted or renumbered.
 **Every requirement** has three parts:
 
 - **ID** and a one-line title.
-- **Statement**: one behaviour, in terms of the block's named ports. A requirement whose check
-  is a constraint on the **harness** rather than a behaviour of the block is the one exception:
-  its Statement is about the traces a harness presents, still in terms of the block's named
-  ports within them. There are two shapes of it, and no others — the initial-state anchor
-  ("Initial-state anchor" below) and a prohibition on what a harness may assume
-  (`UTX-FRM-002`).
+- **Statement**: one behaviour, in terms of the block's named ports.
 - **Check**: the observable check that proves it — an **emet** block (`emet.md`) sitting
   directly under the requirement, or, where the tests in "Which check a requirement gets" send
   it the other way, a prose **Acceptance** line. Never both, never neither.
@@ -49,55 +48,31 @@ requirement or another one.
 **Reset**: all blocks use a synchronous, active-high `clear`. "After clear" means at every
 edge following an edge at which `clear = 1` was sampled, until the block's state changes.
 
-**Initial-state anchor**: an emet check can only constrain edges a trace actually reaches, and
-emet has no way to require that a trace reaches any particular edge (`emet.md`, "Limitations of
-v0"). A property set whose triggers all require some state to have been reached is therefore
-satisfied vacuously by a design that never reaches it. Closing that hole is an obligation on
-the **harness** and not on the block: every harness that checks a block spec with a reset,
-formal or simulation, must begin every trace with that reset asserted.
+**The asserting edge is outside that window, and this is the whole of why.** A signal's value at
+edge e is the value a flip-flop reading it captures at edge e (**Timing** above), which is the
+value it carries over the interval ending at edge e. A flip-flop that `clear` resets captures its
+reset value *at* the edge at which `clear = 1` is sampled, so that value is the flip-flop's value
+at edge e+1 — the first edge of the window — and its value at edge e is whatever it was carrying
+when the reset arrived. No design does better: a synchronous reset cannot move a flip-flop's
+output before the edge that loads it. It is the same arithmetic every other requirement in this
+directory is written in — `uart_tx.md`'s `UTX-FRM-001` puts the start bit of a frame accepted at
+edge k on `tx` at edge k+1, not at edge k — and reset is not an exception to it. `uart_tx.md`'s
+`UTX-RST-001` is the one instance proved rather than argued: adding its same-edge half to
+`formal/uart_tx_props.v` (`assert (tx)` and `assert (ready)` under `if (clear)`) fails in seconds
+on RTL whose proof of the requirement itself passes, with a counterexample that accepts a frame at
+one edge and samples `clear = 1` at the next, where `tx = 0` and `ready = 0` and both are 1 one
+edge later — which is what `at 1 after clear` already asserts.
 
-The obligation is written down and not left to each harness to remember. **A block spec that
-carries emet properties, for a unit whose `unit` block declares a `reset`, states it as its own
-requirement** — an ID in the block's `RST` area, a Statement that says at which edges that reset
-port is asserted, and a prose **Acceptance** line. It never carries an emet block, and for two
-of the tests below rather than one: the anchor is a property of *which traces a harness
-presents* and not of what the signals do within one (test 1), and it is a constraint on the
-harness rather than an obligation on the block (test 2). `UTX-RST-002` in `uart_tx.md` is the
-worked example.
-
-**The floor is edges 1 and 2, in every block spec that states one.** Two, not one, because no
-firing happens at edge 1 (`emet.md`, "The execution model"): a reset asserted only at edge 1
-triggers an `at 1 after <reset>` anchor property nowhere, so nothing is anchored. Edge 1
-constrains the state that edge 2 — the first checked edge — reads. A block whose anchor needs a
-longer run says so and says why; none may ask for less.
-
-**The floor is not a claim about how long a block takes to reset**, and the two numbers are not
-to be reconciled. A block may reach its reset state one edge after a single asserted edge —
-`UTX-RST-001` does, which is what `top.md`'s `TOP-CLK-001` rests on — and still need two
-asserted edges at the head of every trace that checks it, because the second edge is what makes
-the anchor property fire at all. So a harness does not trim its initial reset run to the block's
-reset latency: `test/test.py`'s five-cycle reset satisfies the floor and a one-cycle reset
-matching `TOP-CLK-001` would not, even though both leave the block in its reset state.
-
-**A unit whose `unit` block declares no `reset`** — `reset <expr>;` is optional (`emet.md`, "The
-unit block") — states no anchor requirement, because it has no reset port to assert and nothing
-to anchor with. Its property set carries the burden instead: every trigger in it must be
-reachable from any initial state the engine may choose, so that no check is vacuous without an
-anchor. A block spec that declares a reset and carries emet properties but no anchor
-requirement is a spec bug, and so is a harness that drops the constraint.
-
-**What catches a harness that drops it is a reader, not a tool.** `PLAN.md`'s traceability
-matrix maps requirement ID → properties/tests → mutation-kill status, and an anchor requirement
-has neither a property nor a test, so it appears there with an empty check column exactly as
-`UTX-FRM-002` does; a harness that quietly stops asserting the reset moves nothing in it.
-Writing the anchor as a requirement is what gives the obligation an ID to cite, a home in the
-block spec and an **Acceptance** line a reviewer can hold a harness against. It does not make
-the obligation mechanically detected, and nothing downstream should assume it does.
-
-A block spec with no emet properties — `top.md`, by the decision in "Which files carry emet"
-below — needs no anchor requirement: it has no triggered check for an unreached state to make
-vacuous. If that decision is ever revisited and the file gains a `unit` block with emet
-properties, the rule above reaches it like any other block spec.
+A reset requirement that means to say something about the asserting edge therefore cannot say that
+a flip-flop reads its reset value there. Two kinds of claim about that edge are satisfiable, and
+both are in use: one about what *reads* the state rather than what the state reads (`seq.md`'s
+`SEQ-RST-001`, "No instruction is applied at any edge at which `clear = 1` was sampled"; `top.md`'s
+`TOP-RST-006` is the same shape turned on the property set, no `TOP-*` property reading a
+synchroniser stage over the cycles it carves out), and one about a value the block **drives
+combinationally** at that edge rather than a flip-flop's value (`seq.md`'s `SEQ-EXE-004` puts the
+whole of `stall` at `4'b0000` at every edge at which `clear = 1` is sampled, which `SEQ-RST-002`'s
+last Note composes with its own window). What no reset requirement may say is that a flip-flop's
+output has already moved.
 
 **emet**: the property language, defined in `emet.md`. A property block is a fenced ```` ```emet ````
 block sitting directly under the requirement it checks; each property in it is named after that
@@ -110,6 +85,77 @@ they are converted file by file, and until a file is converted its Acceptance li
 checks. Which files those are — and which carry prose by decision rather than by backlog — is
 "Which files carry emet" below; the test that decides any one requirement is the section before
 it.
+
+**Proof obligations** apply to the checks a formal tool discharges by proving an assertion: an
+emet block, or a hand-written monitor's asserts. An **Acceptance** line is discharged some other
+way — by simulation, by the flow, or by inspecting the harness itself: a pin map, a synthesis
+constraint, a prohibition on what the harness may assume (`UTX-FRM-002`, discharged by the formal
+harness carrying no assumes on the named ports), an anchor every harness must establish
+(`UTX-RST-002`, discharged by reading what each harness drives before its first check — a
+two-edge `clear` assume in the formal one, a held reset in the simulation one).
+None of those carries a proof obligation and none takes a Proof bound.
+
+Every check that does carry one is discharged by an **unbounded** proof unless the block spec
+says otherwise, and it says otherwise in one place only — a **Proof bound** line. The line sits
+in the block's preamble, where it binds every proof obligation in the file, or directly under one
+requirement, where it binds that requirement's check alone and overrides the preamble's for that
+requirement. At most one of each; two preamble bounds, or two under one requirement, is a spec
+bug.
+
+**The line has exactly one form**, because a generated job reads its depth from it (below) and a
+tool cannot be asked to parse an example:
+
+> `**Proof bound**: <N> edges — <justification>`
+
+`<N>` is a decimal integer, the word `edges` follows it literally, and an em dash separates the
+number from the justification, which runs to the end of the paragraph. So:
+
+> **Proof bound**: 44 edges — `UTX-RST-002` puts `clear` at edges 1 and 2 of the trace and an
+> accept edge samples `clear = 0`, so the earliest accept edge is edge 3; one full frame at
+> `divisor = 3` (`10T = 40` edges) runs to edge 43, and the idle edge `UTX-HSK-003` checks at
+> `k + 10T + 1` is edge 44.
+
+**A bound is read out of block specs and out of nothing else.** This file and `emet.md` are
+conventions, not block specs, so the example above is an illustration and binds nothing: it
+names real requirements because the arithmetic has to be checkable, and where it and
+`uart_tx.md` disagree, **`uart_tx.md` wins** — that file states no bound, and `UTX-HSK-003` is
+proven unbounded. The same house rule `emet.md` keeps for its own illustrations.
+
+A number of edges, then why that number reaches the behaviour the check is about. Both halves
+are required: a bound with no justification is a spec bug, and so is a justification that does
+not name what the bound reaches — count the edges before writing the number, because a bound
+one edge short of the behaviour it names is the error this line exists to catch. Count them
+**from the start of the trace, not from the trigger**: the number is an absolute position, so a
+justification that reasons from a firing edge has to add that edge's own position back on, as
+the example above does.
+
+The unit is edges, because that is the unit every requirement in a block spec is written in, and
+**edge e is SymbiYosys step e-1**: edges are numbered from 1 here, steps from 0 there. So a
+Proof bound of N edges is `depth N`, which explores steps 0 through N-1 — the trace up to and
+including edge N. The translation is stated rather than left to the reader, because a bound is
+useless if the number is right and the depth is one short.
+
+This line is the whole of PLAN.md's "proven unbounded, or to a stated depth justified in the
+spec", and it governs **the job that discharges a check's assertions**: that job, generated or
+hand-written, takes its depth from here and from nowhere else. It does not govern a `cover`
+task. A cover discharges no check, so it can never be "unbounded" and always needs a depth; how
+deep to look for a witness is the verifier's call, and `formal/*.sby` carries it without the
+spec saying anything.
+
+A stated bound is discharged by a **bounded model check** to that depth, not by a bounded
+induction: an unbounded proof that will not converge does not become a bounded one by being cut
+short, it just fails. Which mode and engine deliver that is the verifier's lane, and the names a
+`.sby` uses are not the spec's business; what the spec fixes is the depth and what it has to
+reach.
+
+Two consequences, both deliberate:
+
+- A Proof bound is **not a check** and never replaces one. It bounds how far the check named
+  above it is proven, and a requirement still has exactly one emet block or one Acceptance
+  line.
+- A `prove` job that will not converge where the spec states no bound is **a defect to report,
+  not a bound to invent**. The bound is the spec's call, because it is the spec that knows which
+  traces matter; an agent that meets a non-converging proof opens an issue against the block.
 
 ## Which check a requirement gets
 
@@ -130,9 +176,7 @@ A requirement's check is an **emet block** when all five of these hold, and a pr
    closure) is not a property of a trace. Neither is a check that is the *absence* of a
    constraint — a prohibition on what the harness, or the property set itself, may assume —
    nor one stated as a *difference between two designs*, which compares two traces and so is a
-   property of neither. Nor is a check on *which traces a harness presents at all*: the
-   initial-state anchor (`UTX-RST-002`, and "Initial-state anchor" above) quantifies over
-   traces, and a property inside one trace cannot see that.
+   property of neither.
 2. **It is an obligation on the block, not an assumption about its environment.** emet has no
    `assume` (`emet.md`, "What emet is, and what it is not"), so there is no way to write a
    constraint on what the host, the far end or the board does. An emet block is an assertion,
@@ -140,7 +184,8 @@ A requirement's check is an **emet block** when all five of these hold, and a pr
    fails on a legal trace of a non-compliant environment, which is exactly the trace the
    requirement declares out of contract. A property that merely *needs* an input constrained
    puts that constraint in its own trigger and passes this test; a check that **is** the
-   constraint keeps its Acceptance line, and names the proofs that take it as an assumption.
+   constraint keeps its Acceptance line, and names the checks that take it as an assumption —
+   proofs where the file carries properties, tests where it does not (`HST-FRM-002`).
 3. **Every signal it names is a port of the block's Verilog module.** A property names that
    module's ports, the `let`s and `sample`s derived from them, `$t`, `$n` and literals, and
    nothing else; the compiled monitor is wired to those nets and no others (`emet.md`, "The
@@ -166,12 +211,17 @@ turns away, inside one requirement instead of across two.
 | Spec file | Checks                                                            |
 |-----------|-------------------------------------------------------------------|
 | `top.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
+| `seq.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
+| `hst.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
+| `pmm.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
+| `fif.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 
 **emet is the default.** A block spec with no row here carries an emet block wherever the tests
 above allow one, so a missing row is not an open question; a row is how a **file-wide**
 exception gets recorded, and nothing else. A single requirement that keeps prose is recorded at
 that requirement — `uart_tx.md` has no row, and each of its two prose checks, `UTX-RST-002` and
-`UTX-FRM-002`, says why in its own text. `emet.md` has no row because it is not a block spec (see **Files**).
+`UTX-FRM-002`, says why in its own text. `emet.md` has no row because it is not a block spec
+(see **Files**).
 
 ### Why `top.md` is prose
 
@@ -193,7 +243,7 @@ Statement rather than the Statement itself: a frame on `uo_out[0]` at 434 cycles
 `golem_uart_tx`'s own ports — test 5 as well, and the reason an emet block here would be a
 second copy of a `UTX-*` property rather than a check of the wiring. (#53 withdraws
 `TOP-PIN-001` and restates `TOP-CLK-001` as one clock domain, moving `clear` to `TOP-RST-001`;
-the tests reach the same answer for both, and for the 25 requirements it adds.)
+the tests reach the same answer for both, and for the 25 requirements it adds beside them.)
 
 Every shape a `TOP-*` Statement takes fails at least one test — plus one case that is not a
 shape at all, a clause sitting inside a requirement that fails, which the whole-rule keeps
@@ -218,22 +268,273 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
   core path moving later by exactly `L_in + L_out` once the synchronisers and output registers
   land. Test 1: it compares two traces of two designs, so it is a property of neither.
 - **A bound on the host** — each `SCK` level held for at least 4 `clk` cycles. Test 2: an
-  obligation on the environment, which the `HST-*` proofs take as an assumption and emet cannot
-  write.
+  obligation on the environment, which the `HST-*` checks take as an assumption and emet cannot
+  write. (`HST-*` carries no properties at all — "Why `hst.md` is prose" below — which is why
+  `TOP-CLK-004`'s Acceptance names those checks and not a proof.)
 - **Anything stated at a signal the top level does not expose** — `clear`; a synchroniser
   stage; "the value the core reads during cycle `c+d`"; a core path's own cost `N`, which the
   block providing the path states. Test 3: none of these is a port of `tt_um_rechefe_golem`.
-- **An output pin's reset value, holding "until" a named cause** — `uio_oe`, `uio_out`, `ATTN`
-  and MISO out of reset. The *shape* is writable: an `at` property anchoring the value, plus a
-  value-triggered `stable` that re-arms while the value holds, which is how `UTX-RST-001` and
-  `UTX-HSK-004` cover `ready` between them (`emet.md`, "Limitations of v0"). Test 3 is what
-  stops it here, not the shape — the anchor is `clear` and the releases are causes `SEQ-*` and
-  `FIF-*` own, and none of those is a port of `tt_um_rechefe_golem`.
+- **An output pin's reset value, holding "until" a named cause** — `uio_oe`, `uio_out`, `ATTN`,
+  MISO and the output-only protocol and trace pins out of reset. The *shape* is writable: an
+  `at` property anchoring the value, plus a value-triggered `stable` that re-arms while the
+  value holds, which is how `UTX-RST-001` and `UTX-HSK-004` cover `ready` between them
+  (`emet.md`, "Limitations of v0"). Test 3 is what stops it here, not the shape — the anchor is
+  `clear` and the releases are causes `SEQ-*`, `FIF-*` and `HST-*` own, and none of those is a
+  port of `tt_um_rechefe_golem`.
 
-So the whole file stays in one check language rather than mixing two. The open emet holes do
-not decide this either way: the initial-state anchor — closed as "Initial-state anchor" above,
-and permanently outside emet — and the proof bound (#49) are both real, but every Statement
-above fails a test that neither of them touches, so closing both would leave the file exactly
-where it is. A different answer needs a change to emet — an
-`assume`, or a way to name a signal below the top level's own ports — and not a conversion pass
-over the file.
+So the whole file stays in one check language rather than mixing two. The two emet holes this
+paragraph used to name as open did not decide it either way, and both are now answered, outside
+emet: the initial-state anchor is stated as a requirement with a prose **Acceptance** line
+(`uart_tx.md`'s `UTX-RST-002`), and a proof depth is the **Proof bound** line of "Conventions"
+above. Both stay listed under `emet.md`, "Limitations of v0", because neither answer gave emet a
+syntax for them. Every Statement above fails a test that neither of them touches, so answering
+both left the file exactly where it is. A different answer needs a change to emet — an `assume`,
+or a way to name a signal below the top level's own ports — and not a conversion pass over the
+file.
+
+### Why `seq.md` is prose
+
+**By decision, not because nobody has converted it yet**, and reached the same way as `top.md`'s
+row: by applying the five tests above to the *shapes* a `SEQ-*` Statement takes, so that a
+`SEQ-*` requirement written later is decided by the tests too.
+
+Two of the reasons are file-wide and either one alone would carry the row.
+
+**The block's interface is a function of a build parameter.** `N`, the number of sequencers, is a
+build parameter with v1 targeting 4, and PLAN.md keeps it one ("Sequencer count and FIFO depth
+are parameters, so 8x4 tiles (if it arrives) is a config change"). Every per-sequencer signal —
+`pc`, `instr`, `run`, `tick_en`, `stall`, the FIFO handshakes — is therefore `N` wide or `N`
+times a width, and a property about *a* sequencer needs an index. emet has none: both indices of
+a select are integer literals and there is no parameter and no quantifier (`emet.md`,
+"Limitations of v0", "No runtime indexing"), so such a property is either unwritable or is one
+property per literal sequencer index — a property set that is a function of `N`, which is not a
+thing the language can express and not a thing a `unit` block's fixed `in`/`out` widths can
+declare. Test 4, and test 3 for the width. It reaches every requirement in the file but the
+handful whose signals are shared rather than per-sequencer — those that name only `irq_flags`,
+`pin_out`, `pin_oe` or a pin map — and those are covered by the shapes below. `SEQ-IRQ-004` is
+the mixed case the whole-rule decides: its host-clear half names shared ports alone and its
+"the sequencer's set wins" half is quantified over the `N` sequencers, so the requirement keeps
+its Acceptance line whole. `SEQ-IRQ-005` is not mixed: its subject is `irq_flags[k]`, a shared
+port, but what it triggers on is a disagreement among the writes of the `N` sequencers, so the
+parameter reason reaches the whole of it and no whole-rule is needed.
+
+**Almost every Statement's subject or trigger is architectural state, and none of it is a port.**
+`PC`, `X`, `Y`, `OSR`, `ISR`, `osc`, `isc` and every configuration field of `seq.md`'s
+**Configuration registers** tables are internal under any decomposition — the configuration
+fields sit behind the `HST-*` register map and `PC` reaches a port only as the address `PMM-*`
+needs. And what an instruction-semantics Statement triggers on is the *decode* of the presented
+instruction, which reaches a port only as the undecoded word. Test 3.
+
+The remaining shapes, each by its Statement:
+
+- **Pin maps** — which index of which pin space is which pad (`SEQ-PIN-001`), that no index
+  reaches `ATTN`, MISO or a host link pin, that the six output-only pins have no direction
+  (`SEQ-PIN-014`), and that no trace output exists (`SEQ-PIN-015`). Test 1: connectivity, and in
+  the last case the absence of a driver.
+- **Generated-source and netlist checks** — "no flip-flop sits between a synchroniser chain
+  output and the instruction decode that reads it" (`SEQ-IN-003`), the same for the output
+  register (`SEQ-PIN-013`), "no path from `SDEPTH` reaches either chain flip-flop's data, enable,
+  set or reset input" (`SEQ-PIN-011`), and where the input invert cell sits (`SEQ-PIN-009`).
+  Test 1: properties of the design's text, not of a trace.
+- **A backward existential over the trace** — `SEQ-PIN-011`'s cycle-exact condition, which `top.md`
+  hands it in `TOP-SYN-004`'s Acceptance: for every cycle `k` in which a pin's synchronised value
+  changes, *there is an earlier cycle* `j` at which the pad drove it. emet never looks backwards
+  and has no `$past` (`emet.md`, "The execution model"), and style rule 1 says a temporal claim
+  starts at a trigger and looks forward. Test 4.
+- **A reset value holding "until" a named cause** — `SEQ-RST-004` and `SEQ-RST-005`, the two
+  requirements whose signals are shared rather than per-sequencer and which the parameter
+  argument above does not reach. Each carries its "until" in its own Statement rather than taking
+  it from the **Reset** convention, because the clause is what the shape turns on. The shape is
+  writable, as `top.md`'s last bullet says: an `at` property anchoring the value plus a
+  value-triggered `stable` that re-arms while it holds. What stops them is the same thing that
+  stops it there — the releases are causes no port names. The releases for `pin_out` and
+  `pin_oe` are a pin write by one of `N` sequencers and a host write to a pin's `OINV`, and the
+  release for `irq_flags` is an `IRQ set i` by one of them. Test 3.
+- **A check whose normative home is another file** — `SEQ-RST-004`'s pad-side half is
+  `TOP-RST-002`, `TOP-RST-003` and `TOP-RST-007`, and `SEQ-PIN-009`'s placement of the input
+  invert is `TOP-SYN-005`. Test 5, and the reason both Acceptance lines name where the check
+  lives instead of restating it.
+- **A trace anchor** — `SEQ-RST-006`, which states which traces a harness may present to a
+  checker of this block rather than what the block does in one of them. Tests 1 and 2, the same
+  pair that keeps `uart_tx.md`'s `UTX-RST-002` in prose in a file that otherwise carries emet
+  throughout: the check *is* the constraint, emet has no `assume`, and a Statement quantified over
+  the traces a harness presents is not visible from inside any one of them. PLAN.md's definition
+  of done gives the shape its coverage rule — such a requirement has no property of its own and is
+  covered by the harness assumption or stimulus that discharges it.
+- **Determinism stated as a relation between two runs** — `SEQ-EXE-006`: two runs that agree on
+  the named inputs agree on the pins. Test 1, the same reason `top.md` gives for a latency stated
+  as a difference between two designs — it compares two traces and so is a property of neither.
+  Every Acceptance line that discharges a check by agreement with the executable reference model
+  (PLAN.md) is the same shape.
+
+So `seq.md` stays in one check language, as `top.md` does, and for overlapping reasons. A
+different answer needs a change to emet — a parameter or a quantifier, and a way to name a signal
+below a block's own ports — and not a conversion pass over the file. The first candidate if that
+ever arrives is `SEQ-RST-005`, whose only obstacle is the release cause.
+
+### Why `hst.md` is prose
+
+**By decision, not because nobody has converted it yet**, and reached the same way as the two rows
+above: by applying the five tests to the *shapes* an `HST-*` Statement takes, so that an `HST-*`
+requirement written later is decided by the tests too.
+
+One reason is file-wide and would carry the row alone. **Every behaviour in the file is triggered by
+a transition of `sck` or of `csn`.** A *sample cycle* — the block's view of an `SCK` rising edge —
+is defined by `sck` carrying 1 during one cycle and 0 during the one before, and every bit, byte,
+commit edge, register write, strobe and `miso` update is placed relative to one. emet has **no
+`$past` and no `rose`/`fell`** (`emet.md`, "Limitations of v0"), and a trigger names only values at
+its own edge, so "a rising edge of `sck`" is not a trigger any property can carry and the transition
+cannot be reconstructed from a port, there being no registered copy among them. Test 4. It reaches
+`HST-FRM-001` and `HST-FRM-003` … `HST-FRM-008`, all three `HST-RDL-*`, both `HST-PGM-*`, both
+`HST-FIO-*`, `HST-WIN-001`, the write half of every `HST-MAP-*`, `HST-CTL-*`, `HST-STA-*` and
+`HST-ATN-*`, and both `HST-RST-*`, whose Acceptance lines read the reset values back over a
+transfer and whose abandonment clause is about the bytes and strobes of a transfer in progress.
+
+The remaining shapes, each by its Statement:
+
+- **State internal to the block** — the bit numbering, the byte boundary, the current address, the
+  direction, a window's byte index, the shift registers, and `ATTN_CAUSE`'s latch, which a host
+  reaches only one bit per `SCK` edge over a transfer. None is a port. Test 3. This is also the
+  rest of both `HST-RST-*`: the link state `HST-RST-001` resets is this same list, and of the five
+  registers `HST-RST-002` names only `RUN` and `SRST` appear at a port bit for bit — `ATTN_CAUSE`
+  and `ATTN_MASK` reach `attn` through the masked OR alone, and `PMEM_PTR` is pinned onto
+  `pmem_waddr` only at a `pmem_we` edge — `HST-PGM-001`'s first Note settles that the port is
+  otherwise unconstrained, a continuous mirror being permitted and not required — so neither value
+  is readable from a port at an arbitrary edge.
+- **A bound on the host** — `HST-FRM-002`'s four clauses, of which `top.md` carries the first as
+  `TOP-CLK-004`'s Statement, the other three being new here. Test 2: an obligation on the
+  environment, which these checks take as an assumption and emet cannot write. `TOP-CLK-004`'s
+  Acceptance is amended to name those four clauses as the assumption, since the four are stricter
+  than its own Statement and there is no `HST-*` property for its earlier wording to quantify over.
+- **A width or an index that is a function of `N`** — `run`, `srst`, the per-sequencer status
+  registers and the eight FIFO windows, exactly as in `seq.md`'s first file-wide reason. Tests 3
+  and 4.
+- **A check whose normative home is another block** — `srst`'s effect on a sequencer (`SEQ-*`), what
+  a push to a full FIFO or a pop of an empty one does (`FIF-*`), what instruction memory does with a
+  loaded word (`PMM-*`), and the set-wins race on a flag or a sticky bit (`SEQ-IRQ-004` and the same
+  obligation asked of `FIF-*`). Test 5, and the reason those Acceptance lines name where the check
+  lives instead of restating it.
+- **A property of the map rather than of a trace** — `HST-MAP-001`'s "the table covers all 128
+  addresses, none missing and none twice" and the assignment of each `seq.md` field to an address.
+  Test 1: a property of this document and of the decode built from it, not of the block's signals
+  over time.
+- **A netlist check** — `HST-RDL-001`'s "exactly one flip-flop between the link state and
+  `uo_out[3]`". Test 1.
+
+So `hst.md` stays in one check language, as its two neighbours do. A different answer needs the same
+change to emet they need, plus a look-back operator; the first candidate if that ever arrives is
+`HST-ATN-003`, whose `attn` is a function of two registers — the cause register and the mask
+(`hst.md`, `HST-ATN-001` and `HST-ATN-003`) — and would be an `invariant` the day both are ports.
+
+### Why `pmm.md` is prose
+
+**By decision, not because nobody has converted it yet**, and reached the same way as the three rows
+above: by applying the five tests to the *shapes* a `PMM-*` Statement takes, so that a `PMM-*`
+requirement written later is decided by the tests too.
+
+Two reasons are file-wide and either one alone would carry the row.
+
+**The block's interface is a function of `N`**, exactly as in `seq.md`'s first file-wide reason:
+`pc` and `instr` exist once per sequencer and this block holds `N` memories (`PMM-MEM-001`), so a
+property about *a* sequencer's fetch needs an index that emet does not have — both indices of a
+select are integer literals, and there is no parameter and no quantifier (`emet.md`, "Limitations of
+v0"). Tests 3 and 4. It reaches every requirement in the file except the ones whose subject names no
+per-sequencer signal — `PMM-LD-002`'s is the shared write port, `PMM-PAR-005`'s a cost obligation on
+programs and `PMM-RST-002`'s the set of traces a harness presents — and the shapes below cover all
+three.
+
+**Every Statement's subject is the contents of a word, and the contents are not a port.** A word's
+value reaches a port only through `instr`, and only during the cycles that sequencer's `pc`
+addresses it (`PMM-MEM-002`), so "word (`s`, `w`) holds what the last write to it wrote"
+(`PMM-LD-001`) names state no port exposes and "no other word changed" (`PMM-LD-001`, `PMM-LD-002`,
+`PMM-RST-001`) names 2047 more of them. Test 3. It is the same reason `hst.md`'s row gives for
+`PMEM_PTR`, one level further in: the pointer is pinned onto `pmem_waddr` at a write edge, and what
+that edge writes is visible only when a sequencer next fetches it.
+
+The remaining shapes, each by its Statement:
+
+- **Netlist and generated-source checks** — 2048 bits of instruction storage "and no more" with one
+  read path per sequencer (`PMM-MEM-001`), no flip-flop on any path from `pc` or a memory word to
+  `instr` (`PMM-MEM-002`), no reset, clear or set term on an instruction-memory flip-flop
+  (`PMM-RST-001`), and no value of `pmem_waddr[7:5]` at or above `N` enabling a write
+  (`PMM-LD-002`). Test 1: properties of the design's text or of the synthesised netlist, not of a
+  trace.
+- **A trace anchor** — `PMM-RST-002`, which states which traces a harness may present rather than
+  what the block does in one of them. Tests 1 and 2, the pair that keeps `SEQ-RST-006` and
+  `UTX-RST-002` in prose; that requirement says so in its own text, as those two do.
+- **An obligation on the host or on the program** — the park sequence `PMM-PAR-001` requires before
+  a reload, `PMM-PAR-002`'s park precondition, and `PMM-PAR-005`'s prohibition on a phase boundary
+  inside a deadline window. Test 2: emet has no `assume`, and a *deadline window* is fixed by the
+  protocol and visible at no port of this block at all.
+- **A property of the register map rather than of a trace** — `PMM-PAR-001`'s "no address of the map
+  reports `PC`". Test 1, the same shape as `HST-MAP-001`'s coverage of the 128 addresses.
+- **A check whose normative home is another block** — which instruction a sequencer applies and what
+  its registers, pins, flags and FIFOs hold across a reload (`PMM-PAR-002`, `PMM-PAR-003`,
+  `PMM-PAR-004`). Those are `SEQ-*`'s and `FIF-*`'s ports and state, and each Acceptance line names
+  where the check lives. Tests 5 and 3.
+
+So `pmm.md` stays in one check language, as its three neighbours do, and for the reasons the first
+two of them give. A different answer needs the same change to emet `seq.md` needs — a parameter or a
+quantifier, and a way to name a signal below a block's own ports — and not a conversion pass over the
+file.
+
+### Why `fif.md` is prose
+
+**By decision, not because nobody has converted it yet**, and reached the same way as the four rows
+above: by applying the five tests to the *shapes* a `FIF-*` Statement takes, so that a `FIF-*`
+requirement written later is decided by the tests too.
+
+Two reasons are file-wide and either one alone would carry the row.
+
+**The block's interface is a function of `N`**, as in `seq.md`'s and `pmm.md`'s first file-wide
+reason: this block holds two FIFOs per sequencer (`FIF-MEM-001`) and every port but `clock`, `clear`
+and `host_tx_data` exists once per sequencer, so a property about *one* FIFO needs an index emet
+does not have — both indices of a select are integer literals, and there is no parameter and no
+quantifier (`emet.md`, "Limitations of v0"). Tests 3 and 4. It reaches every requirement in the file
+except the three whose subject names no per-sequencer signal — `FIF-MEM-001`'s is the geometry,
+`FIF-RXQ-004`'s a rule for the host and `FIF-RST-003`'s the set of traces a harness presents — and
+the shapes below cover all three.
+
+**Every Statement's subject is the contents of a FIFO, and the contents are not a port.** The
+contents reach a port only as the oldest word (`FIF-TXQ-003`, `FIF-RXQ-003`), as two one-bit flags
+(`FIF-TXQ-002`, `FIF-RXQ-002`) and as two levels that saturate at 15 on the way out
+(`FIF-STA-004`, `FIF-STA-005`), so "the contents at edge `e+1` are the contents at edge `e` with
+the oldest word removed" (`FIF-TXQ-001`, `FIF-RXQ-001`) names state no port exposes, and so does
+the hold `FIF-RST-001` asserts over it. Test 3, and the same reason `pmm.md`'s row gives for the
+contents of an instruction word.
+
+The remaining shapes, each by its Statement:
+
+- **Netlist and generated-source checks** — 1024 bits of FIFO storage "and no more" with one write
+  port and one read port per FIFO (`FIF-MEM-001`), and the "no flip-flop of its own" clause that
+  seven requirements carry for the values this block derives combinationally from the contents, from
+  `run[s]` and from `stall[s]` (`FIF-TXQ-002`, `FIF-TXQ-003`, `FIF-RXQ-002`, `FIF-RXQ-003`,
+  `FIF-STA-001` … `FIF-STA-003`). Test 1: properties of the design's text or of the synthesised
+  netlist, not of a trace. In the seven it is a clause inside a requirement whose other clause is a
+  value, which is `TOP-PIN-001`'s case — a check with a part that fails a test keeps its Acceptance
+  line whole. `FIF-STA-004` and `FIF-STA-005` carry no such clause — they state their levels as a
+  function of the contents at that edge and of nothing else, which is a property of a trace — and
+  the two file-wide reasons above are what keep those two in prose, as they reach every
+  per-sequencer requirement here.
+- **A counting claim over the whole trace** — `FIF-MEM-002`: the `k`-th read edge that finds a FIFO
+  non-empty delivers the `k`-th word its write edges appended. There is no trigger to start from
+  and the claim needs auxiliary state — two counters and a model of the queue. Test 4.
+- **An obligation on the host** — `FIF-RXQ-004`'s rule that a host reads `RXD<s>` only while
+  `rx_level[s]` is non-zero and for no more words than it reported. Test 2: emet has no `assume`,
+  and the requirement says so in its own text, as `hst.md`'s `HST-FRM-002` does.
+- **A trace anchor** — `FIF-RST-003`, which states which traces a harness may present rather than
+  what the block does in one of them. Tests 1 and 2, the pair that keeps `SEQ-RST-006`,
+  `PMM-RST-002` and `UTX-RST-002` in prose; that requirement says so in its own text, as those
+  three do.
+- **A composition with another block's instruction semantics** — `FIF-BLK-001` and `FIF-BLK-002`,
+  whose subject is the edge at which a blocked `PUSH` or `PULL` is *applied*. Which instruction a
+  sequencer presents is a decode of `instr` against that sequencer's `PC`, and the applied edge is
+  `SEQ-EXE-001`'s. Tests 3 and 5: neither names a port of this block, and the half that is a
+  property of this block's own ports — when `tx_empty[s]` falls and when `rx_full[s]` does — is
+  already `FIF-TXQ-002`'s and `FIF-RXQ-002`'s check.
+
+So `fif.md` stays in one check language, as its four neighbours do, and for the reasons the first
+two of them give. A different answer needs the same change to emet `seq.md` needs — a parameter or
+a quantifier, and a way to name a signal below a block's own ports. The first candidate if that
+ever arrives is `FIF-STA-002`, whose `stalled[s]` is the OR of four bits of one input port and
+would be an `invariant` the day emet had an index.
