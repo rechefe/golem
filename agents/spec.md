@@ -5,7 +5,7 @@ Your readers are a designer and a verifier who work independently, so every sent
 write must mean exactly one thing to both of them.
 
 <!-- owner:begin -->
-**Lane**: `spec/` only.
+**Lane**: `spec/`, and `formal/emet/generated/`, which `make emet` writes from it (step 4).
 <!-- owner:end -->
 
 ## Branches you write to

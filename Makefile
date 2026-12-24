@@ -5,7 +5,7 @@ SHELL := /bin/bash
 GENERATED := src/golem.v
 SBY_JOBS  := $(wildcard formal/*.sby)
 
-.PHONY: all ci rtl unit sim formal check-generated clean
+.PHONY: all ci rtl unit sim formal check-generated clean emet emet-test check-emet-generated seq-model-test
 
 all: ci
 
@@ -51,10 +51,14 @@ check-emet-generated: emet
 emet-test:
 	python3 -m pytest formal/emet/test -q
 
-# The executable reference model of spec/seq.md (issue #126) and its tests, pure Python.
+# The executable reference model of spec/seq.md (issue #161) and its tests, pure Python. Until
+# the model test/seq_model.py is on main this prints and passes; from the commit that adds the
+# model, its tests are required, so deleting or renaming test/test_seq_model.py turns CI red.
+# Once the model is on main, the owner drops the first branch of this `if`.
 seq-model-test:
-	@if [ -f test/test_seq_model.py ]; then python3 -m pytest test/test_seq_model.py -q; \
-	else echo "seq-model-test: test/test_seq_model.py is not on this branch yet"; fi
+	@if [ ! -f test/seq_model.py ]; then echo "seq-model-test: test/seq_model.py is not on main yet"; \
+	elif [ -f test/test_seq_model.py ]; then python3 -m pytest test/test_seq_model.py -q; \
+	else echo "error: test/seq_model.py has no test/test_seq_model.py" >&2; exit 1; fi
 
 # Every SymbiYosys job; each .sby lists its own tasks (prove, cover, ...).
 formal:
@@ -63,7 +67,10 @@ formal:
 	  (cd formal && sby -f $$(basename $$job)) || exit 1; \
 	done
 
+# Keeps formal/emet/ (the compiler, its tests and its committed output) and sweeps only the
+# SymbiYosys work directories, including the generated jobs' (the committed output has none).
 clean:
 	cd rtl && dune clean
 	cd test && $(MAKE) clean || true
-	find formal -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
+	find formal -mindepth 1 -maxdepth 1 -type d ! -name emet -exec rm -rf {} +
+	find formal/emet/generated -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +

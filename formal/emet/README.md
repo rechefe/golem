@@ -48,12 +48,10 @@ through the pin-mapped top.
 
 ## 2. Build integration
 
-**Not wired into the root `Makefile` on `main` today.** `Makefile` is outside every agent's
-lane (PLAN.md's "No owner gates"); a prior round of this PR added the targets below directly
-and the reviewer rejected that as a lane violation (issue #78), so the hunk was reverted.
-Nothing in this list exists in the tree yet -- run the compiler and its tests directly:
-`python3 formal/emet/compile.py`, `python3 -m pytest formal/emet/test -q`. The owner should
-add:
+**Wired into the root `Makefile` and `ci.yaml` with #50.** CI's `formal` job runs
+`make emet-test` and `make check-emet-generated`, and `make ci` runs them in the order below.
+One item is still open: the generated `.sby` jobs are not in `make formal` (see `SBY_JOBS`).
+The integration:
 
 - `make emet`, invoking the compiler in `formal/emet/`, writing `formal/emet/generated/`: one
   `emet_<unit>.v` monitor, one `emet_<unit>_formal.v` harness + `emet_<unit>.sby` job,
@@ -77,16 +75,12 @@ add:
   so wiring the generated jobs in today turns `make formal`, and so `make ci`, red. What changed
   with #55 is the *cause*, not the status. The `cover` task does pass (§4) if it is worth wiring
   the two tasks in separately.
-- `make clean` to keep deleting SymbiYosys's work directories without deleting this
-  compiler's own source tree: today `find formal -mindepth 1 -maxdepth 1 -type d -exec rm -rf
-  {} +` takes `formal/emet/` with it (`! -name emet`, plus a separate sweep of
-  `formal/emet/generated/`'s own work dirs, avoids that) -- **do not run `make clean` on this
-  branch**.
+- `make clean` keeps `formal/emet/` and sweeps only the generated jobs' work directories
+  under `formal/emet/generated/` (fixed with #50).
 
-None of this runs in CI regardless (`.github/workflows/ci.yaml` calls the individual targets,
-not `make ci`), and its artifact globs (`formal/*/engine_*/*.vcd`) would also miss the
-generated jobs' run directories under `formal/emet/generated/`. All of the above, including
-the `make clean` hazard, is tracked on **issue #50** for the owner.
+CI's artifact globs include the generated jobs' run directories under
+`formal/emet/generated/`. Wiring the generated jobs into
+`make formal` waits on **issue #156**.
 
 ## 3. What the two harnesses do with the monitor
 
