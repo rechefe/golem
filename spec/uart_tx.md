@@ -311,7 +311,9 @@ a `clear` edge, and emet has no `assume` with which to require that a trace cont
 `clear` at edges 1 and 2 of every trace: UTX-RST-001 fires at edge 2, so `ready = 1` at the
 first edge after the initial `clear` run — edge 3 if the harness releases `clear` there. That
 anchor is an obligation on the harness, written here as a requirement so that it has an ID to
-cite and cannot be dropped silently; UTX-RST-002 says why it cannot be an emet block instead.
+cite and an **Acceptance** line a reviewer can hold a harness against — not so that a dropped
+anchor is detected, which UTX-RST-002's own last Note says no tool does. UTX-RST-002 also says
+why it cannot be an emet block instead.
 
 ### UTX-FRM-001 — Frame waveform
 
