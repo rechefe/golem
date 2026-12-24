@@ -68,9 +68,10 @@ off the generated Verilog. At `N` = 8 it is 4096 and nothing else in this file c
 sections give: this file declares no `unit` block (`README.md`, "Which files carry emet"), so no
 requirement here binds to a Verilog module's ports, and two of the five interfaces above belong to
 block specs that do not exist yet. What this table fixes is the **name and width of every signal of
-this block's own interface**. A `PMM-*` Acceptance line also names signals that are peers' and are
-listed in their tables rather than here — `tick_en`, `run`, `srst`, `stall`, `pin_out` and `pin_oe`
-in `seq.md`'s, `attn` in `hst.md`'s — and every such mention cites the requirement that owns it.
+this block's own interface**. `PMM-*` Statements and Acceptance lines also name peers' ports, which
+are listed in the peers' tables and not here — `run`, `srst`, `tick_en`, `stall`, `pin_out` and
+`pin_oe` in `seq.md`'s, `attn` in `hst.md`'s — and peers' registers and architectural state, such as
+`parked[s]`, `irq_flags`, `osc` and `isc`. Those are all named only across an interface (**Scope**).
 How the signals below are partitioned into Hardcaml modules — whether this block is a module of its
 own or the memories sit inside the sequencer array — is the designer's lane.
 
@@ -400,6 +401,8 @@ instruction sequencer `s` applies with `PC` = `w` at an edge after the window an
 next write edge whose word it is, where the trace has one (`PMM-LD-001`, `PMM-LD-003`), is `B`; and
 every instruction it applied with `PC` = `w` at an edge at or before the window's first edge, and
 after the latest write edge before the window whose word it is where the trace has one, was `A`.
+Where the trace has no such neighbouring write edge on a side, that side's claim runs to the end of
+the trace, or back to edge 1 of it, and `A` is then the unchanging value of `PMM-RST-001`.
 Where the reload rewrites every word the phase uses and no write edge outside the window reaches
 any of them, no instruction of the replaced program is applied after the window and none of the
 reloaded program before it.
