@@ -176,6 +176,13 @@ queue would need an arbiter between the `N` sequencers and the host at both ends
 a determinant of `pin_out` that `SEQ-EXE-006` does not name — two runs agreeing on every input it
 does name would still be free to disagree on which sequencer's push went first.
 
+**Note**: flip-flops rather than a macro is the answer `pmm.md` reached for instruction memory
+(issue #11, `PMM-MEM-001`), and here it is forced rather than chosen: the head of each FIFO is read
+**combinationally** (`FIF-TXQ-003`, `FIF-RXQ-003`), which is what answers a pop inside
+`HST-FIO-002`'s bound and what lets a word reach `tx_data[s]` at the edge after the push, and no
+SRAM macro on this flow offers a combinational read. 1024 bits is half of what `PMM-*` already
+spends, and `pmm.md`'s **Observations** carries the arithmetic and the macro that was turned down.
+
 ### FIF-MEM-002 — Each FIFO is first in, first out
 
 **Statement**: in every trace, the `k`-th read edge of a FIFO at which that FIFO is not empty
@@ -195,14 +202,16 @@ with the RTL on `tx_data` edge by edge over both.
 ### FIF-TXQ-001 — What changes a TX FIFO's contents
 
 **Statement**: the contents of sequencer `s`'s TX FIFO at edge `e+1` are its contents at edge `e`
-with both of these applied, in this order, and with nothing else applied at any edge:
+with both of these applied, and with nothing else applied at any edge:
 
 - where `e` is a write edge of that FIFO at which it is **not full**, `host_tx_data`'s value at
   edge `e` appended as the newest word;
 - where `e` is a read edge of that FIFO at which it is **not empty**, the oldest word removed.
 
-Both conditions are read on the **contents at edge `e`**, so a read at that edge does not make room
-for the write and the write does not supply a word for the read: a write edge at a full FIFO
+Both conditions are read on the **contents at edge `e`**, which is what makes the two applications
+commute and the order of the list immaterial — one appends at the newest end and the other removes
+from the oldest — and it is also why a read at that edge does not make room for the write and the
+write does not supply a word for the read: a write edge at a full FIFO
 appends nothing and the word is discarded (`FIF-ERR-001`), and a read edge at an empty FIFO removes
 nothing and delivers no word (`FIF-ERR-002`), whatever the other does at that same edge. At every
 edge that is neither, the contents hold, `clear` aside (`FIF-RST-001`), and nothing else in the
@@ -262,7 +271,7 @@ waveform and for a design that is wrong, which is what makes it worth stating.
 ### FIF-RXQ-001 — What changes an RX FIFO's contents
 
 **Statement**: the contents of sequencer `s`'s RX FIFO at edge `e+1` are its contents at edge `e`
-with both of these applied, in this order, and with nothing else applied at any edge:
+with both of these applied, and with nothing else applied at any edge:
 
 - where `e` is a write edge of that FIFO at which it is **not full**, `rx_data[s]`'s value at edge
   `e` appended as the newest word;
