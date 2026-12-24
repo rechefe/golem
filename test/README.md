@@ -45,3 +45,10 @@ Using Surfer
 ```sh
 surfer tb.fst
 ```
+
+## `seq_model.py`
+
+`seq_model.py` is a reference model of the PHY sequencer core (`SEQ-*`), not a cocotb
+testbench; its own tests in `test_seq_model.py` run directly with
+`python3 -m pytest test/test_seq_model.py -q`, outside `make sim`. See `seq_model.py`'s module
+docstring for why.
