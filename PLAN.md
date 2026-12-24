@@ -81,7 +81,7 @@ The project runs fully autonomously; nothing waits for the owner.
   decided by the orchestrator, which records each one in a `Decision:` comment.
 - Weakened or deleted properties: listed in the weekly digest.
 - An agent PR may change only one role's lane, chosen by its branch prefix (`spec/`,
-  `designer/`, `verifier/`, and `harness/` below), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/`;
+  `designer/`, `verifier/`, and `harness/` below), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/` and `formal/emet/generated/`;
   designer `rtl/`, `src/*.v`, `src/config.json`, `info.yaml`, `docs/info.md`; verifier
   `formal/`, `test/`; plus `.gitignore` for every role. `reviewer.yaml` refuses a PR with any
   other path (renames included), so the `Makefile` that defines the required checks and

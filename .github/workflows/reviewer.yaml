@@ -136,7 +136,7 @@ jobs:
           # step treats the PR as reviewable. `spec-provisional` is the spec batch branch.
           if [ "$bot" = true ]; then
             case "$role" in
-              spec|spec-provisional) lane='^spec/' ;;
+              spec|spec-provisional) lane='^(spec/|formal/emet/generated/)' ;;
               designer) lane='^(rtl/|src/[^/]+\.v$|src/config\.json$|info\.yaml$|docs/info\.md$)' ;;
               verifier) lane='^(formal/|test/)' ;;
               # The harness agent: the agents' instructions and skills, never the reviewer's
