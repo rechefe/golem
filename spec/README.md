@@ -189,8 +189,9 @@ has nothing to reconcile and says instead why it is shorter than its neighbours'
 **A unit that declares no `reset`, and a block that has none.** These are two cases and only the
 second changes what a spec states. `reset <expr>;` is optional (`emet.md`, "The unit block"), and
 a block whose interface table has a reset port states its anchor over that port whether the
-declaration is there or not, for the reason the paragraph above gives: the declaration governs
-cancellation within a trace, and the anchor is about which traces reach the checker at all.
+declaration is there or not, for the reason "Which block specs state one" gives: the declaration
+governs cancellation within a trace, and the anchor is about which traces reach the checker at
+all.
 Omitting the declaration is no bug — it is optional, and a unit that cancels no firing wants it
 absent — but a spec for a block with that port and no anchor requirement is one either way.
 
