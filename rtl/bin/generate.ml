@@ -80,11 +80,19 @@ let () =
      top-level circuit sharing [scope]. *)
   let module Hst = Circuit.With_interface (Golem.Hst.I) (Golem.Hst.O) in
   let hst_circuit = Hst.create_exn ~name:Golem.Hst.module_name (Golem.Hst.create scope) in
+  (* Program memory (issue #190) sits between the two above - golem_seq_core's [instr]/[pc] and
+     golem_hst's [pmem_waddr]/[pmem_wdata]/[pmem_we] - but neither of those is wired into this
+     one yet for the same reason golem_seq_array and golem_hst are not wired into each other:
+     FIF-* (issue #12) does not exist and the chip-top wiring is deferred to the whole-chip
+     integration step (PLAN.md's Focus item 6). A fourth standalone top-level circuit, sharing
+     [scope]. *)
+  let module Pmm = Circuit.With_interface (Golem.Pmm.I) (Golem.Pmm.O) in
+  let pmm_circuit = Pmm.create_exn ~name:Golem.Pmm.module_name (Golem.Pmm.create scope) in
   let buffer = Buffer.create 65536 in
-  (* The sequencer and host-link circuits are emitted first and the chip top last, so the lint
-     pragma below - scoped to the top module's own text by finding it and running to the end of
-     the buffer - covers only the top and not the other two's own genuinely-unread bits
-     (SEQ-ENC-008's don't-cares among them). *)
+  (* The sequencer, host-link and program-memory circuits are emitted first and the chip top
+     last, so the lint pragma below - scoped to the top module's own text by finding it and
+     running to the end of the buffer - covers only the top and not the other three's own
+     genuinely-unread bits (SEQ-ENC-008's don't-cares among them). *)
   Rtl.output
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)
@@ -95,6 +103,11 @@ let () =
     ~output_mode:(To_buffer buffer)
     Verilog
     hst_circuit;
+  Rtl.output
+    ~database:(Scope.circuit_database scope)
+    ~output_mode:(To_buffer buffer)
+    Verilog
+    pmm_circuit;
   Rtl.output
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)

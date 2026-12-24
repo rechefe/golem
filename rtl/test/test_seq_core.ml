@@ -430,3 +430,37 @@ let%expect_test "write_cfg round-trips SIDE_WIDTH: a configured side-set is writ
     (Bits.to_bool (Bits.select !(o.side_data) 0 0));
   [%expect {| side_active=true side_domain=false side_data_bit0=true |}]
 ;;
+
+let%expect_test "SEQ-RST-001/SEQ-RST-006/SEQ-EXE-001/SEQ-EXE-005: pc applies the first \
+                  instruction at the edge run rises alongside clear falling" =
+  (* Issue #174's repro, driven edge by edge rather than through [reset]/[run]: [clear] = 1 at
+     edges 1-3 (SEQ-RST-006's anchor) and [run] = 0 throughout it, then [clear] = 0 and [run] = 1
+     steady from edge 4 on, so [run] rises at the same edge [clear] falls. [SET x, 5; SET y, 9;
+     JMP 2] (JMP 2 filling the rest) is the issue's own program. SEQ-RST-001's Acceptance ("the
+     first instruction applied after run rises is the one at address 0") and SEQ-RST-006's Note
+     ("the earliest applied instruction is at edge 4") both license applying it at edge 4, and
+     that is what this already produces: the instruction at address 0 is applied at edge 4, pc
+     reaches 2 at edge 5, settled at the JMP 2 self-loop from there with no extra edge spent at
+     pc = 3. *)
+  let sim = create_sim () in
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  default_inputs i;
+  i.run := Bits.gnd;
+  i.clear := Bits.vdd;
+  let prog = function
+    | 0 -> set_ ~dst:2 ~imm:5 ()
+    | 1 -> set_ ~dst:3 ~imm:9 ()
+    | _ -> jmp ~cond:0 ~addr:2 ()
+  in
+  let hist = Buffer.create 8 in
+  for e = 1 to 8 do
+    if e <= 3 then i.clear := Bits.vdd else i.clear := Bits.gnd;
+    if e >= 4 then i.run := Bits.vdd;
+    i.instr := b 16 (prog (pc sim));
+    Cyclesim.cycle sim;
+    Buffer.add_string hist (Int.to_string (pc sim));
+    if e < 8 then Buffer.add_char hist ','
+  done;
+  printf "pc_by_edge=%s\n" (Buffer.contents hist);
+  [%expect {| pc_by_edge=0,0,0,1,2,2,2,2 |}]
+;;
