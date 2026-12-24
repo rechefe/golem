@@ -6,13 +6,15 @@ Not wired into `make sim` (cocotb-only) or the root `Makefile` (outside every ag
 the same choice for the emet compiler's own pytest suite, and is why this one is run the same
 way). Run directly: `python3 -m pytest test/test_seq_model.py -q`.
 
-Every requirement's Acceptance line names a design or an RTL-vs-model comparison this repo
-cannot run yet -- issue #125 (designer, `SEQ-*`) had not landed a sequencer module in
-`src/*.v` when this file was written. Until it does, these tests instead check the model
-against the Statement directly: the same role an Acceptance line's "the reference model...
-agrees with the RTL" clause gives the model once a DUT exists to compare it against (see the
-coverage table in this PR's description). Each test's docstring/comment cites the requirement
-IDs it covers, as `CLAUDE.md` asks of every check.
+Every requirement's Acceptance line names a design or an RTL-vs-model comparison. What these
+tests do is check the model against the Statement directly -- the same role an Acceptance
+line's "the reference model... agrees with the RTL" clause gives the model, discharged here
+without a DUT (see the coverage table in this PR's description). The DUT now exists: issue
+#125 (designer, `SEQ-*`) landed `golem_seq_core` and `golem_seq_array` in `src/golem.v` (PR
+#163), with the port surface `SEQ-EXE-006`'s Acceptance compares. So the trace-by-trace
+comparison of this model against that RTL is writable today; it is issue #173 (`agent:verifier`)
+and is deliberately not in this file. Each test's docstring/comment cites the requirement IDs
+it covers, as `CLAUDE.md` asks of every check.
 """
 
 from __future__ import annotations
@@ -305,12 +307,13 @@ def test_seq_exe_005_run_zero_retires_nothing():
 
 def test_seq_exe_006_output_signal_set_pending_the_rtl_comparison():
     """SEQ-EXE-006: a placeholder, not a check of the requirement -- it asserts only that
-    `step` reports the ten signals the Acceptance compares. The requirement is covered
-    structurally: every other test in this file *is* an exercise of
-    the reference model this requirement's Acceptance names; once issue #125 lands a
-    sequencer module, a cocotb test compares this model's outputs against the RTL's trace by
-    trace, from edge 2 on (SEQ-RST-006), which is the comparison this requirement's Acceptance
-    actually asks for and which cannot be written against a model alone."""
+    `step` reports the nine signals the Acceptance compares (and `maccfg_data`, which it does
+    not name, alongside `maccfg_we`). The requirement is covered structurally: every other
+    test in this file *is* an exercise of the reference model this requirement's Acceptance
+    names. The comparison that Acceptance actually asks for -- a cocotb test driving
+    `golem_seq_core`/`golem_seq_array` (`src/golem.v`, issue #125 / PR #163) and this model
+    from the same stimulus and comparing them trace by trace from edge 2 on (SEQ-RST-006) --
+    cannot be written against a model alone, and is issue #173 rather than this file."""
     b = new_block({0: [mov(3, 0, 2)] * WORDS})
     out = step1(b)
     assert set(out.keys()) >= {
@@ -1352,7 +1355,10 @@ def test_seq_irq_003_wait_sets_at_first_tick_blocks_until_cleared():
     assert out1["irq_flags"][3] == 1 and out1["stall"][0] == 0b0100 and out1["pc"][0] == 0
     out2 = step1(b)
     assert out2["stall"][0] == 0b0100  # still blocked.
-    b.irq_flags[3] = 0  # another sequencer / the host clears it.
+    # The host clears it, through the input SEQ-IRQ-004 gives rather than by poking the flag:
+    # the wait reads the flag pre-edge, so this edge is still blocked and the clear lands at it.
+    out_clr = step1(b, irq_host_clr=(1 << 3))
+    assert out_clr["stall"][0] == 0b0100 and out_clr["irq_flags"][3] == 0
     out3 = step1(b)
     assert out3["pc"][0] == 1 and out3["stall"][0] == 0  # applied; delay runs from here.
     assert out3["irq_flags"][3] == 0  # the write does not repeat at the applied edge.
@@ -1844,6 +1850,10 @@ def test_seq_rst_007_srst_holds_one_sequencer_in_reset():
         assert o["irq_flags"][4] == 1  # srst writes no bit of irq_flags.
         if edge == 0:
             assert (o["pin_out"], o["pin_oe"]) == (pins_before, oe_before)  # nor any pin.
+        else:
+            # The interior edges hold "srst writes no pin" too: the only thing that moved is
+            # the poke above, index 2 cleared (no OD/OINV here, so pin_out is pin_value).
+            assert (o["pin_out"], o["pin_oe"]) == (pins_before & ~(1 << 2), oe_before)
         # ... and no configuration field (SEQ-RST-003 is `clear`'s, not srst's).
         assert (b.cfg[0].SIDE_BASE, b.cfg[0].SIDE_WIDTH, b.cfg[0].SET_BASE,
                 b.cfg[0].SET_WIDTH, b.cfg[0].PULL_THRESH, b.cfg[0].ISR_DIR) == (2, 1, 5, 3, 9, 1)
