@@ -18,7 +18,18 @@ Scope and stubs, by the Interface table's peers (spec/seq.md, "Scope" and "Inter
 
 - `PMM-*` (issue #11): instruction memory. Stubbed as `programs[s]`, a plain 32-word list this
   model reads combinationally at `pc[s]` -- the one assumption spec/seq.md says it needs of
-  that block.
+  that block. Issue #191 (`agent:verifier`) extends the stub with `PMM-LD-*`'s and
+  `PMM-RST-001`'s write-edge semantics (`step`'s `pmem_*` arguments, `_apply_pmem_write`) so
+  that this model can stand in for a write under a running or parked sequencer. `step`'s
+  `_outputs` also returns the fetched word as `instr`, which is what lets a caller discharge
+  the two clauses that name this model: `PMM-MEM-001`'s "the reference model of `SEQ-EXE-006`
+  **checks** the same isolation on its own `programs[s]`" is checked against this file alone
+  (`test_seq_model.py`'s `test_pmm_mem_001_*`), while `PMM-MEM-002`'s "**agrees with the RTL**
+  on `pc` and `instr` at every edge" is an RTL-vs-model comparison and so belongs to a cocotb
+  test -- `test_pmm_par_rtl.py`'s `_step`, which steps this model and `golem_pmm` +
+  `golem_seq_array` with one stimulus and compares `instr` edge by edge. The rest of each
+  Acceptance -- the generated Verilog's bit count and read-path structure -- is a design/RTL
+  question this model has no part to play in (issue #211, `agent:designer`).
 - `FIF-*` (issue #12): the FIFOs. Stubbed as the four signals the Interface table already
   gives this block: `tx_data`, `tx_empty`, `tx_pop`, `rx_data`, `rx_full`, `rx_push`.
 - `HST-*` (issue #9): the host register map. Stubbed as direct writes to the configuration
@@ -152,7 +163,8 @@ class SeqBlock:
     `step(...)` advances the block by one clock edge and returns the nine signals
     SEQ-EXE-006's Acceptance compares against the RTL -- `pc`, `stall`, `tx_pop`, `rx_push`,
     `rx_data`, `pin_out`, `pin_oe`, `irq_flags`, `maccfg_we` -- plus `maccfg_data`, which that
-    Acceptance does not name.
+    Acceptance does not name, and `instr` (issue #191, `PMM-MEM-001`/`PMM-MEM-002`): the word
+    `programs[s]` holds at `pc[s]` after this edge's own write, if any, has landed.
     """
 
     def __init__(self) -> None:
@@ -168,8 +180,28 @@ class SeqBlock:
         self.chain1 = {i: 0 for i in SYNC_INDICES}  # second stage (depth 2)
 
     def load_program(self, s: int, words: list[int]) -> None:
+        """A test's bulk load, not a modelled write edge: establishes `PMM-RST-002`'s anchor
+        by initialising sequencer `s`'s memory to known values before this model's caller
+        presents any trace, the option that Acceptance line gives alongside a write-edge-by-
+        write-edge load (`_apply_pmem_write`, driven through `step`'s `pmem_*` arguments)."""
         assert len(words) == WORDS
         self.programs[s] = list(words)
+
+    def _apply_pmem_write(self, pmem_waddr: int, pmem_we: int, pmem_wdata: int) -> None:
+        """`spec/pmm.md`'s write port. `PMM-LD-001`: a write edge (`pmem_we` sampled 1) writes
+        exactly one whole word, `pmem_waddr[7:5]`'s sequencer and `pmem_waddr[4:0]`'s word
+        index, to `pmem_wdata`, and changes no other word. `PMM-LD-002`: a sequencer index at
+        or above `N` reaches no memory -- the write is neither aliased nor dropped onto one that
+        exists, simply not applied. `PMM-LD-003`/`PMM-RST-001`: called from both of `step`'s
+        return points, so the write lands whatever `clear`, `run` or `srst` carried at this
+        edge -- this block has no such ports to gate on, and `PMM-RST-001`'s Statement excepts
+        exactly that word at a `clear` edge from its own hold ("about which this requirement
+        says nothing and `PMM-LD-001` and `PMM-LD-003` say everything")."""
+        if not pmem_we:
+            return
+        s, w = (pmem_waddr >> 5) & 0x7, pmem_waddr & 0x1F
+        if s < N:
+            self.programs[s][w] = pmem_wdata & 0xFFFF
 
     # -- decode ---------------------------------------------------------
 
@@ -257,12 +289,24 @@ class SeqBlock:
     def step(self, clear: int, run: list[int], tick_en: list[int], prot_in: dict,
               tx_data: list[int], tx_empty: list[int], rx_full: list[int],
               mac_flags: int, mac_crc: int, irq_host_clr: int, cfg_write=None,
-              srst: list[int] | None = None) -> dict:
+              srst: list[int] | None = None, pmem_waddr: int = 0, pmem_we: int = 0,
+              pmem_wdata: int = 0) -> dict:
         """Advances every sequencer and the shared pin array / IRQ flags by one clock edge.
 
         `srst` is the per-sequencer reset input of `SEQ-RST-007`, defaulting to all zeros --
         `HST-CTL-002` resets its register to 0, so a caller that does not drive it gets the
         un-reset behaviour. It is sampled, like every other input here, at this edge.
+
+        `pmem_waddr`/`pmem_we`/`pmem_wdata` are `spec/pmm.md`'s write port into `self.programs`
+        (stubbed elsewhere in this file as a plain list `PMM-*` owns): defaulting `pmem_we` to 0
+        gets every caller that does not drive it the no-write behaviour. A write edge is sampled
+        here like every other input, but its effect on `self.programs` is applied by
+        `_apply_pmem_write` only after this edge's own fetch has read the old contents and after
+        `clear`'s early return, so that the read above and the write below agree with
+        `PMM-MEM-002`'s "at the same edge" and `PMM-LD-001`'s "contents at edge e+1": this call
+        reports edge `e`'s outputs from the pre-write memory and leaves `self.programs` holding
+        edge `e+1`'s contents, whatever `clear`, `run` or `srst` carried at `e` (`PMM-LD-003`,
+        `PMM-RST-001`).
 
         `prot_in` maps an INPUT_PIN_SPACE index (one of the thirteen real ones) to the pad
         value the chain's first stage **captures at this edge**: the value the pad carried
@@ -289,6 +333,16 @@ class SeqBlock:
         and then reports the new contents of. `SEQ-EXE-006` compares all nine at every edge
         from a single DUT trace, which lines both conventions up automatically; a reader
         building that comparison by hand has to align this dict's two offsets itself.
+
+        `instr` (issue #191) joins the second group: it is `self.programs[s][pc[s]]` read
+        *after* this call's own `_apply_pmem_write` has landed, which is `PMM-MEM-002`'s
+        combinational read on the memory's post-edge contents and the same reading a cocotb
+        comparison gets by sampling `instr_sN` alongside `pc_sN`, both after the edge
+        (`test_pmm_par_rtl.py`'s `_step`, which is where that comparison is made). It is
+        undefined in the sense that `self.programs` itself is wherever a word no write has
+        reached (`PMM-RST-001`'s own "this file does not constrain" value) -- the RTL reads `x`
+        there and this model a zero, so a comparison is defined only over the words the trace
+        has written -- never in the sense of a missing entry.
         """
         assert not (clear and cfg_write is not None), (
             "a configuration write at a `clear` edge is not a case SEQ-RST-003 settles")
@@ -310,6 +364,7 @@ class SeqBlock:
             self.pin_value = [0] * PINS
             self.pin_dir = [0] * 8
             self.chain0, self.chain1 = new_chain0, new_chain1
+            self._apply_pmem_write(pmem_waddr, pmem_we, pmem_wdata)
             # SEQ-EXE-004: stall = 0 at every edge at which clear = 1 is sampled.
             return self._outputs([0] * N, [0] * N, [0] * N, [0] * N, [0] * N, [0] * N, [0] * N)
 
@@ -425,6 +480,7 @@ class SeqBlock:
         self.chain0, self.chain1 = new_chain0, new_chain1
         if cfg_write is not None:
             cfg_write(self)  # SEQ-PIN-010: captured at this edge, selected from here on.
+        self._apply_pmem_write(pmem_waddr, pmem_we, pmem_wdata)
 
         return self._outputs(
             [self.state[s].pc for s in range(N)], stall,
@@ -751,6 +807,12 @@ class SeqBlock:
     # -- output composition --------------------------------------------------
 
     def _outputs(self, pc, stall, tx_pop, rx_push, rx_data, maccfg_data, maccfg_we):
+        # PMM-MEM-001/PMM-MEM-002 (issue #191): the word each sequencer's own `pc` -- already
+        # this edge's post-update value, same as the `pc` entry below -- addresses in its own
+        # `programs[s]`, read after this call's `_apply_pmem_write` so a word written this
+        # edge shows up here exactly as it would at `instr_sN` sampled alongside `pc_sN` after
+        # the edge.
+        instr = [self.programs[s][pc[s]] for s in range(N)]
         pin_out = 0
         for idx in range(14):
             raw = self.pin_value[idx]
@@ -767,4 +829,5 @@ class SeqBlock:
             "rx_push": list(rx_push), "rx_data": list(rx_data),
             "pin_out": pin_out, "pin_oe": pin_oe, "irq_flags": list(self.irq_flags),
             "maccfg_data": list(maccfg_data), "maccfg_we": list(maccfg_we),
+            "instr": instr,
         }
