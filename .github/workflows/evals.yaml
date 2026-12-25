@@ -96,6 +96,8 @@ jobs:
           # The role's own model, as agent.yaml, reviewer.yaml and orchestrator.yaml pick it, so the probe
           # measures the harness the way the role really uses it.
           case "$ROLE" in spec|reviewer) model=opus ;; *) model=sonnet ;; esac
+          # The same pinned IDs as the role workflows (agent.yaml): keep them in step.
+          case "$model" in opus) model_id=claude-opus-5-6 ;; *) model_id=claude-sonnet-5-6 ;; esac
           # The role's own read fences, a copy of agent.yaml's "Lane read restrictions": keep
           # the two in step. The answer keys are not fenced; they are not secret.
           root="/$GITHUB_WORKSPACE"
@@ -104,7 +106,7 @@ jobs:
             verifier) deny="\"Read($root/rtl/**)\"" ;;
             *)        deny='' ;;
           esac
-          { echo "model=$model"; echo "turns=$turns"; echo "deny=$deny"
+          { echo "model=$model"; echo "model_id=$model_id"; echo "turns=$turns"; echo "deny=$deny"
             echo "question<<EOF_Q"; echo "$q"; echo "EOF_Q"; } >> "$GITHUB_OUTPUT"
 
       - name: Probe
@@ -125,7 +127,7 @@ jobs:
             Question: ${{ steps.prep.outputs.question }}
             Return the answer as a list of short items.
           claude_args: >-
-            --model ${{ steps.prep.outputs.model }}
+            --model ${{ steps.prep.outputs.model_id }}
             --max-turns ${{ steps.prep.outputs.turns }}
             --allowedTools "Read,Glob,Grep,Bash(git show:*),Bash(git log:*),Bash(git branch:*)"
             ${{ steps.prep.outputs.deny && format('--disallowedTools {0}', steps.prep.outputs.deny) || '' }}
