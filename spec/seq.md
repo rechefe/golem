@@ -427,13 +427,19 @@ sequencer runs nothing until the host starts it.
 **Acceptance**: with a program loaded in sequencer `s` and that sequencer's `run` = 0 and
 `srst` = 0, its `pc`,
 `tx_pop`, `rx_push` and `maccfg_we` are unchanged over an arbitrary number of edges whatever its
-`instr`, `tick_en` and `prot_in` do; and its `pc` first changes at the first tick edge after its
-`run` rises. For the three shared ports the check is run two ways: with every other sequencer's
-`run` = 0 and `irq_host_clr` = 0, `pin_out`, `pin_oe` and `irq_flags` are unchanged over the same
-run; and with another sequencer running and `irq_host_clr` driven, every change on those three is
-accounted for by that sequencer's program (`SEQ-PIN-006`, `SEQ-PIN-012`) or by `SEQ-IRQ-004`,
-which the reference model of `SEQ-EXE-006` settles edge by edge. The register that drives `run`,
-and the `parked` status that reports it, are `HST-*` (issue #9) and `FIF-*` (issue #12).
+`instr`, `tick_en` and `prot_in` do. Its `run` *rises at edge `r`* when `run` = 0 is sampled at
+edge `r-1` and `run` = 1 at edge `r`. With `k` the first tick edge **at or after** edge `r`, edge
+`r` itself included, a `MOV y, y` presented at edge `k`, no delay outstanding there, and `clear` = 0,
+that sequencer's `srst` = 0 and no deadline-timer trap of it (`MAC-TMR-001`, issue #13) at every
+edge from `r` to `k`: that `MOV` is applied at edge `k`, `pc` holds one value `p` at every edge from
+`r` to `k`, and `pc` = `(p + 1) mod 32` at edge `k+1`.
+Where `tick_en` = 1 at edge `r`, `k` is `r` and `pc` first changes at edge `r+1`. For the three
+shared ports the check is run two ways: with every other sequencer's `run` = 0 and
+`irq_host_clr` = 0, `pin_out`, `pin_oe` and `irq_flags` are unchanged over the same run of
+`run` = 0 edges; and with another sequencer running and `irq_host_clr` driven, every change on
+those three is accounted for by that sequencer's program (`SEQ-PIN-006`, `SEQ-PIN-012`) or by
+`SEQ-IRQ-004`, which the reference model of `SEQ-EXE-006` settles edge by edge. The register that
+drives `run`, and the `parked` status that reports it, are `HST-*` (issue #9) and `FIF-*` (issue #12).
 
 **Note**: "reset aside" names what the hold is about — the effects of an instruction, not the
 reset of the block. An edge at which `clear = 1` is sampled falls in this requirement's trigger,
@@ -464,6 +470,14 @@ which some sequencer's `run` is 0" — the requirement would be false at v1's `N
 this file requires: sequencer 1 applying a `SET pins` while sequencer 0 is stopped
 (`SEQ-OUT-003`, `SEQ-PIN-012`), and the host clearing a flag through `irq_host_clr` while any
 sequencer is stopped (`SEQ-IRQ-004`).
+
+**Note**: the edge at which `run` rises is itself an edge at which an instruction may be applied,
+because a *tick edge* asks for `run` = 1 at that edge and nothing of the edge before it
+(**Definitions**). `SEQ-RST-006`'s first Note counts the same way: with `clear` = 1 at edges 1 to 3,
+`run` = 0 at edge 3, and `clear` = 0, `run` = 1 and `tick_en` = 1 from edge 4 on, `r` and `k` are
+both 4, so a `MOV y, y` at address 0 is applied at edge 4 and `pc` is 0 at edge 4 and 1 at edge 5.
+"Applied at edge 4" and "1 at edge 5" are one event and not two: the value a flip-flop captures at
+edge `k` is its value at edge `k+1` (`README.md`, **Reset**).
 
 **Note**: `run` = 0 in every sequencer out of reset is what keeps `TOP-RST-002` and
 `TOP-RST-003` true — `uio_oe` and `uio_out` are 0 "until a `SEQ-*` pin-configuration write
