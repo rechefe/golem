@@ -757,6 +757,12 @@ puts `irq_host_clr` = `8'h01` at exactly the byte-commit edge and `8'h00` at eve
 the transfer, and `irq_flags` = `8'h04` afterwards; a write of `0x00` asserts nothing; and a read
 followed by a second read with no write between returns the same byte twice.
 
+**Note**: "at the byte-commit edge" is this *strobe*'s edge (**Definitions**) and not a claim that
+`irq_flags[k]` has already changed there — the flag is `SEQ-*`'s flip-flop, and which edge it reads
+the clear at is `SEQ-IRQ-004`'s to state, as `HST-ATN-001`'s first Note states it for the one W1C
+register this block holds itself. Hence "afterwards" in the Acceptance rather than an edge number
+of this file's.
+
 ### HST-STA-001 — `SSTAT<s>`, park and stall
 
 **Statement**: `SSTAT<s>` at `0x08 + 2s` is RO and holds no state of its own. Bit 0 is `parked[s]`,
@@ -807,6 +813,11 @@ other edge, and the bit reads 0 afterwards; a write of `0x08` to `0x19` leaves b
 `SEQ-IRQ-004` gives for the IRQ flags: the bit is that block's flip-flop, a lost set is a lost
 error report and a lost clear is one more read. Sticky bits exist at all because the owner's
 decision for issue #12 is that backpressure never drops silently.
+
+**Note**: for the same reason, "at the byte-commit edge" is this *strobe*'s edge (**Definitions**)
+and not a claim about `fifo_err[s][k]`, whose own writers and the edge each of them is read from are
+`FIF-ERR-005`'s; `HST-ATN-001`'s first Note states that arithmetic for the one W1C register of the
+map this block holds itself.
 
 ### HST-WIN-001 — What a window is
 
@@ -1001,26 +1012,57 @@ is the 68-cycle case itself.
 
 ### HST-ATN-001 — `ATTN_CAUSE`: set while the cause holds, cleared by writing 1
 
-**Statement**: `ATTN_CAUSE` (`0x13`) is W1C and this block holds it. Bit `i` becomes 1 at any edge
-at which cause `i`'s condition (`HST-ATN-002`) holds; it becomes 0 at a byte-commit edge of a write
-to `0x13` whose bit `i` is 1; where those two coincide it becomes 1 — the set wins, as it does for
-the IRQ flags (`SEQ-IRQ-004`). At every other edge it holds its value, so a condition that held for
-one edge only stays reported until the host clears it. A read clears nothing (`HST-MAP-003`). At
-every edge after an edge at which `clear = 1` was sampled, `ATTN_CAUSE` = `0x00`, and bit `i` stays
-0 until an edge at which cause `i`'s condition holds — a `clear` sampled at the same edge as a set
-wins over it, being the one writer that outranks the set.
+**Statement**: `ATTN_CAUSE` (`0x13`) is W1C and this block holds it. Bit `i` is a flip-flop of this
+block with exactly three writers, and each of the three writes *at* an edge and is read from the
+edge after it. Where cause `i`'s condition (`HST-ATN-002`) holds at edge `e`, bit `i` = 1 at edge
+`e+1`. Where edge `e` is the byte-commit edge of a write to `0x13` whose bit `i` is 1, bit `i` = 0
+at edge `e+1`. Where those two fall at one edge `e`, bit `i` = 1 at edge `e+1` — the set wins, as it
+does for the IRQ flags (`SEQ-IRQ-004`). At every other edge `e`, bit `i` at edge `e+1` is its value
+at edge `e`, so a condition that held at one edge only stays reported until the host clears it; and
+at edge `e` itself the bit is still whatever it carried before any of the three wrote there, a set
+at that edge and a clear at that edge alike. A read clears nothing (`HST-MAP-003`). At every edge
+after an edge at which `clear = 1` was sampled, `ATTN_CAUSE` = `0x00`, and bit `i` stays 0 until an
+edge `e` at which cause `i`'s condition holds, reading 1 at edge `e+1` — a `clear` sampled at the
+same edge as a set wins over it, being the one writer that outranks the set.
 
-**Acceptance**: with cause 0's condition held at one edge and false afterwards, bit 0 reads 1 at
-every later read until a write of `0x01`, and 0 after it; with that condition still holding, a
-write of `0x01` leaves the bit 1; a write of `0x02` leaves bit 0 standing; and from any state with
-`clear` = 1 sampled at edge `e`, a read after it returns `0x00` if no condition has held since.
+**Acceptance**: from a state in which bit 0 = 0, with cause 0's condition holding at edge `e` and
+false at every edge after it, bit 0 = 0 at edge `e` and 1 at edge `e+1`, and every read of `0x13`
+after it returns bit 0 set until a write of `0x01` whose byte-commit edge is `E`, where bit 0 = 1 at
+edge `E` and 0 at edge `E+1`; with cause 0's condition holding at edge `E` as well, that same write
+leaves bit 0 = 1 at edge `E+1`; a write of `0x02` leaves bit 0 standing; and from any state with
+`clear` = 1 sampled at edge `e`, `ATTN_CAUSE` = `0x00` at edge `e+1` and a read after it returns
+`0x00` if no condition has held since.
 
-**Note**: "set at any edge the condition holds", rather than at the edge the condition becomes
-true, is what lets one rule serve both kinds of cause. A momentary condition latches until the host
-clears it; a condition that still holds after a clear re-sets at the next edge, so a host that
-clears too early cannot lose an attention — it sees the bit again and `ATTN` never drops. The
-alternative, a bit that tracked its condition with no latch, would drop a cause the host had not yet
-read.
+**Note**: edge `e+1` and not edge `e`, for the reason `README.md`'s **Timing** and **Reset**
+conventions give: bit `i` is a flip-flop of this block, so it captures a set or a clear *at* edge
+`e`, and the value a flip-flop captures at edge `e` is its value at edge `e+1` — "value at edge `e`"
+being the value a flip-flop *reading* the signal captures there. A requirement putting the bit at
+its new value *at* the edge the condition or the write is sampled would be met by no synchronous
+design at all, which is the reading issue #142 took out of `seq.md`'s reset requirements and issue
+#154 raises against `SEQ-IRQ-004`. Three clauses already in place read it this way and need no
+correction: `HST-FRM-005` puts a write's value in the register it reaches "during that cycle",
+which for a byte-commit edge `E` is cycle `E` and so that register's value at edge `E+1` (`top.md`,
+**Definitions**, *Cycle c*); this requirement's own reset clause is that same arithmetic read for
+`clear`; and `HST-ATN-003`'s Note works the pin's off-by-one from a cause "cleared by the host at
+edge `c+1`" whose expression is `0x00` during cycle `c+1`, which is the cleared bit read at edge
+`c+2`. So "the edge in question" in `HST-ATN-002` is the edge a condition is *evaluated* at and not
+the edge its bit reads 1, and a cause holding at edge `e` reaches `attn` during cycle `e+1`
+(`HST-ATN-003`).
+
+**Note**: the two other byte-commit-edge clauses of this file are not this shape and are left as
+they stand. `HST-CTL-003`'s `irq_host_clr[k]` and `HST-STA-003`'s `fifo_err_clr[s][k]` are
+**strobes** asserted at that edge (**Definitions**, *Strobe*) and not flip-flops of this block said
+to have already moved: this block holds no bit of `IRQ` or of `SERR<s>` (`HST-RST-002`), and which
+edge the flag or the sticky bit reads its new value at is the owning block's — `SEQ-IRQ-004` and
+`FIF-ERR-005`. `ATTN_CAUSE` is the one W1C register of the map whose bits this block does hold,
+which is why it is the one that had to state the edge.
+
+**Note**: "set at every edge at which the condition holds", rather than at the edge the condition
+becomes true, is what lets one rule serve both kinds of cause. A momentary condition latches until
+the host clears it; a condition that still holds at the byte-commit edge of a clear, or at any edge
+after it, re-sets the bit at the edge after that one, so a host that clears too early cannot lose an
+attention — it sees the bit again and `ATTN` never drops. The alternative, a bit that tracked its
+condition with no latch, would drop a cause the host had not yet read.
 
 ### HST-ATN-002 — The four causes
 

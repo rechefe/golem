@@ -1526,8 +1526,9 @@ and 1 at edge `e+1`. With an `irq clear i` applied at edge `e` and no other writ
 and 0 at edge `e+1`. An `irq set i` applied at edge `e` from `irq_flags[i]` = 1, and an
 `irq clear i` applied at edge `e` from `irq_flags[i]` = 0, each leave the flag at that same value
 at edge `e+1` with no other writer at that edge either, the instruction applied at edge `e` in
-both cases. In every clause each of the other seven flags has the same value at edge `e+1` as at
-edge `e`, and each clause holds for every `i`.
+both cases. In every clause, with no writer of any flag other than this instruction's at edge `e`,
+each of the other seven flags has the same value at edge `e+1` as at edge `e`; and each clause
+holds for every `i`.
 
 **Note**: edge `e+1` and not edge `e`, because the Statement's "becomes" is a write *at* the tick
 edge and `SEQ-IRQ-004`'s Statement reads every writer of a flag from the edge after its write;
@@ -1625,10 +1626,10 @@ too: the edge `SEQ-IRQ-002`, `SEQ-IRQ-003` and `SEQ-IRQ-005` each name for a wri
 that write's edge, not the first edge the written value reads at. Those three Statements are all
 this sentence has to reach: each of the three now carries the arithmetic in its own Acceptance line
 as well — the write at edge `e`, the flag's value at edge `e+1`, and the value the flag starts
-from, which is what makes the edge-`e` half of each falsifiable (issue #238) — so no check of them
-depends on being read together with this requirement. Two Notes elsewhere already read it that way
-and need no correction — `SEQ-RST-005`'s last ("a writer at edge `e` is what makes the flags 0 at
-edge `e+1`") and `SEQ-IRQ-005`'s last ("`irq_flags[k]` reads 1 at the next edge").
+from, which is what makes the edge-`e` half of each falsifiable (issue #238) — so no check of their
+arithmetic depends on being read together with this requirement. Two Notes elsewhere already read
+it that way and need no correction — `SEQ-RST-005`'s last ("a writer at edge `e` is what makes the
+flags 0 at edge `e+1`") and `SEQ-IRQ-005`'s last ("`irq_flags[k]` reads 1 at the next edge").
 `SEQ-IRQ-003`'s second Note is the same arithmetic read at a flag test, and what it draws from it
 is the opposite: a read at the write's own edge is the pre-write value, so the flag test *alone*
 would apply an `IRQ set k wait` at its own first tick edge, which is why `SEQ-IRQ-003` states the

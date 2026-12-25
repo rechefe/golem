@@ -7,7 +7,16 @@
 
    Like seq_core's [cfg_*], the per-pin configuration write port's shape is this module's own
    choice pending HST-* (issue #9): one write-enable/data pair, data a single 48-bit word packed
-   OD, then OINV, then IINV, then SDEPTH, each in pin-index order (Pin_cfg below). *)
+   OD, then OINV, then IINV, then SDEPTH, each in pin-index order (Pin_cfg below).
+
+   SEQ-IN-003's and SEQ-PIN-013's Acceptance clauses about the generated Verilog - no flip-flop
+   between a synchroniser chain output and the decode that reads it, and none between that
+   decode's write and [pin_out]/[pin_oe] below - are statements about elaborated structure, not
+   port behaviour, so no cocotb test against src/*.v's ports can check them (agents/verifier.md
+   reads only module headers there; PR #211/#213 hit the same wall for PMM-MEM-001/
+   PMM-MEM-002). test_seq_array.ml's "SEQ-IN-003" and "SEQ-PIN-013" tests check both directly
+   on the Hardcaml signal graph of this module composed with seq_core.ml's (issue #231), since
+   seq_core.ml owns the decode in between. *)
 
 open! Core
 open! Hardcaml
