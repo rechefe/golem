@@ -1,0 +1,19 @@
+# golem_pmm wired to golem_seq_array (spec/pmm.md's PMM-PAR-*, issue #191): a second cocotb
+# run, its own toplevel and build directory, folded into the combined `results.xml` the root
+# Makefile's `sim` target checks -- see `Makefile`'s default goal and `merge_junit.py`.
+#
+# RTL only: neither module is yet instantiated by `tt_um_rechefe_golem`, so there is no
+# gate-level netlist of this pairing to simulate.
+
+SIM ?= icarus
+FST ?= -fst
+TOPLEVEL_LANG ?= verilog
+SRC_DIR = $(PWD)/../src
+
+SIM_BUILD = sim_build/pmm_seq
+VERILOG_SOURCES = $(SRC_DIR)/golem.v $(PWD)/tb_pmm_seq.v
+TOPLEVEL = tb_pmm_seq
+
+COCOTB_TEST_MODULES = test_pmm_par_rtl
+
+include $(shell cocotb-config --makefiles)/Makefile.sim

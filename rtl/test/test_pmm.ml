@@ -10,6 +10,7 @@ open! Core
 open! Hardcaml
 module Pmm = Golem.Pmm
 module Sim = Cyclesim.With_interface (Pmm.I) (Pmm.O)
+module Circuit_pmm = Circuit.With_interface (Pmm.I) (Pmm.O)
 
 let create_sim () =
   let scope = Scope.create ~flatten_design:true () in
@@ -170,6 +171,106 @@ let%expect_test "PMM-LD-003: a rewrite under a running sequencer takes effect im
   let after = read sim ~s:0 ~w:1 in
   printf "before=%04x after=%04x\n" before after;
   [%expect {| before=0001 after=0002 |}]
+;;
+
+(* PMM-MEM-001 and PMM-MEM-002's Acceptance clauses are about the generated Verilog's own
+   structure, not its behaviour at the ports -- a 2048-bit storage count and the absence of a
+   flip-flop on the read path are both facts about what [golem_pmm] elaborates to, and
+   agents/verifier.md reads only module headers in src/*.v, never registers behind them (issue
+   #211). The two tests below check those facts on the circuit this file's own [Pmm.create]
+   elaborates, the same one [make rtl] writes to src/golem.v.
+
+   [registers_feeding signal] walks [signal]'s fan-in backward, collecting every register it
+   meets and *not* recursing past one once found. A register on the returned list is therefore
+   separated from [signal] by combinational logic only, and nothing on the walk to it -- the
+   mux and select nodes of [Pmm.instr_for] -- is itself a register: exactly the condition
+   PMM-MEM-002 states as "no flip-flop sits on any path ... to instr", applied with [signal]
+   itself as the output port and the returned registers standing in for "an instruction-memory
+   flip-flop's output". *)
+let registers_feeding signal =
+  let seen = Hash_set.create (module Int) in
+  let found = ref [] in
+  let rec walk signal =
+    let uid = Signal.Uid.to_int (Signal.uid signal) in
+    if not (Hash_set.mem seen uid)
+    then (
+      Hash_set.add seen uid;
+      if Signal.Type.is_reg signal
+      then found := signal :: !found
+      else List.iter (Signal.Type.Deps.to_list signal) ~f:walk)
+  in
+  walk signal;
+  !found
+;;
+
+let%expect_test "PMM-MEM-001: 2048 bits of instruction storage and no more, one 16-bit read \
+                 path per sequencer, one write path in all" =
+  let scope = Scope.create ~flatten_design:false () in
+  let circuit = Circuit_pmm.create_exn ~name:Pmm.module_name (Pmm.create scope) in
+  (* The storage count: every register the circuit's outputs depend on, counted once each. *)
+  let registers = Signal_graph.filter (Circuit.signal_graph circuit) ~f:Signal.Type.is_reg in
+  let widths = List.map registers ~f:Signal.width in
+  print_s
+    [%message
+      "storage"
+        ~register_count:(List.length registers : int)
+        ~total_bits:(List.sum (module Int) widths ~f:Fn.id : int)
+        ~every_register_is_16_bits:(List.for_all widths ~f:(fun w -> w = 16) : bool)];
+  [%expect
+    {|
+    (storage (register_count 128) (total_bits 2048)
+     (every_register_is_16_bits true))
+    |}];
+  (* One 16-bit read path per sequencer: exactly the four [instr_sN] output ports, 16 bits
+     each. *)
+  Circuit.outputs circuit
+  |> List.map ~f:(fun o -> List.hd_exn (Signal.names o), Signal.width o)
+  |> List.sort ~compare:[%compare: string * int]
+  |> [%sexp_of: (string * int) list]
+  |> print_s;
+  [%expect
+    {|
+    ((instr_s0 16) (instr_s1 16) (instr_s2 16) (instr_s3 16))
+    |}];
+  (* One write path in all: a single occurrence each of [pmem_waddr]/[pmem_wdata]/[pmem_we],
+     not duplicated per sequencer the way the read ports are. *)
+  Circuit.inputs circuit
+  |> List.filter_map ~f:(fun i ->
+    let name = List.hd_exn (Signal.names i) in
+    if String.is_prefix name ~prefix:"pmem_" then Some (name, Signal.width i) else None)
+  |> List.sort ~compare:[%compare: string * int]
+  |> [%sexp_of: (string * int) list]
+  |> print_s;
+  [%expect {| ((pmem_waddr 8) (pmem_wdata 16) (pmem_we 1)) |}]
+;;
+
+let%expect_test "PMM-MEM-002: no flip-flop sits on any path from pc, or from a memory \
+                 register's output, to instr" =
+  let scope = Scope.create ~flatten_design:false () in
+  let circuit = Circuit_pmm.create_exn ~name:Pmm.module_name (Pmm.create scope) in
+  Circuit.outputs circuit
+  |> List.map ~f:(fun port ->
+    let name = List.hd_exn (Signal.names port) in
+    let feeding = registers_feeding port in
+    ( name
+    , (if Signal.Type.is_reg port then "flip-flop" else "combinational")
+    , List.length feeding
+    , List.for_all feeding ~f:(fun r -> Signal.width r = 16) ))
+  |> List.sort ~compare:[%compare: string * string * int * bool]
+  |> List.iter ~f:(fun (name, driven_by, registers_behind_it, all_16_bits) ->
+    print_s
+      [%message
+        name
+          driven_by
+          ~registers_behind_it:(registers_behind_it : int)
+          ~all_16_bits:(all_16_bits : bool)]);
+  [%expect
+    {|
+    (instr_s0 combinational (registers_behind_it 32) (all_16_bits true))
+    (instr_s1 combinational (registers_behind_it 32) (all_16_bits true))
+    (instr_s2 combinational (registers_behind_it 32) (all_16_bits true))
+    (instr_s3 combinational (registers_behind_it 32) (all_16_bits true))
+    |}]
 ;;
 
 let%expect_test "PMM-RST-001: clear writes no word" =
