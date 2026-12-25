@@ -431,6 +431,71 @@ let%expect_test "write_cfg round-trips SIDE_WIDTH: a configured side-set is writ
   [%expect {| side_active=true side_domain=false side_data_bit0=true |}]
 ;;
 
+(* Issue #214 (SEQ-FIO-002, SEQ-FIO-003): a cocotb counterexample reported a non-blocking
+   PUSH/PULL that finally applies right after a long, [run]-interrupted delay/tick countdown
+   not asserting [rx_push]/[tx_pop], with [stall] and [pc] both reading correctly. [tx_pop] and
+   [rx_push] are combinational functions of [apply_edge] (itself a function of registers frozen
+   for the whole delay/tick/[run] = 0 countdown) and the current decode, so nothing in this
+   file's own history-dependence explains that shape; this fuzzes exactly those three
+   ingredients - a long randomised run of STALL_TICK ([tick_en] = 0), STALL_DELAY (the
+   outstanding delay) and [run] = 0 edges, ending on a non-blocking FIO transfer with a fluctuating
+   [tx_empty]/[rx_full] - and finds no counterexample over 200 trials x 150 edges each. *)
+let%expect_test "SEQ-FIO-002/SEQ-FIO-003: a non-blocking FIO transfer that applies always \
+                  asserts its strobe, even right after a long run-interrupted delay/tick \
+                  countdown" =
+  let violations = ref [] in
+  for trial = 0 to 199 do
+    let rng = Random.State.make [| trial |] in
+    let sim = create_sim () in
+    reset sim;
+    let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+    i.tx_data := b 32 0xABCD;
+    (* A 32-word program: slot 0 random non-FIO instr with a random delay; every other slot
+       a non-blocking, unconditional FIO transfer (dir alternates PUSH/PULL), so whichever
+       word PC is holding on, re-fetching it is always well-defined. *)
+    let words =
+      Array.init 32 ~f:(fun idx ->
+        if idx = 0
+        then (
+          let delay = Random.State.int rng 28 in
+          let imm = Random.State.int rng 32 in
+          set_ ~dst:2 ~delay ~imm ())
+        else fio ~dir:(idx % 2) ~ifx:0 ~block:0 ())
+    in
+    let prog pc = words.(pc) in
+    for edge = 1 to 150 do
+      i.tick_en := (if Random.State.int rng 4 = 0 then Bits.gnd else Bits.vdd);
+      i.run := (if Random.State.int rng 6 = 0 then Bits.gnd else Bits.vdd);
+      i.tx_empty := (if Random.State.int rng 3 = 0 then Bits.vdd else Bits.gnd);
+      i.rx_full := (if Random.State.int rng 3 = 0 then Bits.vdd else Bits.gnd);
+      let tx_empty_now = Bits.to_bool !(i.tx_empty) in
+      let rx_full_now = Bits.to_bool !(i.rx_full) in
+      let cur_pc = pc sim in
+      i.instr := b 16 (prog cur_pc);
+      Cyclesim.cycle sim;
+      let o = before_of sim in
+      let applied = pc sim <> cur_pc in
+      let is_pull = cur_pc <> 0 && cur_pc % 2 = 1 in
+      let is_push = cur_pc <> 0 && cur_pc % 2 = 0 in
+      if applied && is_pull && (not tx_empty_now) && not (Bits.to_bool !(o.tx_pop))
+      then violations := (trial, edge, `Pull, cur_pc) :: !violations;
+      if applied && is_push && (not rx_full_now) && not (Bits.to_bool !(o.rx_push))
+      then violations := (trial, edge, `Push, cur_pc) :: !violations
+    done
+  done;
+  printf "violations=%d\n" (List.length !violations);
+  List.iteri (List.rev !violations) ~f:(fun idx (trial, edge, kind, pc) ->
+    if idx < 5
+    then
+      printf
+        "  trial=%d edge=%d kind=%s pc=%d\n"
+        trial
+        edge
+        (match kind with `Pull -> "pull" | `Push -> "push")
+        pc);
+  [%expect {| violations=0 |}]
+;;
+
 let%expect_test "SEQ-RST-001/SEQ-RST-006/SEQ-EXE-001/SEQ-EXE-005: pc applies the first \
                   instruction at the edge run rises alongside clear falling" =
   (* Issue #174's repro, driven edge by edge rather than through [reset]/[run]: [clear] = 1 at

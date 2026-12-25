@@ -85,6 +85,82 @@ let pull ~field58 = (4 lsl 13) lor ((field58 land 0x1f) lsl 8) lor (1 lsl 7) lor
 (* [OUT dst, n], SEQ-OUT-001: opcode 3'd3. *)
 let out ~field58 ~dst ~n = (3 lsl 13) lor ((field58 land 0x1f) lsl 8) lor (dst lsl 5) lor n
 
+(* [FIO], SEQ-FIO-001: opcode 3'd4, non-blocking, unconditional. *)
+let fio_nb ~dir = (4 lsl 13) lor (dir lsl 7)
+
+(* Issue #214 (SEQ-FIO-002, SEQ-FIO-003), array-level companion to test_seq_core.ml's fuzz:
+   the reported counterexample came from golem_seq_array with three other sequencers also
+   running, so this repeats the same long-run-interrupted-delay/tick-countdown probe on
+   sequencer 2 alone while 0, 1 and 3 run unrelated random traffic (instructions, [run],
+   occasional [srst]) that reaches sequencer 2 only through the shared [irq_flags]/
+   [input_space] wires - neither of which this module's FIO strobes read. No counterexample
+   over 100 trials x 150 edges. *)
+let%expect_test "SEQ-FIO-002/SEQ-FIO-003: sequencer 2's non-blocking FIO strobe holds under \
+                  concurrent s0/s1/s3 activity" =
+  let violations = ref [] in
+  for trial = 0 to 99 do
+    let rng = Random.State.make [| trial |] in
+    let sim = create_sim () in
+    reset sim;
+    let i : _ Seq_array.I.t = Cyclesim.inputs sim in
+    i.run_s0 := Bits.vdd;
+    i.run_s1 := Bits.vdd;
+    i.run_s2 := Bits.vdd;
+    i.run_s3 := Bits.vdd;
+    i.tx_data_s2 := b 32 0xABCD;
+    let words =
+      Array.init 32 ~f:(fun idx ->
+        if idx = 0
+        then (
+          let delay = Random.State.int rng 28 in
+          let imm = Random.State.int rng 32 in
+          set_ ~dst:2 ~imm lor (delay lsl 8))
+        else fio_nb ~dir:(idx % 2))
+    in
+    let prog2 pc = words.(pc) in
+    let pc_s2 () = Bits.to_int !((Cyclesim.outputs ~clock_edge:After sim).pc_s2) in
+    for edge = 1 to 150 do
+      i.tick_en_s2 := (if Random.State.int rng 4 = 0 then Bits.gnd else Bits.vdd);
+      i.run_s2 := (if Random.State.int rng 6 = 0 then Bits.gnd else Bits.vdd);
+      i.tx_empty_s2 := (if Random.State.int rng 3 = 0 then Bits.vdd else Bits.gnd);
+      i.rx_full_s2 := (if Random.State.int rng 3 = 0 then Bits.vdd else Bits.gnd);
+      let tx_empty_now = Bits.to_bool !(i.tx_empty_s2) in
+      let rx_full_now = Bits.to_bool !(i.rx_full_s2) in
+      (* Other three sequencers: unrelated random traffic, including occasional srst/cfg
+         writes and IRQ sets, so irq_flags/input_space churn alongside s2's own trace. *)
+      i.instr_s0 := b 16 (Random.State.int rng 0x10000);
+      i.instr_s1 := b 16 (Random.State.int rng 0x10000);
+      i.instr_s3 := b 16 (Random.State.int rng 0x10000);
+      i.run_s0 := (if Random.State.int rng 5 = 0 then Bits.gnd else Bits.vdd);
+      i.run_s1 := (if Random.State.int rng 5 = 0 then Bits.gnd else Bits.vdd);
+      i.run_s3 := (if Random.State.int rng 5 = 0 then Bits.gnd else Bits.vdd);
+      i.srst_s0 := (if Random.State.int rng 20 = 0 then Bits.vdd else Bits.gnd);
+      let cur_pc = pc_s2 () in
+      i.instr_s2 := b 16 (prog2 cur_pc);
+      Cyclesim.cycle sim;
+      let o : _ Seq_array.O.t = Cyclesim.outputs ~clock_edge:Before sim in
+      let applied = pc_s2 () <> cur_pc in
+      let is_pull = cur_pc <> 0 && cur_pc % 2 = 1 in
+      let is_push = cur_pc <> 0 && cur_pc % 2 = 0 in
+      if applied && is_pull && (not tx_empty_now) && not (Bits.to_bool !(o.tx_pop_s2))
+      then violations := (trial, edge, `Pull, cur_pc) :: !violations;
+      if applied && is_push && (not rx_full_now) && not (Bits.to_bool !(o.rx_push_s2))
+      then violations := (trial, edge, `Push, cur_pc) :: !violations
+    done
+  done;
+  printf "violations=%d\n" (List.length !violations);
+  List.iteri (List.rev !violations) ~f:(fun idx (trial, edge, kind, pc) ->
+    if idx < 5
+    then
+      printf
+        "  trial=%d edge=%d kind=%s pc=%d\n"
+        trial
+        edge
+        (match kind with `Pull -> "pull" | `Push -> "push")
+        pc);
+  [%expect {| violations=0 |}]
+;;
+
 let%expect_test "SEQ-PIN-005: side-set beats the instruction's own OUT group on a shared pin" =
   let sim = create_sim () in
   reset sim;
