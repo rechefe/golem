@@ -19379,23 +19379,23 @@ module golem_hst (
     wire _373;
     wire _379;
     reg attn_0;
+    wire _831;
+    wire _830;
     wire _829;
     wire _828;
     wire _827;
     wire _826;
     wire _825;
-    wire _824;
-    wire _823;
-    wire _815;
-    wire [31:0] _816;
-    wire _813;
-    wire [31:0] _817;
-    wire _811;
+    wire _817;
     wire [31:0] _818;
-    wire [7:0] _819;
+    wire _815;
+    wire [31:0] _819;
+    wire _813;
+    wire [31:0] _820;
+    wire [7:0] _821;
+    wire [7:0] _810;
+    wire [7:0] _809;
     wire [7:0] _808;
-    wire [7:0] _807;
-    wire [7:0] _806;
     wire [31:0] _431;
     wire [31:0] _29;
     wire [31:0] _433;
@@ -19413,14 +19413,14 @@ module golem_hst (
     wire [31:0] _475;
     wire [31:0] _39;
     reg [31:0] _474;
-    wire _801;
-    wire [31:0] _802;
-    wire _799;
-    wire [31:0] _803;
-    wire _797;
+    wire _803;
     wire [31:0] _804;
-    wire [7:0] _805;
-    reg [7:0] _809;
+    wire _801;
+    wire [31:0] _805;
+    wire _799;
+    wire [31:0] _806;
+    wire [7:0] _807;
+    reg [7:0] _811;
     wire _466;
     wire _463;
     wire _464;
@@ -19445,10 +19445,10 @@ module golem_hst (
     wire capture_0;
     wire _426;
     reg capture_prev_0;
-    wire _793;
-    wire _794;
     wire _795;
-    wire [7:0] _820;
+    wire _796;
+    wire _797;
+    wire [7:0] _822;
     wire [7:0] _488;
     wire [7:0] _489;
     wire [6:0] _485;
@@ -19644,9 +19644,9 @@ module golem_hst (
     wire [7:0] _99;
     reg [7:0] read_byte;
     reg commit_prev;
-    wire [7:0] _792;
-    wire _789;
-    wire _790;
+    wire [7:0] _794;
+    wire _791;
+    wire _792;
     wire [6:0] _145;
     wire [6:0] _406;
     wire [6:0] _403;
@@ -19671,14 +19671,14 @@ module golem_hst (
     wire [6:0] _761;
     wire [6:0] _100;
     reg [6:0] addr;
-    wire _786;
-    wire _787;
-    wire _791;
-    wire [7:0] _821;
-    wire _822;
-    wire [2:0] _783;
+    wire _788;
+    wire _789;
+    wire _793;
+    wire [7:0] _823;
+    wire _824;
+    wire [2:0] _785;
     wire [2:0] out_bitpos;
-    reg _830;
+    reg _832;
     wire _102;
     wire [7:0] _762;
     wire [7:0] _763;
@@ -19693,8 +19693,8 @@ module golem_hst (
     wire _766;
     wire _104;
     reg dir;
-    wire _781;
-    wire _776;
+    wire _783;
+    wire _774;
     wire [2:0] _130;
     wire [2:0] _767;
     wire [2:0] _768;
@@ -19705,20 +19705,20 @@ module golem_hst (
     reg [2:0] bitcnt;
     wire _133;
     wire commit_now;
-    wire _777;
+    wire _775;
     reg sck_prev;
     wire _127;
     wire _107;
-    wire _109;
-    wire gnd;
-    wire _774;
-    wire _775;
-    wire _110;
-    reg link_live;
     wire _117;
     wire _122;
     wire _123;
     wire is_sample;
+    wire _776;
+    wire _777;
+    wire _108;
+    reg is_cmd;
+    wire _110;
+    wire gnd;
     wire _778;
     wire _166;
     wire vdd;
@@ -19727,11 +19727,13 @@ module golem_hst (
     wire transfer_start;
     wire _779;
     wire _113;
-    reg is_cmd;
-    wire _115;
+    reg link_live;
     wire _780;
+    wire _115;
+    wire _781;
+    wire _782;
     wire force_zero;
-    wire _831;
+    wire _833;
     reg miso_0;
     assign _160 = 3'b100;
     assign _159 = pmem_ptr_reg[7:5];
@@ -19755,7 +19757,7 @@ module golem_hst (
     assign _185 = transfer_start ? pmem_hi_byte : _184;
     assign _2 = _185;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             pmem_hi_byte <= _169;
         else
             pmem_hi_byte <= _2;
@@ -19819,7 +19821,7 @@ module golem_hst (
     assign _253 = transfer_start ? tx_byte2 : _252;
     assign _13 = _253;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             tx_byte2 <= _169;
         else
             tx_byte2 <= _13;
@@ -19838,7 +19840,7 @@ module golem_hst (
     assign _271 = transfer_start ? tx_byte1 : _270;
     assign _14 = _271;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             tx_byte1 <= _169;
         else
             tx_byte1 <= _14;
@@ -19857,7 +19859,7 @@ module golem_hst (
     assign _289 = transfer_start ? tx_byte0 : _288;
     assign _15 = _289;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             tx_byte0 <= _169;
         else
             tx_byte0 <= _15;
@@ -19932,34 +19934,34 @@ module golem_hst (
     assign _373 = _367 | _372;
     assign _379 = _373 | _378;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             attn_0 <= _381;
         else
             attn_0 <= _379;
     end
-    assign _829 = _821[7:7];
-    assign _828 = _821[6:6];
-    assign _827 = _821[5:5];
-    assign _826 = _821[4:4];
-    assign _825 = _821[3:3];
-    assign _824 = _821[2:2];
-    assign _823 = _821[1:1];
-    assign _815 = addr == _194;
-    assign _816 = _815 ? _35 : _38;
-    assign _813 = addr == _200;
-    assign _817 = _813 ? _32 : _816;
-    assign _811 = addr == _206;
-    assign _818 = _811 ? _29 : _817;
-    assign _819 = _818[31:24];
-    assign _808 = _804[7:0];
-    assign _807 = _804[15:8];
-    assign _806 = _804[23:16];
+    assign _831 = _823[7:7];
+    assign _830 = _823[6:6];
+    assign _829 = _823[5:5];
+    assign _828 = _823[4:4];
+    assign _827 = _823[3:3];
+    assign _826 = _823[2:2];
+    assign _825 = _823[1:1];
+    assign _817 = addr == _194;
+    assign _818 = _817 ? _35 : _38;
+    assign _815 = addr == _200;
+    assign _819 = _815 ? _32 : _818;
+    assign _813 = addr == _206;
+    assign _820 = _813 ? _29 : _819;
+    assign _821 = _820[31:24];
+    assign _810 = _806[7:0];
+    assign _809 = _806[15:8];
+    assign _808 = _806[23:16];
     assign _431 = 32'b00000000000000000000000000000000;
     assign _29 = host_rx_data_s0;
     assign _433 = capture_prev_0 ? _29 : _432;
     assign _30 = _433;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             _432 <= _431;
         else
             _432 <= _30;
@@ -19968,7 +19970,7 @@ module golem_hst (
     assign _447 = capture_prev_1 ? _32 : _446;
     assign _33 = _447;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             _446 <= _431;
         else
             _446 <= _33;
@@ -19977,7 +19979,7 @@ module golem_hst (
     assign _461 = capture_prev_2 ? _35 : _460;
     assign _36 = _461;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             _460 <= _431;
         else
             _460 <= _36;
@@ -19986,28 +19988,28 @@ module golem_hst (
     assign _475 = capture_prev_3 ? _38 : _474;
     assign _39 = _475;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             _474 <= _431;
         else
             _474 <= _39;
     end
-    assign _801 = addr == _194;
-    assign _802 = _801 ? _460 : _474;
-    assign _799 = addr == _200;
-    assign _803 = _799 ? _446 : _802;
-    assign _797 = addr == _206;
-    assign _804 = _797 ? _432 : _803;
-    assign _805 = _804[31:24];
+    assign _803 = addr == _194;
+    assign _804 = _803 ? _460 : _474;
+    assign _801 = addr == _200;
+    assign _805 = _801 ? _446 : _804;
+    assign _799 = addr == _206;
+    assign _806 = _799 ? _432 : _805;
+    assign _807 = _806[31:24];
     always @* begin
         case (win_idx)
         0:
-            _809 <= _805;
+            _811 <= _807;
         1:
-            _809 <= _806;
+            _811 <= _808;
         2:
-            _809 <= _807;
+            _811 <= _809;
         default:
-            _809 <= _808;
+            _811 <= _810;
         endcase
     end
     assign _466 = _422 == _173;
@@ -20016,7 +20018,7 @@ module golem_hst (
     assign capture_3 = _464 & _466;
     assign _468 = capture_3 & commit_now;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             capture_prev_3 <= _381;
         else
             capture_prev_3 <= _468;
@@ -20027,7 +20029,7 @@ module golem_hst (
     assign capture_2 = _450 & _452;
     assign _454 = capture_2 & commit_now;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             capture_prev_2 <= _381;
         else
             capture_prev_2 <= _454;
@@ -20038,7 +20040,7 @@ module golem_hst (
     assign capture_1 = _436 & _438;
     assign _440 = capture_1 & commit_now;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             capture_prev_1 <= _381;
         else
             capture_prev_1 <= _440;
@@ -20049,15 +20051,15 @@ module golem_hst (
     assign capture_0 = _410 & _424;
     assign _426 = capture_0 & commit_now;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             capture_prev_0 <= _381;
         else
             capture_prev_0 <= _426;
     end
-    assign _793 = capture_prev_0 | capture_prev_1;
-    assign _794 = _793 | capture_prev_2;
-    assign _795 = _794 | capture_prev_3;
-    assign _820 = _795 ? _819 : _809;
+    assign _795 = capture_prev_0 | capture_prev_1;
+    assign _796 = _795 | capture_prev_2;
+    assign _797 = _796 | capture_prev_3;
+    assign _822 = _797 ? _821 : _811;
     assign _488 = 8'b00000001;
     assign _489 = pmem_ptr_reg + _488;
     assign _485 = 7'b1110000;
@@ -20076,7 +20078,7 @@ module golem_hst (
     assign _479 = transfer_start ? _173 : _477;
     assign _40 = _479;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             win_idx <= _173;
         else
             win_idx <= _40;
@@ -20091,7 +20093,7 @@ module golem_hst (
     assign _494 = transfer_start ? pmem_ptr_reg : _493;
     assign _41 = _494;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             pmem_ptr_reg <= _169;
         else
             pmem_ptr_reg <= _41;
@@ -20113,7 +20115,7 @@ module golem_hst (
     assign _501 = transfer_start ? attn_mask_reg : _500;
     assign _42 = _501;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             attn_mask_reg <= _169;
         else
             attn_mask_reg <= _42;
@@ -20138,7 +20140,7 @@ module golem_hst (
     assign _523 = _516 ? vdd : _522;
     assign _43 = _523;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             _356 <= _381;
         else
             _356 <= _43;
@@ -20166,7 +20168,7 @@ module golem_hst (
     assign _549 = _542 ? vdd : _548;
     assign _44 = _549;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             _364 <= _381;
         else
             _364 <= _44;
@@ -20194,7 +20196,7 @@ module golem_hst (
     assign _571 = _564 ? vdd : _570;
     assign _53 = _571;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             _370 <= _381;
         else
             _370 <= _53;
@@ -20209,7 +20211,7 @@ module golem_hst (
     assign _581 = _574 ? vdd : _580;
     assign _54 = _581;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             _376 <= _381;
         else
             _376 <= _54;
@@ -20231,7 +20233,7 @@ module golem_hst (
     assign _589 = transfer_start ? srst_reg : _588;
     assign _57 = _589;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             srst_reg <= _294;
         else
             srst_reg <= _57;
@@ -20252,7 +20254,7 @@ module golem_hst (
     assign _597 = transfer_start ? run_reg : _596;
     assign _58 = _597;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             run_reg <= _294;
         else
             run_reg <= _58;
@@ -20595,20 +20597,20 @@ module golem_hst (
     assign _758 = commit_prev ? live_byte : read_byte;
     assign _99 = _758;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             read_byte <= _169;
         else
             read_byte <= _99;
     end
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             commit_prev <= _381;
         else
             commit_prev <= commit_now;
     end
-    assign _792 = commit_prev ? live_byte : read_byte;
-    assign _789 = _188 < addr;
-    assign _790 = ~ _789;
+    assign _794 = commit_prev ? live_byte : read_byte;
+    assign _791 = _188 < addr;
+    assign _792 = ~ _791;
     assign _145 = 7'b0000000;
     assign _406 = new_shift[6:0];
     assign _403 = 7'b0000001;
@@ -20633,36 +20635,36 @@ module golem_hst (
     assign _761 = transfer_start ? addr : _760;
     assign _100 = _761;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             addr <= _145;
         else
             addr <= _100;
     end
-    assign _786 = addr < _206;
-    assign _787 = ~ _786;
-    assign _791 = _787 & _790;
-    assign _821 = _791 ? _820 : _792;
-    assign _822 = _821[0:0];
-    assign _783 = 3'b111;
-    assign out_bitpos = _783 - bitcnt;
+    assign _788 = addr < _206;
+    assign _789 = ~ _788;
+    assign _793 = _789 & _792;
+    assign _823 = _793 ? _822 : _794;
+    assign _824 = _823[0:0];
+    assign _785 = 3'b111;
+    assign out_bitpos = _785 - bitcnt;
     always @* begin
         case (out_bitpos)
         0:
-            _830 <= _822;
+            _832 <= _824;
         1:
-            _830 <= _823;
+            _832 <= _825;
         2:
-            _830 <= _824;
+            _832 <= _826;
         3:
-            _830 <= _825;
+            _832 <= _827;
         4:
-            _830 <= _826;
+            _832 <= _828;
         5:
-            _830 <= _827;
+            _832 <= _829;
         6:
-            _830 <= _828;
+            _832 <= _830;
         default:
-            _830 <= _829;
+            _832 <= _831;
         endcase
     end
     assign _102 = mosi;
@@ -20670,7 +20672,7 @@ module golem_hst (
     assign _763 = transfer_start ? shift : _762;
     assign _103 = _763;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             shift <= _169;
         else
             shift <= _103;
@@ -20685,13 +20687,13 @@ module golem_hst (
     assign _766 = transfer_start ? dir : _765;
     assign _104 = _766;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             dir <= _381;
         else
             dir <= _104;
     end
-    assign _781 = ~ dir;
-    assign _776 = is_cmd ? gnd : is_cmd;
+    assign _783 = ~ dir;
+    assign _774 = is_cmd ? gnd : is_cmd;
     assign _130 = 3'b000;
     assign _767 = 3'b001;
     assign _768 = bitcnt + _767;
@@ -20700,38 +20702,38 @@ module golem_hst (
     assign _773 = transfer_start ? _130 : _771;
     assign _105 = _773;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             bitcnt <= _130;
         else
             bitcnt <= _105;
     end
-    assign _133 = bitcnt == _783;
+    assign _133 = bitcnt == _785;
     assign commit_now = is_sample & _133;
-    assign _777 = commit_now ? _776 : is_cmd;
+    assign _775 = commit_now ? _774 : is_cmd;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             sck_prev <= _381;
         else
             sck_prev <= _107;
     end
     assign _127 = ~ sck_prev;
     assign _107 = sck;
-    assign _109 = clear;
-    assign gnd = 1'b0;
-    assign _774 = _115 ? gnd : link_live;
-    assign _775 = transfer_start ? vdd : _774;
-    assign _110 = _775;
-    always @(posedge _112) begin
-        if (_109)
-            link_live <= _381;
-        else
-            link_live <= _110;
-    end
     assign _117 = ~ _115;
     assign _122 = _117 & link_live;
     assign _123 = _122 & _107;
     assign is_sample = _123 & _127;
-    assign _778 = is_sample ? _777 : is_cmd;
+    assign _776 = is_sample ? _775 : is_cmd;
+    assign _777 = transfer_start ? vdd : _776;
+    assign _108 = _777;
+    always @(posedge _112) begin
+        if (_110)
+            is_cmd <= vdd;
+        else
+            is_cmd <= _108;
+    end
+    assign _110 = clear;
+    assign gnd = 1'b0;
+    assign _778 = _115 ? gnd : link_live;
     assign _166 = ~ _115;
     assign vdd = 1'b1;
     assign _112 = clock;
@@ -20742,20 +20744,22 @@ module golem_hst (
     assign _779 = transfer_start ? vdd : _778;
     assign _113 = _779;
     always @(posedge _112) begin
-        if (_109)
-            is_cmd <= vdd;
+        if (_110)
+            link_live <= _381;
         else
-            is_cmd <= _113;
+            link_live <= _113;
     end
+    assign _780 = ~ link_live;
     assign _115 = csn;
-    assign _780 = _115 | is_cmd;
-    assign force_zero = _780 | _781;
-    assign _831 = force_zero ? gnd : _830;
+    assign _781 = _115 | _780;
+    assign _782 = _781 | is_cmd;
+    assign force_zero = _782 | _783;
+    assign _833 = force_zero ? gnd : _832;
     always @(posedge _112) begin
-        if (_109)
+        if (_110)
             miso_0 <= _381;
         else
-            miso_0 <= _831;
+            miso_0 <= _833;
     end
     assign miso = miso_0;
     assign attn = attn_0;

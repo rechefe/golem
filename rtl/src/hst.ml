@@ -460,7 +460,11 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
       (mux2 commit_prev live_byte read_byte.value)
   in
   let selected_bit = dyn_bit8 selected_byte out_bitpos in
-  let force_zero = (i.csn |: is_cmd.value |: ~:(dir.value)) -- "force_zero" in
+  (* HST-RDL-002: [link_live] is still 0 in the first cycle with [csn] = 0, when [is_cmd] and
+     [dir] still hold the previous transfer's values. *)
+  let force_zero =
+    (i.csn |: ~:link_live |: is_cmd.value |: ~:(dir.value)) -- "force_zero"
+  in
   let out_bit_value = mux2 force_zero gnd selected_bit in
   let miso = reg spec out_bit_value -- "miso" in
   let attn_comb =
