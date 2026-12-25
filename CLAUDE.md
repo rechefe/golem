@@ -96,13 +96,13 @@ gh pr checks <n> --json name,bucket --jq '.[] | select(.name != "reviewer")'
 
 Judge that read by the buckets it prints, not by its exit status: it exits 8 while any check is
 pending, the `reviewer` context included. A non-draft PR has `ci`'s three jobs plus `docs`; a
-draft has `docs` alone, the other three skipping drafts. On green, `--watch` may return 0 or may
-not return at all: `rework.yaml` posts a `pending` / `Review queued` `reviewer` marker seconds
-after `ci` reports success, so whether `--watch` sees it is a race with its next poll, and once
-the marker is there neither `--watch` nor `--required` returns until the review round ends
-(measured on PR #215, 2026-12-25). Ignore the hint `gh pr create` prints about `gh event
+draft has `docs` alone, the other three skipping drafts. On green, expect exit 124 and not 0:
+`rework.yaml` posts a `pending` / `Review queued` `reviewer` marker seconds after `ci` reports
+success — inside one 20 s poll in run 51769457351 — and once it is there neither
+`--watch` nor `--required` returns until the review round ends (also seen on PR #215). `--watch`
+returns 0 only if it polls in that gap. Ignore the hint `gh pr create` prints about `gh event
 listen`: event subscriptions are not enabled for this account, and the call fails with HTTP 403
-(also measured 2026-12-25).
+(all measured 2026-12-25).
 
 ## Continuing a branch you did not cut
 
