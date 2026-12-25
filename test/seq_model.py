@@ -478,11 +478,15 @@ class SeqBlock:
                 new_flags[k] = 0
         self.irq_flags = new_flags
         self.chain0, self.chain1 = new_chain0, new_chain1
-        if cfg_write is not None:
-            cfg_write(self)  # SEQ-PIN-010: captured at this edge, selected from here on.
         self._apply_pmem_write(pmem_waddr, pmem_we, pmem_wdata)
 
-        return self._outputs(
+        # `_outputs` reads `self.pin_cfg` (`OD`/`OINV`) to compute `pin_out` from the raw
+        # `pin_value` register it holds between writes (`SEQ-PIN-012`); that register's read
+        # is this edge's, so it has to run against the *old* `pin_cfg`, before `cfg_write`
+        # mutates it, the same edge `e` a write lands is the edge `SEQ-PIN-010`'s rule starts
+        # the *new* value from -- "the first reader to see [it] is ... applied at edge e + 1",
+        # one edge later than this call's own outputs.
+        outputs = self._outputs(
             [self.state[s].pc for s in range(N)], stall,
             [1 if fx[s].tx_pop else 0 for s in range(N)],
             [1 if fx[s].rx_push else 0 for s in range(N)],
@@ -490,6 +494,9 @@ class SeqBlock:
             [fx[s].maccfg_data for s in range(N)],
             [1 if fx[s].maccfg_we else 0 for s in range(N)],
         )
+        if cfg_write is not None:
+            cfg_write(self)  # SEQ-PIN-010: captured at this edge, selected from here on.
+        return outputs
 
     # -- first-tick-edge actions (side-set, IRQ wait's flag write) ----------
 
