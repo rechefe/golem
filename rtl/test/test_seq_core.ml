@@ -233,15 +233,17 @@ let%expect_test "SEQ-FIO-002: PUSH noblock on a full RX FIFO strobes rx_push any
   let sim = create_sim () in
   reset sim;
   let i : _ Seq_core.I.t = Cyclesim.inputs sim in
-  (* IN_WIDTH = 8, every other field 0 - AUTOPUSH off, so nothing automatic touches ISR here.
-     IN pins, 8 twice then leaves ISR = 0xA5A50000 and isc = 16 (ISR_DIR = 0 shifts right, so
-     the bytes land at the top: SEQ-IN-001, SEQ-REG-004). *)
-  write_cfg sim (8 lsl Seq_core.Cfg.in_width_lo);
+  (* IN_WIDTH = 8, PUSH_THRESH = 8, every other field 0 - AUTOPUSH off, so nothing automatic
+     touches ISR here. Four IN pins, 8 (ISR_DIR = 0 shifts right, so the bytes land at the top:
+     SEQ-IN-001, SEQ-REG-004) leave ISR = 0xA5A5A5A5 - nonzero in its low 16 bits too, unlike
+     two INs' 0xA5A50000, so the readback below can actually tell "cleared" from "held" - and
+     isc = 32. *)
+  write_cfg sim ((8 lsl Seq_core.Cfg.in_width_lo) lor (8 lsl Seq_core.Cfg.push_thresh_lo));
   i.input_space := b 16 0xA5;
-  i.instr := b 16 (enc ~op:op_in ~delay:0 ~operand:8);
-  Cyclesim.cycle sim;
-  i.instr := b 16 (enc ~op:op_in ~delay:0 ~operand:8);
-  Cyclesim.cycle sim;
+  for _ = 1 to 4 do
+    i.instr := b 16 (enc ~op:op_in ~delay:0 ~operand:8);
+    Cyclesim.cycle sim
+  done;
   (* PUSH noblock with the RX FIFO full: SEQ-FIO-002's [block] = 0 clause applies the
      instruction, rx_push marks the attempt, rx_data is driven from ISR, and ISR/isc still go
      to 0 (SEQ-REG-004). stall is 0000 - it does not block. *)
@@ -256,15 +258,23 @@ let%expect_test "SEQ-FIO-002: PUSH noblock on a full RX FIFO strobes rx_push any
     (Bits.to_string !(o.stall))
     (pc sim);
   (* ISR is read back through a MOV pins, isr (own_data is its low 16 bits): 0 only if the
-     refused PUSH still cleared it. *)
+     refused PUSH still cleared it - now falsifiable, since ISR's low 16 bits are 0xA5A5 if it
+     held instead. *)
   i.rx_full := Bits.gnd;
   i.instr := b 16 (mov ~dst:0 ~mov_op:0 ~src:3 ());
   Cyclesim.cycle sim;
   printf "isr_readback=0x%x\n" (Bits.to_int !((before_of sim).own_data));
+  (* isc has no MOV source to read it back through, so it is read back via SEQ-FIO-004
+     governance instead: a PUSH iffull noblock strobes rx_push iff isc is still >= PUSH_THRESH
+     = 8, i.e. iff the refused PUSH above did not clear it. *)
+  i.instr := b 16 (fio ~dir:0 ~ifx:1 ~block:0 ());
+  Cyclesim.cycle sim;
+  printf "iffull_push_rx_push=%b\n" (Bits.to_bool !((before_of sim).rx_push));
   [%expect
     {|
-    rx_push=true rx_data=0xa5a50000 stall=0000 pc=3
+    rx_push=true rx_data=0xa5a5a5a5 stall=0000 pc=5
     isr_readback=0x0
+    iffull_push_rx_push=false
     |}]
 ;;
 
