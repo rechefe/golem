@@ -98,7 +98,7 @@ sequencer's copy; `s` is the sequencer index, `0` to `N-1`.
 | `tx_level` | out | 4 | `HST-*` | *Per sequencer.* Words in the TX FIFO, saturating at 15 (`HST-STA-002`). |
 | `rx_level` | out | 4 | `HST-*` | *Per sequencer.* Words in the RX FIFO, saturating at 15. |
 | `fifo_err` | out | 4 | `HST-*` | *Per sequencer.* The four sticky error bits (`HST-STA-003`). |
-| `fifo_err_clr` | in | 4 | `HST-*` | *Per sequencer.* 1 at the edge at which the host clears one. |
+| `fifo_err_clr` | in | 4 | `HST-*` | *Per sequencer.* 1 at the edge at which the host's write clears one; the bit reads 0 at the edge after it (`FIF-ERR-005`). |
 | `host_tx_data` | in | 32 | `HST-*` | The word a `TXD<s>` window write presents, **shared** by every sequencer (`HST-FIO-001`). |
 | `host_tx_push` | in | 1 | `HST-*` | *Per sequencer.* 1 at the edge at which that word is pushed. |
 | `host_rx_data` | out | 32 | `HST-*` | *Per sequencer.* The word at the head of the RX FIFO (`FIF-RXQ-003`). |
@@ -559,21 +559,55 @@ sets the bit exactly once, at the second read's pop.
 ### FIF-ERR-005 — A sticky bit holds until the host clears it, and the set wins
 
 **Statement**: each of the four bits of `fifo_err[s]` is a flip-flop of this block with exactly
-three writers. Bit `k` becomes 1 at any edge at which its own condition (`FIF-ERR-001` …
-`FIF-ERR-004`) holds; it becomes 0 at an edge at which `fifo_err_clr[s][k]` = 1 is sampled
-(`HST-STA-003`); and `clear` puts it at 0 (`FIF-RST-002`). Where the condition and the host's clear
-fall at one edge the bit becomes **1** — the set wins, as it does for the IRQ flags
-(`SEQ-IRQ-004`) and for `ATTN_CAUSE` (`HST-ATN-001`) — and where `clear = 1` is sampled at that
-edge it becomes 0, `clear` outranking both. At every other edge the bit holds its value, so a
-condition that held at one edge only stays reported until the host clears it. A read of `SERR<s>`
-clears nothing (`HST-STA-003`).
+three writers, and each of the three writes *at* an edge and is read from the edge after it. Where
+bit `k`'s own condition (`FIF-ERR-001` … `FIF-ERR-004`) holds at edge `e`, `fifo_err[s][k]` = 1 at
+edge `e+1`. Where `fifo_err_clr[s][k]` = 1 is sampled at edge `e` (`HST-STA-003`),
+`fifo_err[s][k]` = 0 at edge `e+1`. Where those two fall at one edge `e`, `fifo_err[s][k]` = 1 at
+edge `e+1` — the set wins, as it does for the IRQ flags (`SEQ-IRQ-004`) and for `ATTN_CAUSE`
+(`HST-ATN-001`). Where `clear = 1` is sampled at edge `e`, `fifo_err[s][k]` = 0 at edge `e+1`
+whichever of the other two wrote there, `clear` outranking both (`FIF-RST-002`, which states the
+window that follows). At every other edge `e`, `fifo_err[s][k]` at edge `e+1` is its value at edge
+`e`, so a condition that held at one edge only stays reported until the host clears it; and at edge
+`e` itself the bit is still whatever it carried before any of the three wrote there, a set at that
+edge and a clear at that edge alike. A read of `SERR<s>` clears nothing (`HST-STA-003`).
 
-**Acceptance**: a cocotb test sets bit 2 of `fifo_err[1]`, reads `SERR<1>` twice with no write
-between and gets `0x04` both times, writes `0x04` and reads `0x00`; a write of `0x08` leaves bit 2
-standing; a write of `0x04` placed so that its byte-commit edge is the same edge as a discarding
-`push noblock` leaves the bit 1, and a second read after a second write with no further push
-returns 0; and a `clear` sampled at the edge of a discarding push leaves `fifo_err[1]` = `4'b0000`
-at the edge after it.
+**Acceptance**: a cocotb test sets bit 2 of `fifo_err[1]` with a discarding `push noblock` whose
+write edge is `e`, after which `fifo_err[1]` = `4'b0000` at edge `e` and `4'b0100` at edge `e+1`;
+it reads `SERR<1>` twice with no write between and gets `0x04` both times; it writes `0x04` with
+byte-commit edge `E`, where bit 2 is 1 at edge `E` and 0 at edge `E+1` and a read after it returns
+`0x00`; a write of `0x08` leaves bit 2 standing; a write of `0x04` whose byte-commit edge `E` is
+the same edge as a discarding `push noblock` leaves bit 2 = 1 at edge `E+1`, and a second write of
+`0x04` with byte-commit edge `E2` and no further push leaves it 0 at edge `E2+1`, which a read
+after that edge returns as `0x00`; and a `clear` sampled at the edge of a discarding push leaves
+`fifo_err[1]` = `4'b0000` at the edge after it.
+
+**Note**: edge `e+1` and not edge `e`, for the reason `README.md`'s **Timing** and **Reset**
+conventions give and **Definitions** above restates for this file: bit `k` is a flip-flop of this
+block, so it captures a set, a host clear or a `clear` *at* edge `e`, and the value a flip-flop
+captures at edge `e` is its value at edge `e+1` — a value at edge `e` being what an observer
+sampling at edge `e` reads and not what that edge loads. A requirement putting the bit at its new
+value *at* the edge its condition or the host's clear is sampled would be met by no synchronous
+design at all, which is the reading issue #142 took out of `seq.md`'s reset requirements, issue
+#154 raises against `SEQ-IRQ-004` and issue #233 against `HST-ATN-001`. Two clauses read it this
+way already, and their disagreement with the wide form this Statement carried before is the defect
+issue #236 reports: the `clear` clause, whose window `FIF-RST-002` opens at the edge *after* the
+`clear` edge, and the Acceptance's last clause, which has always left `fifo_err[1]` = `4'b0000` at
+the edge after a `clear` sampled at a discarding push. It is also the arithmetic the contents are
+written in — a word appended at write edge `e` is in the contents at edge `e+1` (`FIF-TXQ-001`,
+`FIF-RXQ-001`) — so the sticky bits and the queues this file specifies move on one clock and not
+two.
+
+**Note**: `FIF-ERR-001` … `FIF-ERR-004` are left exactly as they stand, and this is the reason.
+Each of the four states the edges at which its bit's **condition holds** — a write or a read edge
+of a named FIFO in a named state — and says in its own text that what the bit then does is this
+requirement's. A condition is a function of that FIFO's contents and of the strobes at the edge in
+question, so evaluating it at edge `e` is a claim about that edge and about no flip-flop's output,
+and there is no at-edge/after-edge reading in it to narrow: the one register in the chain is bit
+`k`, and the edges it reads 1 and 0 at are stated here, the one other requirement that names them
+— `FIF-RST-002`, for the first set after a reset — citing this one. Their four Acceptance
+lines read the bit back over a later `SERR<s>` transfer rather than at the event's own edge, and
+`FIF-ERR-004`'s "sets the bit exactly once, at the second read's pop" names that set's edge in the
+sense the Statement above fixes, so none of the four pins an edge this requirement contradicts.
 
 **Note**: **write 1 to clear, and a read clears nothing** — which is `HST-STA-003`'s register
 behaviour and this requirement's flip-flop behaviour agreeing, and the answer to the trap issue #12
@@ -624,9 +658,9 @@ decision rather than with hardware (**What this file does not specify**).
 ### FIF-RST-002 — Reset: the sticky error bits are 0
 
 **Statement**: at every edge after an edge at which `clear = 1` was sampled, `fifo_err[s]` =
-`4'b0000` for every `s`, and bit `k` stays 0 until an edge at which its own condition holds
-(`FIF-ERR-001` … `FIF-ERR-004`). A `clear` sampled at the same edge as a set wins over it
-(`FIF-ERR-005`).
+`4'b0000` for every `s`, and bit `k` stays 0 until an edge `e` at which its own condition holds
+(`FIF-ERR-001` … `FIF-ERR-004`), reading 1 at edge `e+1` (`FIF-ERR-005`). A `clear` sampled at the
+same edge as a set wins over it (`FIF-ERR-005`).
 
 **Acceptance**: from any state, with `clear` = 1 sampled at edge `e`, a read of `SERR<s>` after
 edge `e` returns `0x00` for every `s` if no condition has held since, and `0x00` again where that

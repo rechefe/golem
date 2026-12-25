@@ -106,7 +106,7 @@ module golem_seq_core (
     wire _107;
     wire _120;
     wire side_active_0;
-    wire [15:0] _553;
+    wire [15:0] own_data_0;
     wire [3:0] _557;
     wire [3:0] _556;
     wire [3:0] _558;
@@ -969,7 +969,7 @@ module golem_seq_core (
     assign _107 = first_edge_eval & _106;
     assign _120 = _107 & _119;
     assign side_active_0 = _120 & _123;
-    assign _553 = _552[15:0];
+    assign own_data_0 = _552[15:0];
     assign _557 = cfg[15:12];
     assign _556 = cfg[7:4];
     assign _558 = _555 ? _557 : _556;
@@ -2173,7 +2173,7 @@ module golem_seq_core (
     assign own_domain = _562;
     assign own_base = _561;
     assign own_width = _558;
-    assign own_data = _553;
+    assign own_data = own_data_0;
     assign side_active = side_active_0;
     assign side_domain = _84;
     assign side_base = _83;

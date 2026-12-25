@@ -6,6 +6,7 @@ open! Core
 open! Hardcaml
 module Seq_array = Golem.Seq_array
 module Sim = Cyclesim.With_interface (Seq_array.I) (Seq_array.O)
+module Circuit_seq_array = Circuit.With_interface (Seq_array.I) (Seq_array.O)
 
 let create_sim () =
   let scope = Scope.create ~flatten_design:true () in
@@ -240,4 +241,131 @@ let%expect_test "SEQ-RST-007: sequencer 0's srst leaves pin_out and irq_flags al
     (Bits.to_string !(o.irq_flags))
     (Bits.to_int !(o.pc_s0));
   [%expect {| pin_out_bit0=true irq_flags=00010000 pc_s0=0 |}]
+;;
+
+(* SEQ-IN-003's and SEQ-PIN-013's Acceptance clauses about the generated Verilog are statements
+   about elaborated structure, not port behaviour (seq_pins.ml's header, issue #231), so no
+   cocotb test against src/*.v's ports can check them (agents/verifier.md reads only module
+   headers there - the wall PR #211/#213 hit for PMM-MEM-001/PMM-MEM-002). The two tests below
+   check them directly on this module's own signal graph, built with [flatten_design:true] so
+   that seq_core.ml's hierarchical instances (the decode in between) are inlined rather than
+   left as opaque instantiation boundaries - without that, a walk from this circuit's ports
+   could not see whether a register sits inside one.
+
+   [registers_feeding signal] is test_pmm.ml's walk: every register on [signal]'s backward
+   fan-in, not recursing past one once found, so a register on the returned list is separated
+   from [signal] by combinational logic only. *)
+let registers_feeding signal =
+  let seen = Hash_set.create (module Int) in
+  let found = ref [] in
+  let rec walk signal =
+    let uid = Signal.Uid.to_int (Signal.uid signal) in
+    if not (Hash_set.mem seen uid)
+    then (
+      Hash_set.add seen uid;
+      if Signal.Type.is_reg signal
+      then found := signal :: !found
+      else List.iter (Signal.Type.Deps.to_list signal) ~f:walk)
+  in
+  walk signal;
+  !found
+;;
+
+let has_chain_register registers =
+  List.exists registers ~f:(fun r ->
+    List.exists (Signal.names r) ~f:(fun n ->
+      String.is_prefix n ~prefix:"sync1_" || String.is_prefix n ~prefix:"sync2_"))
+;;
+
+let output_port circuit name =
+  List.find_exn (Circuit.outputs circuit) ~f:(fun o ->
+    String.equal (List.hd_exn (Signal.names o)) name)
+;;
+
+(* Internal (non-port) signals carry their Scope path once [flatten_design:true] inlines
+   seq_core.ml's per-sequencer instances - [own_data] (not itself a circuit port) is named
+   "seq0$own_data" for sequencer 0, say, rather than plain "own_data". *)
+let signal_named circuit name =
+  Signal_graph.filter (Circuit.signal_graph circuit) ~f:(fun s ->
+    List.exists (try Signal.names s with _ -> []) ~f:(String.equal name))
+  |> List.hd_exn
+;;
+
+(* Is there a path from [from] to [to_] that crosses no register? Walks [to_]'s backward
+   fan-in, not recursing past a register (as [registers_feeding] does), and reports whether
+   [from] itself turns up among the combinational nodes visited before any register does.
+   Unlike [has_chain_register] above, this pins the check to one specific source signal rather
+   than "some register with a recognisable name is in the whole fan-in" - needed here because
+   [pin_out]/[pin_oe]'s fan-in also depends on [input_space] through SEQ-WAI-002's blocking
+   condition (an unrelated, legitimately register-free path of its own), which would make a
+   fan-in-wide check pass even if [own_data] itself picked up an extra register. *)
+let reachable_without_register ~from ~to_ =
+  let from_uid = Signal.Uid.to_int (Signal.uid from) in
+  let seen = Hash_set.create (module Int) in
+  let rec walk signal =
+    let uid = Signal.Uid.to_int (Signal.uid signal) in
+    if Hash_set.mem seen uid
+    then false
+    else (
+      Hash_set.add seen uid;
+      uid = from_uid
+      || ((not (Signal.Type.is_reg signal))
+          && List.exists (Signal.Type.Deps.to_list signal) ~f:walk))
+  in
+  walk to_
+;;
+
+(* Output ports are wires aliasing the signal that drives them (test_top.ml's "driver"); peel
+   that off to reach the underlying register, then its data input (the [Reg]'s [d]). *)
+let rec reg_data_input signal =
+  if Signal.Type.is_wire signal
+  then (
+    match Signal.Type.Deps.to_list signal with
+    | [ d ] -> reg_data_input d
+    | _ -> raise_s [%message "expected a single wire driver" (signal : Signal.t)])
+  else (
+    match (signal : Signal.t) with
+    | Signal.Type.Reg { d; _ } -> d
+    | _ -> raise_s [%message "expected a register" (signal : Signal.t)])
+;;
+
+let%expect_test "SEQ-IN-003: no flip-flop of the sequencer's own sits between the \
+                 synchroniser chain output and the decode that reads it" =
+  let scope = Scope.create ~flatten_design:true () in
+  let circuit =
+    Circuit_seq_array.create_exn ~name:Seq_array.module_name (Seq_array.create scope)
+  in
+  (* [rx_data_s0] is combinational over [input_space] when sequencer 0 applies an IN
+     (SEQ-IN-001/SEQ-IN-002): [registers_feeding] reaching the chain's own stage registers
+     (seq_pins.ml's [sync1_%d]/[sync2_%d]) directly - not hidden behind some other register -
+     is exactly "no flip-flop of the sequencer's own sits in between". *)
+  let registers = registers_feeding (output_port circuit "rx_data_s0") in
+  print_s [%sexp (has_chain_register registers : bool)];
+  [%expect {| true |}]
+;;
+
+let%expect_test "SEQ-PIN-013: no flip-flop sits between the instruction decode and \
+                 TOP-LAT-001's output register on any pin path" =
+  let scope = Scope.create ~flatten_design:true () in
+  let circuit =
+    Circuit_seq_array.create_exn ~name:Seq_array.module_name (Seq_array.create scope)
+  in
+  (* [pin_out]/[pin_oe] (TOP-LAT-001) are themselves registers, so the check is on what feeds
+     their own data input, not on the port signal itself. [seq0$own_data] is sequencer 0's
+     OUT/SET/MOV destination-group write value (SEQ-OUT-003, SEQ-MOV-003, rtl/src/seq_core.ml);
+     [MOV pins, pins] and [MOV pindirs, pins] (SEQ-PIN-013's named example) route it there
+     combinationally from [input_space] (SEQ-IN-003's own test covers that half). A
+     register-free path from it to [pin_out]'s/[pin_oe]'s own data input is exactly "no
+     flip-flop sits between the decode and TOP-LAT-001's register" on that path. *)
+  let own_data_s0 = signal_named circuit "seq0$own_data" in
+  let pin_out_d = reg_data_input (output_port circuit "pin_out") in
+  let pin_oe_d = reg_data_input (output_port circuit "pin_oe") in
+  print_s
+    [%message
+      ""
+        ~pin_out_reaches_own_data:(reachable_without_register ~from:own_data_s0 ~to_:pin_out_d
+                                    : bool)
+        ~pin_oe_reaches_own_data:(reachable_without_register ~from:own_data_s0 ~to_:pin_oe_d
+                                   : bool)];
+  [%expect {| ((pin_out_reaches_own_data true) (pin_oe_reaches_own_data true)) |}]
 ;;
