@@ -457,10 +457,14 @@ async def test_seq_exe_006_rtl_matches_model_randomised(dut):
     and a random `run`/`tick_en`/`srst`/FIFO/MAC/pad/`irq_host_clr` trace, compared edge by
     edge.
 
-    `expect_fail`: seed 0 fails at edge 150 on sequencer 2's `tx_pop` -- a `PULL` that applies
-    right after a long, `run`-interrupted delay/tick countdown doesn't assert it, confirmed
-    independent of #212's sampling-point fix (wrong both before and after the edge). Filed as
-    #214 (`agent:designer`); drop `expect_fail` once it's fixed."""
+    `expect_fail`: seed index 1 (`2026_0173 + 1`, not seed 0 -- #214's own label for this is
+    off by one seed) fails at edge 150 on sequencer 2's `tx_pop`, confirmed independent of
+    #212's sampling-point fix (wrong both before and after the edge). #216 narrowed this to a
+    minimal repro (`test_seq_fio_002_003_attempt_strobe_while_empty_full` below): the long
+    delay/tick countdown #214 originally pinned this on is incidental, not the cause -- a
+    non-blocking `PULL`/`PUSH` applying while `tx_empty`/`rx_full` = 1 fails to strobe
+    `tx_pop`/`rx_push` even with zero preceding history, right after reset. Filed as #214
+    (`agent:designer`); drop `expect_fail` once it's fixed."""
     for seed in range(4):
         rnd = random.Random(2026_0173 + seed)
         programs = {s: random_program(rnd) for s in range(N)}
@@ -496,6 +500,49 @@ async def test_seq_exe_006_rtl_matches_model_randomised_configs(dut):
         }
         stims = reset_stims(3) + [cfg_edge] + [random_stim(rnd) for _ in range(150)]
         await run_trace(dut, programs, stims)
+
+
+@cocotb.test(expect_fail=True)
+async def test_seq_fio_002_003_attempt_strobe_while_empty_full(dut):
+    """Minimal, deterministic regression for #214/#216: issue #214 read both randomised
+    tests' counterexamples above as needing a long, `run`-interrupted delay/tick countdown
+    before the failing `PUSH`/`PULL` applies, and its own from-scratch two-instruction repro
+    attempt (a delayed `set` then a non-blocking `pull`) did not reproduce it. #216 found why:
+    the countdown is incidental. What actually matters is only `tx_empty`/`rx_full` at the
+    applying edge, which that attempt happened not to drive to 1 -- with it 1, a single
+    non-blocking `PUSH`/`PULL` fails the same way on the very first tick after reset, zero
+    delay and zero preceding history, with sequencers 0, 1 and 3 held at `run` = 0 throughout
+    -- so this is not a cross-sequencer artifact of `golem_seq_array`'s own wiring either.
+
+    `SEQ-FIO-002`/`SEQ-FIO-003`'s attempt-strobe amendment (PR #200/#201) says a non-blocking
+    access always strobes `rx_push`/`tx_pop` when it applies, `rx_full`/`tx_empty` deciding
+    only whether the transfer itself lands (`ISR`/`OSR`), never the strobe. This RTL instead
+    still reads as gating the strobe on `~rx_full`/`~tx_empty` even on the non-blocking path --
+    correct whenever the FIFO happens not to be full/empty at that edge (every directed test
+    above that exercises `PUSH`/`PULL` leaves it so), wrong exactly when it is.
+
+    `expect_fail`: both assertions below fail -- `rtl_tx_pop`/`rtl_rx_push` read 0 where
+    `seq_model.py` says 1. Filed as #214 (`agent:designer`); drop `expect_fail` once it's
+    fixed, and drop this test's `OTHER_IDLE` padding if the fix makes it redundant with a
+    non-minimal case somewhere else."""
+    OTHER_IDLE = {"run": 0, "tick_en": 0, "tx_empty": 1, "rx_full": 0}
+
+    def one_shot(instr0, rx_full2, tx_empty2):
+        programs = {s: ([instr0, jmp(0, 0)] + [jmp(0, 0)] * (WORDS - 2)) for s in range(N)}
+        stim = {
+            **IDLE_STIM,
+            "run": [OTHER_IDLE["run"], OTHER_IDLE["run"], 1, OTHER_IDLE["run"]],
+            "tick_en": [OTHER_IDLE["tick_en"], OTHER_IDLE["tick_en"], 1, OTHER_IDLE["tick_en"]],
+            "tx_empty": [OTHER_IDLE["tx_empty"]] * 2 + [tx_empty2, OTHER_IDLE["tx_empty"]],
+            "rx_full": [OTHER_IDLE["rx_full"]] * 2 + [rx_full2, OTHER_IDLE["rx_full"]],
+        }
+        return programs, reset_stims(3) + [stim]
+
+    programs, stims = one_shot(pull(ifx=0, block=0, delay=0), rx_full2=0, tx_empty2=1)
+    await run_trace(dut, programs, stims)
+
+    programs, stims = one_shot(push(ifx=0, block=0, delay=0), rx_full2=1, tx_empty2=1)
+    await run_trace(dut, programs, stims)
 
 
 @cocotb.test()
