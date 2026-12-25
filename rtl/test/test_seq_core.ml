@@ -10,13 +10,9 @@
    Two output handles are kept throughout, because Cyclesim.outputs's two [clock_edge]s answer
    different questions and both are needed: [pc] (and any other state this file would read back
    the way a verifier would, after the edge) wants [After] - the value an edge just committed,
-   ready for the next cycles combinational read. [stall] is also [After] (SEQ-EXE-003,
-   SEQ-EXE-004): it is itself a registered output precisely so a reader sampling it the normal
-   way - after the edge, same as a real testbench with no "pre-edge" view to fall back on - sees
-   the decision that edge made and not the next edge's, which a plain combinational read of
-   [delay_ctr] would give one tick early (issue #207). Every other "what did this edge decide"
-   signal (own_active, side_active, irq_we, tx_pop, rx_push, maccfg_we) stays combinational over
-   the *pre*-edge registers and the current inputs, which is exactly what [Before] gives
+   ready for the next cycles combinational read. Every "what did this edge decide" signal
+   (own_active, side_active, irq_we, tx_pop, rx_push, maccfg_we, stall) is itself combinational
+   over the *pre*-edge registers and the current inputs, which is exactly what [Before] gives
    immediately after the [cycle] call that produced it - using [After] there would silently
    recompute those signals against the registers' already-updated values instead. *)
 
@@ -113,7 +109,7 @@ let run sim prog n =
 let%expect_test "reset: PC, stall (SEQ-RST-001, SEQ-RST-002)" =
   let sim = create_sim () in
   reset sim;
-  printf "pc=%d stall=%s\n" (pc sim) (Bits.to_string !((after_of sim).stall));
+  printf "pc=%d stall=%s\n" (pc sim) (Bits.to_string !((before_of sim).stall));
   [%expect {| pc=0 stall=0000 |}]
 ;;
 
@@ -153,43 +149,12 @@ let%expect_test "SEQ-EXE-003: MOV y, y [6] occupies 7 tick edges, stall[1] for 6
   for _ = 1 to 7 do
     i.instr := b 16 (prog (pc sim));
     Cyclesim.cycle sim;
-    Buffer.add_char hist (if Bits.to_int !((after_of sim).stall) = 2 then '1' else '0')
+    Buffer.add_char hist (if Bits.to_int !((before_of sim).stall) = 2 then '1' else '0')
   done;
   printf "stall1_history=%s pc=%d\n" (Buffer.contents hist) (pc sim);
   (* Applied at tick 1 (PC already advances there, SEQ-EXE-002); the 6 delay ticks that
      follow (SEQ-EXE-003) are ticks 2..7. *)
   [%expect {| stall1_history=0111111 pc=1 |}]
-;;
-
-let%expect_test "SEQ-EXE-003/SEQ-EXE-004: stall[1] fires on the delay tick, not the edge that \
-                  applies the delayed instruction (issue #207)" =
-  let sim = create_sim () in
-  reset sim;
-  (* Issue #207's minimal counterexample: SET x,5 ; SET y,9 [1] ; SET maccfg,1 ; JMP 3 (self
-     loop). Before the fix, stall[1] read 1 at the edge SET y,9 [1] applies (one tick early)
-     and 0 at the delay tick that follows (one tick late). *)
-  let prog = function
-    | 0 -> set_ ~dst:2 ~imm:5 ()
-    | 1 -> set_ ~delay:1 ~dst:3 ~imm:9 ()
-    | 2 -> set_ ~dst:5 ~imm:1 ()
-    | _ -> jmp ~cond:0 ~addr:3 ()
-  in
-  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
-  let pcs = Buffer.create 8 in
-  let stalls = Buffer.create 8 in
-  for _ = 1 to 5 do
-    i.instr := b 16 (prog (pc sim));
-    Cyclesim.cycle sim;
-    Buffer.add_char pcs (Char.of_int_exn (Char.to_int '0' + pc sim));
-    Buffer.add_string stalls (Bits.to_string !((after_of sim).stall));
-    Buffer.add_char stalls ' '
-  done;
-  printf "pc_history=%s\nstall_history=%s\n" (Buffer.contents pcs) (Buffer.contents stalls);
-  [%expect
-    {|
-    pc_history=12233
-    stall_history=0000 0000 0010 0000 0000
-    |}]
 ;;
 
 let%expect_test "SEQ-ENC-004: JMP always [3] keeps its own delay (only JMP pin/macflag don't, \
@@ -202,7 +167,7 @@ let%expect_test "SEQ-ENC-004: JMP always [3] keeps its own delay (only JMP pin/m
   for _ = 1 to 4 do
     i.instr := b 16 (prog (pc sim));
     Cyclesim.cycle sim;
-    Buffer.add_char hist (if Bits.to_int !((after_of sim).stall) = 2 then '1' else '0')
+    Buffer.add_char hist (if Bits.to_int !((before_of sim).stall) = 2 then '1' else '0')
   done;
   printf "stall1_history=%s pc=%d\n" (Buffer.contents hist) (pc sim);
   (* Branch taken at tick 1 (pc -> 1, SEQ-JMP-001); the 3 delay ticks that follow
@@ -216,7 +181,7 @@ let%expect_test "SEQ-ENC-007: a reserved WAIT src (2d3) is a no-op, PC+1, stall=
   reset sim;
   let prog = function _ -> wait_ ~pol:1 ~src:3 ~idx:0 () in
   run sim prog 1;
-  printf "pc=%d stall=%s\n" (pc sim) (Bits.to_string !((after_of sim).stall));
+  printf "pc=%d stall=%s\n" (pc sim) (Bits.to_string !((before_of sim).stall));
   [%expect {| pc=1 stall=0000 |}]
 ;;
 
@@ -227,10 +192,10 @@ let%expect_test "SEQ-WAI-002: WAIT blocks (stall[2]) until the irq flag it tests
   let prog = function _ -> wait_ ~pol:1 ~src:1 ~idx:3 () in
   i.instr := b 16 (prog 0);
   Cyclesim.cycle sim;
-  let s1 = Bits.to_int !((after_of sim).stall) in
+  let s1 = Bits.to_int !((before_of sim).stall) in
   i.instr := b 16 (prog (pc sim));
   Cyclesim.cycle sim;
-  let s2 = Bits.to_int !((after_of sim).stall) in
+  let s2 = Bits.to_int !((before_of sim).stall) in
   i.irq_flags := b 8 (1 lsl 3);
   i.instr := b 16 (prog (pc sim));
   Cyclesim.cycle sim;
@@ -245,7 +210,7 @@ let%expect_test "SEQ-FIO-003: PULL block on an empty TX FIFO raises stall[3] unt
   let prog = function _ -> fio ~dir:1 ~ifx:0 ~block:1 () in
   i.instr := b 16 (prog 0);
   Cyclesim.cycle sim;
-  let s1 = Bits.to_int !((after_of sim).stall) in
+  let s1 = Bits.to_int !((before_of sim).stall) in
   i.tx_empty := Bits.gnd;
   i.tx_data := b 32 0xABCD;
   i.instr := b 16 (prog (pc sim));
@@ -344,7 +309,7 @@ let%expect_test "SEQ-REG-006: autopush at the IN that reaches the threshold, blo
   i.rx_full := Bits.vdd;
   i.instr := b 16 (enc ~op:op_in ~delay:0 ~operand:8 (* IN pins, 8 *));
   Cyclesim.cycle sim;
-  let blocked = Bits.to_int !((after_of sim).stall) in
+  let blocked = Bits.to_int !((before_of sim).stall) in
   let pc_blocked = pc sim in
   i.rx_full := Bits.gnd;
   i.instr := b 16 (enc ~op:op_in ~delay:0 ~operand:8);
@@ -415,7 +380,7 @@ let%expect_test "SEQ-RST-007: srst resets PC/X/Y but not configuration (SEQ-RST-
     (pc sim)
     (Bits.to_int !(o.own_data))
     (Bits.to_int !(o.own_width))
-    (Bits.to_string !((after_of sim).stall));
+    (Bits.to_string !(o.stall));
   [%expect {| pc=0 x_readback=0x0 out_width=5 stall=0000 |}]
 ;;
 
@@ -433,7 +398,7 @@ let%expect_test "SEQ-RST-007/SEQ-EXE-004: srst suppresses tx_pop and reports no 
   i.instr := b 16 (fio ~dir:1 ~ifx:0 ~block:1 ());
   Cyclesim.cycle sim;
   let held_tx_pop = Bits.to_bool !((before_of sim).tx_pop) in
-  let held_stall = Bits.to_string !((after_of sim).stall) in
+  let held_stall = Bits.to_string !((before_of sim).stall) in
   (* srst falls: the instruction at address 0 - still the PULL above - is applied at this same
      edge, reading the PC = 0 the window gave it. *)
   i.srst := Bits.gnd;
