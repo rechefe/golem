@@ -155,64 +155,64 @@ module golem_seq_core (
     wire _600;
     wire irq_we_0;
     wire rx_push_0;
-    wire _626;
-    wire [2:0] _624;
+    wire _624;
+    wire [2:0] _622;
+    wire _623;
     wire _625;
-    wire _627;
     wire [31:0] rx_data_0;
     wire tx_pop_0;
-    wire [3:0] _781;
-    wire [3:0] _779;
     wire [3:0] _777;
     wire [3:0] _775;
-    wire [3:0] _776;
-    wire _773;
-    wire [3:0] _778;
-    wire [3:0] _780;
-    wire _772;
-    wire [3:0] _782;
+    wire [3:0] _773;
+    wire [3:0] _771;
+    wire [3:0] _772;
     wire _769;
-    wire _770;
-    wire _771;
+    wire [3:0] _774;
+    wire [3:0] _776;
+    wire _768;
+    wire [3:0] _778;
+    wire _765;
+    wire _766;
+    wire _767;
     wire [3:0] stall_0;
-    wire [4:0] _1045;
-    wire [4:0] _1046;
-    wire _1043;
-    wire _1038;
-    wire _1037;
-    wire _1036;
-    wire _1035;
-    wire _1034;
-    wire _1033;
-    wire _1032;
-    wire _1031;
-    reg _1039;
-    wire _1040;
+    wire [4:0] _1031;
+    wire [4:0] _1032;
     wire _1029;
-    wire _1027;
-    wire _1026;
-    wire _1025;
     wire _1024;
     wire _1023;
     wire _1022;
     wire _1021;
     wire _1020;
-    wire [2:0] _1019;
-    reg _1028;
-    wire _1030;
-    wire [5:0] _1014;
-    wire [5:0] _1015;
-    wire _1016;
-    wire _1017;
+    wire _1019;
     wire _1018;
-    wire _1012;
+    wire _1017;
+    reg _1025;
+    wire _1026;
+    wire _1015;
     wire _1013;
-    wire [31:0] _1010;
+    wire _1012;
     wire _1011;
-    wire _1008;
+    wire _1010;
     wire _1009;
-    wire [31:0] _934;
-    wire [31:0] _935;
+    wire _1008;
+    wire _1007;
+    wire _1006;
+    wire [2:0] _1005;
+    reg _1014;
+    wire _1016;
+    wire [5:0] _1000;
+    wire [5:0] _1001;
+    wire _1002;
+    wire _1003;
+    wire _1004;
+    wire _998;
+    wire _999;
+    wire [31:0] _996;
+    wire _997;
+    wire _994;
+    wire _995;
+    wire [31:0] _920;
+    wire [31:0] _921;
     wire _548;
     wire _547;
     wire _546;
@@ -248,128 +248,128 @@ module golem_seq_core (
     wire [31:0] _549;
     wire [31:0] _516;
     wire [31:0] _21;
-    wire [15:0] _751;
-    wire [15:0] _750;
-    wire [31:0] _752;
-    wire [7:0] _747;
-    wire [23:0] _746;
-    wire [31:0] _748;
-    wire [27:0] _742;
-    wire [31:0] _744;
-    wire [29:0] _738;
-    wire [31:0] _740;
-    wire _735;
-    wire [30:0] _734;
-    wire [31:0] _736;
+    wire [15:0] _749;
+    wire [15:0] _748;
+    wire [31:0] _750;
+    wire [7:0] _745;
+    wire [23:0] _744;
+    wire [31:0] _746;
+    wire [27:0] _740;
+    wire [31:0] _742;
+    wire [29:0] _736;
+    wire [31:0] _738;
     wire _733;
-    wire [31:0] _737;
-    wire _732;
-    wire [31:0] _741;
+    wire [30:0] _732;
+    wire [31:0] _734;
     wire _731;
-    wire [31:0] _745;
+    wire [31:0] _735;
     wire _730;
-    wire [31:0] _749;
+    wire [31:0] _739;
     wire _729;
-    wire [31:0] _753;
+    wire [31:0] _743;
     wire _728;
-    wire [31:0] _755;
-    wire [31:0] _756;
-    wire [15:0] _721;
-    wire [31:0] _723;
-    wire [23:0] _717;
-    wire [31:0] _719;
-    wire [27:0] _713;
-    wire [31:0] _715;
-    wire [29:0] _709;
-    wire [31:0] _711;
-    wire [30:0] _705;
-    wire [31:0] _707;
-    wire [15:0] _697;
-    wire [31:0] _699;
-    wire [23:0] _693;
-    wire [31:0] _695;
-    wire [27:0] _689;
-    wire [31:0] _691;
-    wire [29:0] _685;
-    wire [31:0] _687;
-    wire [31:0] _683;
-    wire [31:0] _682;
-    wire _681;
-    wire [31:0] _684;
-    wire _680;
-    wire [31:0] _688;
+    wire [31:0] _747;
+    wire _727;
+    wire [31:0] _751;
+    wire _726;
+    wire [31:0] _753;
+    wire [31:0] _754;
+    wire [15:0] _719;
+    wire [31:0] _721;
+    wire [23:0] _715;
+    wire [31:0] _717;
+    wire [27:0] _711;
+    wire [31:0] _713;
+    wire [29:0] _707;
+    wire [31:0] _709;
+    wire [30:0] _703;
+    wire [31:0] _705;
+    wire [15:0] _695;
+    wire [31:0] _697;
+    wire [23:0] _691;
+    wire [31:0] _693;
+    wire [27:0] _687;
+    wire [31:0] _689;
+    wire [29:0] _683;
+    wire [31:0] _685;
+    wire [31:0] _681;
+    wire [31:0] _680;
     wire _679;
-    wire [31:0] _692;
+    wire [31:0] _682;
     wire _678;
-    wire [31:0] _696;
+    wire [31:0] _686;
     wire _677;
-    wire [31:0] _700;
+    wire [31:0] _690;
     wire _676;
+    wire [31:0] _694;
+    wire _675;
+    wire [31:0] _698;
+    wire _674;
+    wire [31:0] _700;
+    wire [31:0] _701;
+    reg [31:0] _673;
     wire [31:0] _702;
-    wire [31:0] _703;
-    reg [31:0] _675;
-    wire [31:0] _704;
-    wire _669;
-    wire [31:0] _708;
-    wire _668;
-    wire [31:0] _712;
     wire _667;
-    wire [31:0] _716;
+    wire [31:0] _706;
     wire _666;
-    wire [31:0] _720;
+    wire [31:0] _710;
     wire _665;
-    wire [31:0] _724;
-    wire [5:0] _662;
-    wire [5:0] _663;
+    wire [31:0] _714;
     wire _664;
-    wire [31:0] _726;
-    wire [15:0] _657;
-    wire [31:0] _658;
-    wire [23:0] _653;
-    wire [31:0] _654;
-    wire [27:0] _649;
-    wire [31:0] _650;
-    wire [29:0] _645;
-    wire [31:0] _646;
-    wire [30:0] _641;
-    wire [31:0] _642;
-    wire _639;
-    wire [31:0] _643;
-    wire _638;
-    wire [31:0] _647;
+    wire [31:0] _718;
+    wire _663;
+    wire [31:0] _722;
+    wire [5:0] _660;
+    wire [5:0] _661;
+    wire _662;
+    wire [31:0] _724;
+    wire [15:0] _655;
+    wire [31:0] _656;
+    wire [23:0] _651;
+    wire [31:0] _652;
+    wire [27:0] _647;
+    wire [31:0] _648;
+    wire [29:0] _643;
+    wire [31:0] _644;
+    wire [30:0] _639;
+    wire [31:0] _640;
     wire _637;
-    wire [31:0] _651;
+    wire [31:0] _641;
     wire _636;
-    wire [31:0] _655;
+    wire [31:0] _645;
     wire _635;
-    wire [31:0] _659;
-    wire [5:0] _631;
-    wire _630;
-    wire [5:0] _633;
+    wire [31:0] _649;
     wire _634;
-    wire [31:0] _661;
-    wire [31:0] _727;
+    wire [31:0] _653;
+    wire _633;
+    wire [31:0] _657;
+    wire [5:0] _629;
     wire _628;
-    wire [31:0] _757;
-    wire [31:0] _821;
-    wire [31:0] _819;
-    wire [31:0] _822;
-    wire [31:0] _824;
-    wire [31:0] _826;
-    wire [31:0] _827;
-    wire [31:0] _828;
-    wire [31:0] _829;
+    wire [5:0] _631;
+    wire _632;
+    wire [31:0] _659;
+    wire [31:0] _725;
+    wire _626;
+    wire [31:0] _755;
+    wire [31:0] _805;
+    wire [31:0] _803;
+    wire [31:0] _806;
+    wire [31:0] _808;
+    wire [31:0] _810;
+    wire [31:0] _811;
+    wire [31:0] _812;
+    wire [31:0] _813;
     wire [31:0] _22;
     reg [31:0] isr;
-    wire _834;
-    wire _830;
-    wire _831;
-    wire _832;
-    wire _835;
-    wire [31:0] _836;
-    wire [31:0] _837;
-    wire [31:0] _838;
-    wire [31:0] _839;
+    wire _818;
+    wire _814;
+    wire _815;
+    wire _816;
+    wire _819;
+    wire [31:0] _820;
+    wire [31:0] _821;
+    wire [31:0] _822;
+    wire [31:0] _823;
     wire [31:0] _23;
     reg [31:0] y;
     wire [7:0] _497;
@@ -481,59 +481,59 @@ module golem_seq_core (
     wire _366;
     wire [31:0] _392;
     wire [31:0] _393;
-    wire [15:0] _908;
-    wire [31:0] _910;
-    wire [23:0] _904;
-    wire [31:0] _906;
-    wire [27:0] _900;
-    wire [31:0] _902;
-    wire [29:0] _896;
-    wire [31:0] _898;
-    wire [30:0] _892;
-    wire [31:0] _894;
-    wire _891;
-    wire [31:0] _895;
-    wire _890;
-    wire [31:0] _899;
-    wire _889;
-    wire [31:0] _903;
-    wire _888;
-    wire [31:0] _907;
-    wire _887;
-    wire [31:0] _911;
-    wire _886;
-    wire [31:0] _913;
-    wire [15:0] _881;
-    wire [31:0] _882;
-    wire [23:0] _877;
-    wire [31:0] _878;
-    wire [27:0] _873;
-    wire [31:0] _874;
-    wire [29:0] _869;
-    wire [31:0] _870;
-    wire [30:0] _865;
-    wire [31:0] _866;
-    wire _863;
-    wire [31:0] _867;
-    wire _862;
-    wire [31:0] _871;
-    wire _861;
-    wire [31:0] _875;
-    wire _860;
-    wire [31:0] _879;
-    wire _859;
-    wire [31:0] _883;
-    wire _858;
+    wire [15:0] _894;
+    wire [31:0] _896;
+    wire [23:0] _890;
+    wire [31:0] _892;
+    wire [27:0] _886;
+    wire [31:0] _888;
+    wire [29:0] _882;
+    wire [31:0] _884;
+    wire [30:0] _878;
+    wire [31:0] _880;
+    wire _877;
+    wire [31:0] _881;
+    wire _876;
     wire [31:0] _885;
-    wire [31:0] _914;
-    wire [31:0] _25;
+    wire _875;
+    wire [31:0] _889;
+    wire _874;
+    wire [31:0] _893;
+    wire _873;
+    wire [31:0] _897;
+    wire _872;
+    wire [31:0] _899;
+    wire [15:0] _867;
+    wire [31:0] _868;
+    wire [23:0] _863;
+    wire [31:0] _864;
+    wire [27:0] _859;
+    wire [31:0] _860;
+    wire [29:0] _855;
     wire [31:0] _856;
+    wire [30:0] _851;
+    wire [31:0] _852;
+    wire _849;
+    wire [31:0] _853;
+    wire _848;
     wire [31:0] _857;
-    wire [31:0] _915;
-    wire [31:0] _916;
-    wire [31:0] _917;
-    wire [31:0] _918;
-    wire [31:0] _919;
+    wire _847;
+    wire [31:0] _861;
+    wire _846;
+    wire [31:0] _865;
+    wire _845;
+    wire [31:0] _869;
+    wire _844;
+    wire [31:0] _871;
+    wire [31:0] _900;
+    wire [31:0] _25;
+    wire [31:0] _842;
+    wire [31:0] _843;
+    wire [31:0] _901;
+    wire [31:0] _902;
+    wire [31:0] _903;
+    wire [31:0] _904;
+    wire [31:0] _905;
     wire [31:0] _26;
     reg [31:0] osr;
     wire [31:0] osr_post_pull;
@@ -544,52 +544,52 @@ module golem_seq_core (
     wire [31:0] _428;
     wire _126;
     wire [31:0] _552;
-    wire _933;
-    wire [31:0] _936;
-    wire _928;
+    wire _919;
+    wire [31:0] _922;
+    wire _914;
     wire _571;
     wire _568;
     wire _566;
     wire _569;
     wire _572;
-    wire _929;
-    wire _925;
-    wire _923;
-    wire _926;
-    wire _930;
-    wire _920;
-    wire _921;
-    wire _931;
-    wire [31:0] _937;
-    wire [31:0] _938;
-    wire [31:0] _939;
-    wire [31:0] _940;
+    wire _915;
+    wire _911;
+    wire _909;
+    wire _912;
+    wire _916;
+    wire _906;
+    wire _907;
+    wire _917;
+    wire [31:0] _923;
+    wire [31:0] _924;
+    wire [31:0] _925;
+    wire [31:0] _926;
     wire [31:0] _27;
     reg [31:0] x;
-    wire _1006;
-    reg _1041;
-    wire _1004;
-    wire _1042;
-    wire _1044;
-    wire [4:0] _1047;
-    wire [4:0] _1048;
-    wire [4:0] _997;
-    wire _987;
-    wire [4:0] _988;
-    wire [1:0] _984;
-    wire [4:0] _985;
-    wire [2:0] _981;
-    wire [4:0] _982;
-    wire [3:0] _978;
-    wire [4:0] _979;
+    wire _992;
+    reg _1027;
+    wire _990;
+    wire _1028;
+    wire _1030;
+    wire [4:0] _1033;
+    wire [4:0] _1034;
+    wire [4:0] _983;
+    wire _973;
+    wire [4:0] _974;
+    wire [1:0] _970;
+    wire [4:0] _971;
+    wire [2:0] _967;
+    wire [4:0] _968;
+    wire [3:0] _964;
+    wire [4:0] _965;
     wire [4:0] _67;
-    reg [4:0] _992;
+    reg [4:0] _978;
     wire _116;
     wire _114;
     wire _117;
     wire _110;
     wire jmp_pin_or_macflag;
-    wire [4:0] _994;
+    wire [4:0] _980;
     wire _349;
     wire _348;
     wire _347;
@@ -600,10 +600,10 @@ module golem_seq_core (
     wire _342;
     wire [2:0] _341;
     reg _350;
-    wire _941;
-    wire _942;
-    wire _943;
-    wire _944;
+    wire _927;
+    wire _928;
+    wire _929;
+    wire _930;
     wire _28;
     reg fresh;
     wire _351;
@@ -620,41 +620,41 @@ module golem_seq_core (
     wire _279;
     wire _280;
     wire _281;
-    wire [5:0] _957;
-    wire [6:0] _954;
+    wire [5:0] _943;
+    wire [6:0] _940;
     wire [5:0] _363;
     wire _362;
     wire [5:0] _365;
-    wire [6:0] _952;
-    wire [5:0] _950;
-    wire [6:0] _951;
-    wire [6:0] _953;
-    wire _955;
-    wire _956;
-    wire [5:0] _959;
-    wire _854;
-    wire _851;
-    wire _848;
-    wire _849;
-    wire _852;
-    wire _855;
-    wire [5:0] _946;
-    wire _766;
-    wire _763;
-    wire [2:0] _759;
-    wire _760;
-    wire _761;
-    wire _762;
-    wire _764;
-    wire _765;
-    wire _767;
-    wire [5:0] _948;
-    wire _846;
-    wire _845;
-    wire _847;
-    wire [5:0] _960;
+    wire [6:0] _938;
+    wire [5:0] _936;
+    wire [6:0] _937;
+    wire [6:0] _939;
+    wire _941;
+    wire _942;
+    wire [5:0] _945;
+    wire _840;
+    wire _837;
+    wire _834;
+    wire _835;
+    wire _838;
     wire _841;
-    wire _842;
+    wire [5:0] _932;
+    wire _832;
+    wire _761;
+    wire [2:0] _757;
+    wire _758;
+    wire _759;
+    wire _760;
+    wire _762;
+    wire _763;
+    wire explicit_pull_loads;
+    wire [5:0] _934;
+    wire _830;
+    wire _829;
+    wire _831;
+    wire [5:0] _946;
+    wire _825;
+    wire _826;
     wire _30;
     wire _196;
     wire _194;
@@ -680,11 +680,11 @@ module golem_seq_core (
     wire autopull_due_raw;
     wire _197;
     wire autopull_fires;
-    wire _843;
-    wire [5:0] _962;
-    wire [5:0] _963;
-    wire [5:0] _964;
-    wire [5:0] _965;
+    wire _827;
+    wire [5:0] _948;
+    wire [5:0] _949;
+    wire [5:0] _950;
+    wire [5:0] _951;
     wire [5:0] _31;
     reg [5:0] osc;
     wire _272;
@@ -697,29 +697,18 @@ module golem_seq_core (
     wire _276;
     wire vdd;
     wire _91;
-    wire [5:0] _969;
-    wire _817;
-    wire _814;
-    wire _811;
-    wire _812;
-    wire _815;
-    wire _818;
-    wire [5:0] _967;
-    wire _809;
-    wire _808;
-    wire _810;
-    wire [5:0] _970;
-    wire _804;
-    wire _800;
-    wire _798;
-    wire _796;
-    wire _797;
-    wire _799;
+    wire [5:0] _955;
     wire _801;
+    wire _798;
+    wire _795;
+    wire _796;
+    wire _799;
     wire _802;
-    wire _803;
-    wire _805;
-    wire _618;
+    wire [5:0] _953;
+    wire _793;
+    wire _792;
+    wire _794;
+    wire [5:0] _956;
     wire _615;
     wire _613;
     wire _611;
@@ -727,17 +716,15 @@ module golem_seq_core (
     wire _614;
     wire _616;
     wire _617;
-    wire _619;
-    wire _806;
-    wire [5:0] _972;
-    wire _791;
-    wire _790;
-    wire _792;
-    wire _793;
-    wire _786;
+    wire [5:0] _958;
     wire _787;
+    wire _786;
+    wire _788;
+    wire _789;
+    wire _782;
+    wire _783;
     wire _33;
-    wire _620;
+    wire _618;
     wire _326;
     wire [5:0] _260;
     wire [4:0] _257;
@@ -776,14 +763,14 @@ module golem_seq_core (
     wire _285;
     wire _325;
     wire autopush_due_tentative;
-    wire _621;
+    wire _619;
     wire autopush_fires;
-    wire _788;
-    wire _794;
-    wire [5:0] _974;
-    wire [5:0] _975;
-    wire [5:0] _976;
-    wire [5:0] _977;
+    wire _784;
+    wire _790;
+    wire [5:0] _960;
+    wire [5:0] _961;
+    wire [5:0] _962;
+    wire [5:0] _963;
     wire [5:0] _34;
     reg [5:0] isc;
     wire _263;
@@ -901,14 +888,14 @@ module golem_seq_core (
     wire _98;
     wire _99;
     wire apply_edge;
-    wire [4:0] _995;
-    wire [4:0] _998;
-    wire [4:0] _999;
+    wire [4:0] _981;
+    wire [4:0] _984;
+    wire [4:0] _985;
     wire [4:0] _49;
     reg [4:0] delay_ctr;
     wire _96;
     wire _97;
-    wire [4:0] _1049;
+    wire [4:0] _1035;
     wire _51;
     wire _88;
     wire _53;
@@ -918,7 +905,7 @@ module golem_seq_core (
     wire _85;
     wire _87;
     wire is_tick_edge;
-    wire [4:0] _1050;
+    wire [4:0] _1036;
     wire [4:0] _58;
     reg [4:0] pc_0;
     assign _80 = 5'b00000;
@@ -1017,103 +1004,103 @@ module golem_seq_core (
     assign _597 = _594 & _596;
     assign _600 = _597 & _599;
     assign irq_we_0 = _600 | _608;
-    assign rx_push_0 = _619 | autopush_fires;
-    assign _626 = ~ reserved_total;
-    assign _624 = 3'b010;
-    assign _625 = _108 == _624;
-    assign _627 = _625 & _626;
-    assign rx_data_0 = _627 ? _757 : isr;
-    assign tx_pop_0 = _767 | autopull_fires;
-    assign _781 = 4'b0001;
-    assign _779 = 4'b0010;
-    assign _777 = 4'b0100;
-    assign _775 = 4'b1000;
-    assign _776 = is_fifo_blocked ? _775 : _66;
-    assign _773 = _245 | is_irqwait_blocked;
-    assign _778 = _773 ? _777 : _776;
-    assign _780 = _97 ? _779 : _778;
-    assign _772 = ~ _57;
-    assign _782 = _772 ? _781 : _780;
-    assign _769 = ~ _55;
-    assign _770 = _769 | _53;
-    assign _771 = _770 | _51;
-    assign stall_0 = _771 ? _66 : _782;
-    assign _1045 = 5'b00001;
-    assign _1046 = pc_0 + _1045;
-    assign _1043 = ~ reserved_total;
-    assign _1038 = _36[7:7];
-    assign _1037 = _36[6:6];
-    assign _1036 = _36[5:5];
-    assign _1035 = _36[4:4];
-    assign _1034 = _36[3:3];
-    assign _1033 = _36[2:2];
-    assign _1032 = _36[1:1];
-    assign _1031 = _36[0:0];
+    assign rx_push_0 = _617 | autopush_fires;
+    assign _624 = ~ reserved_total;
+    assign _622 = 3'b010;
+    assign _623 = _108 == _622;
+    assign _625 = _623 & _624;
+    assign rx_data_0 = _625 ? _755 : isr;
+    assign tx_pop_0 = _763 | autopull_fires;
+    assign _777 = 4'b0001;
+    assign _775 = 4'b0010;
+    assign _773 = 4'b0100;
+    assign _771 = 4'b1000;
+    assign _772 = is_fifo_blocked ? _771 : _66;
+    assign _769 = _245 | is_irqwait_blocked;
+    assign _774 = _769 ? _773 : _772;
+    assign _776 = _97 ? _775 : _774;
+    assign _768 = ~ _57;
+    assign _778 = _768 ? _777 : _776;
+    assign _765 = ~ _55;
+    assign _766 = _765 | _53;
+    assign _767 = _766 | _51;
+    assign stall_0 = _767 ? _66 : _778;
+    assign _1031 = 5'b00001;
+    assign _1032 = pc_0 + _1031;
+    assign _1029 = ~ reserved_total;
+    assign _1024 = _36[7:7];
+    assign _1023 = _36[6:6];
+    assign _1022 = _36[5:5];
+    assign _1021 = _36[4:4];
+    assign _1020 = _36[3:3];
+    assign _1019 = _36[2:2];
+    assign _1018 = _36[1:1];
+    assign _1017 = _36[0:0];
     always @* begin
-        case (_1019)
+        case (_1005)
         0:
-            _1039 <= _1031;
+            _1025 <= _1017;
         1:
-            _1039 <= _1032;
+            _1025 <= _1018;
         2:
-            _1039 <= _1033;
+            _1025 <= _1019;
         3:
-            _1039 <= _1034;
+            _1025 <= _1020;
         4:
-            _1039 <= _1035;
+            _1025 <= _1021;
         5:
-            _1039 <= _1036;
+            _1025 <= _1022;
         6:
-            _1039 <= _1037;
+            _1025 <= _1023;
         default:
-            _1039 <= _1038;
+            _1025 <= _1024;
         endcase
     end
-    assign _1040 = _1039 == _1029;
-    assign _1029 = _67[4:4];
-    assign _1027 = _40[7:7];
-    assign _1026 = _40[6:6];
-    assign _1025 = _40[5:5];
-    assign _1024 = _40[4:4];
-    assign _1023 = _40[3:3];
-    assign _1022 = _40[2:2];
-    assign _1021 = _40[1:1];
-    assign _1020 = _40[0:0];
-    assign _1019 = _67[2:0];
+    assign _1026 = _1025 == _1015;
+    assign _1015 = _67[4:4];
+    assign _1013 = _40[7:7];
+    assign _1012 = _40[6:6];
+    assign _1011 = _40[5:5];
+    assign _1010 = _40[4:4];
+    assign _1009 = _40[3:3];
+    assign _1008 = _40[2:2];
+    assign _1007 = _40[1:1];
+    assign _1006 = _40[0:0];
+    assign _1005 = _67[2:0];
     always @* begin
-        case (_1019)
+        case (_1005)
         0:
-            _1028 <= _1020;
+            _1014 <= _1006;
         1:
-            _1028 <= _1021;
+            _1014 <= _1007;
         2:
-            _1028 <= _1022;
+            _1014 <= _1008;
         3:
-            _1028 <= _1023;
+            _1014 <= _1009;
         4:
-            _1028 <= _1024;
+            _1014 <= _1010;
         5:
-            _1028 <= _1025;
+            _1014 <= _1011;
         6:
-            _1028 <= _1026;
+            _1014 <= _1012;
         default:
-            _1028 <= _1027;
+            _1014 <= _1013;
         endcase
     end
-    assign _1030 = _1028 == _1029;
-    assign _1014 = 6'b000000;
-    assign _1015 = autopull_fires ? _1014 : osc;
-    assign _1016 = _1015 < _141;
-    assign _1017 = ~ _1016;
-    assign _1018 = ~ _1017;
-    assign _1012 = x == y;
-    assign _1013 = ~ _1012;
-    assign _1010 = 32'b00000000000000000000000000000000;
-    assign _1011 = y == _1010;
-    assign _1008 = x == _1010;
-    assign _1009 = ~ _1008;
-    assign _934 = 32'b00000000000000000000000000000001;
-    assign _935 = x - _934;
+    assign _1016 = _1014 == _1015;
+    assign _1000 = 6'b000000;
+    assign _1001 = autopull_fires ? _1000 : osc;
+    assign _1002 = _1001 < _141;
+    assign _1003 = ~ _1002;
+    assign _1004 = ~ _1003;
+    assign _998 = x == y;
+    assign _999 = ~ _998;
+    assign _996 = 32'b00000000000000000000000000000000;
+    assign _997 = y == _996;
+    assign _994 = x == _996;
+    assign _995 = ~ _994;
+    assign _920 = 32'b00000000000000000000000000000001;
+    assign _921 = x - _920;
     assign _548 = _515[31:31];
     assign _547 = _515[30:30];
     assign _546 = _515[29:29];
@@ -1180,182 +1167,182 @@ module golem_seq_core (
                     _548 };
     assign _516 = ~ _515;
     assign _21 = mac_crc;
-    assign _751 = 16'b0000000000000000;
-    assign _750 = _749[15:0];
-    assign _752 = { _750,
-                    _751 };
-    assign _747 = 8'b00000000;
-    assign _746 = _745[23:0];
-    assign _748 = { _746,
-                    _747 };
-    assign _742 = _741[27:0];
-    assign _744 = { _742,
+    assign _749 = 16'b0000000000000000;
+    assign _748 = _747[15:0];
+    assign _750 = { _748,
+                    _749 };
+    assign _745 = 8'b00000000;
+    assign _744 = _743[23:0];
+    assign _746 = { _744,
+                    _745 };
+    assign _740 = _739[27:0];
+    assign _742 = { _740,
                     _66 };
-    assign _738 = _737[29:0];
-    assign _740 = { _738,
+    assign _736 = _735[29:0];
+    assign _738 = { _736,
                     _73 };
-    assign _735 = 1'b0;
-    assign _734 = isr[30:0];
-    assign _736 = { _734,
-                    _735 };
-    assign _733 = _633[0:0];
-    assign _737 = _733 ? _736 : isr;
-    assign _732 = _633[1:1];
-    assign _741 = _732 ? _740 : _737;
-    assign _731 = _633[2:2];
-    assign _745 = _731 ? _744 : _741;
-    assign _730 = _633[3:3];
-    assign _749 = _730 ? _748 : _745;
-    assign _729 = _633[4:4];
-    assign _753 = _729 ? _752 : _749;
-    assign _728 = _633[5:5];
-    assign _755 = _728 ? _1010 : _753;
-    assign _756 = _755 | _704;
-    assign _721 = _720[15:0];
-    assign _723 = { _721,
-                    _751 };
-    assign _717 = _716[23:0];
-    assign _719 = { _717,
-                    _747 };
-    assign _713 = _712[27:0];
-    assign _715 = { _713,
+    assign _733 = 1'b0;
+    assign _732 = isr[30:0];
+    assign _734 = { _732,
+                    _733 };
+    assign _731 = _631[0:0];
+    assign _735 = _731 ? _734 : isr;
+    assign _730 = _631[1:1];
+    assign _739 = _730 ? _738 : _735;
+    assign _729 = _631[2:2];
+    assign _743 = _729 ? _742 : _739;
+    assign _728 = _631[3:3];
+    assign _747 = _728 ? _746 : _743;
+    assign _727 = _631[4:4];
+    assign _751 = _727 ? _750 : _747;
+    assign _726 = _631[5:5];
+    assign _753 = _726 ? _996 : _751;
+    assign _754 = _753 | _702;
+    assign _719 = _718[15:0];
+    assign _721 = { _719,
+                    _749 };
+    assign _715 = _714[23:0];
+    assign _717 = { _715,
+                    _745 };
+    assign _711 = _710[27:0];
+    assign _713 = { _711,
                     _66 };
-    assign _709 = _708[29:0];
-    assign _711 = { _709,
+    assign _707 = _706[29:0];
+    assign _709 = { _707,
                     _73 };
-    assign _705 = _704[30:0];
-    assign _707 = { _705,
-                    _735 };
-    assign _697 = _696[15:0];
-    assign _699 = { _697,
-                    _751 };
-    assign _693 = _692[23:0];
-    assign _695 = { _693,
-                    _747 };
-    assign _689 = _688[27:0];
-    assign _691 = { _689,
+    assign _703 = _702[30:0];
+    assign _705 = { _703,
+                    _733 };
+    assign _695 = _694[15:0];
+    assign _697 = { _695,
+                    _749 };
+    assign _691 = _690[23:0];
+    assign _693 = { _691,
+                    _745 };
+    assign _687 = _686[27:0];
+    assign _689 = { _687,
                     _66 };
-    assign _685 = _684[29:0];
-    assign _687 = { _685,
+    assign _683 = _682[29:0];
+    assign _685 = { _683,
                     _73 };
-    assign _683 = 32'b11111111111111111111111111111110;
-    assign _682 = 32'b11111111111111111111111111111111;
-    assign _681 = _633[0:0];
-    assign _684 = _681 ? _683 : _682;
-    assign _680 = _633[1:1];
-    assign _688 = _680 ? _687 : _684;
-    assign _679 = _633[2:2];
-    assign _692 = _679 ? _691 : _688;
-    assign _678 = _633[3:3];
-    assign _696 = _678 ? _695 : _692;
-    assign _677 = _633[4:4];
-    assign _700 = _677 ? _699 : _696;
-    assign _676 = _633[5:5];
-    assign _702 = _676 ? _1010 : _700;
-    assign _703 = ~ _702;
+    assign _681 = 32'b11111111111111111111111111111110;
+    assign _680 = 32'b11111111111111111111111111111111;
+    assign _679 = _631[0:0];
+    assign _682 = _679 ? _681 : _680;
+    assign _678 = _631[1:1];
+    assign _686 = _678 ? _685 : _682;
+    assign _677 = _631[2:2];
+    assign _690 = _677 ? _689 : _686;
+    assign _676 = _631[3:3];
+    assign _694 = _676 ? _693 : _690;
+    assign _675 = _631[4:4];
+    assign _698 = _675 ? _697 : _694;
+    assign _674 = _631[5:5];
+    assign _700 = _674 ? _996 : _698;
+    assign _701 = ~ _700;
     always @* begin
         case (_112)
         0:
-            _675 <= _503;
+            _673 <= _503;
         1:
-            _675 <= x;
+            _673 <= x;
         2:
-            _675 <= y;
+            _673 <= y;
         3:
-            _675 <= _1010;
+            _673 <= _996;
         4:
-            _675 <= _1010;
+            _673 <= _996;
         5:
-            _675 <= _1010;
+            _673 <= _996;
         6:
-            _675 <= _1010;
+            _673 <= _996;
         default:
-            _675 <= _1010;
+            _673 <= _996;
         endcase
     end
-    assign _704 = _675 & _703;
-    assign _669 = _663[0:0];
-    assign _708 = _669 ? _707 : _704;
-    assign _668 = _663[1:1];
-    assign _712 = _668 ? _711 : _708;
-    assign _667 = _663[2:2];
-    assign _716 = _667 ? _715 : _712;
-    assign _666 = _663[3:3];
-    assign _720 = _666 ? _719 : _716;
-    assign _665 = _663[4:4];
-    assign _724 = _665 ? _723 : _720;
-    assign _662 = 6'b100000;
-    assign _663 = _662 - _633;
-    assign _664 = _663[5:5];
-    assign _726 = _664 ? _1010 : _724;
-    assign _657 = _655[31:16];
-    assign _658 = { _751,
-                    _657 };
-    assign _653 = _651[31:8];
-    assign _654 = { _747,
-                    _653 };
-    assign _649 = _647[31:4];
-    assign _650 = { _66,
-                    _649 };
-    assign _645 = _643[31:2];
-    assign _646 = { _73,
-                    _645 };
-    assign _641 = isr[31:1];
-    assign _642 = { _735,
-                    _641 };
-    assign _639 = _633[0:0];
-    assign _643 = _639 ? _642 : isr;
-    assign _638 = _633[1:1];
-    assign _647 = _638 ? _646 : _643;
-    assign _637 = _633[2:2];
-    assign _651 = _637 ? _650 : _647;
-    assign _636 = _633[3:3];
-    assign _655 = _636 ? _654 : _651;
-    assign _635 = _633[4:4];
-    assign _659 = _635 ? _658 : _655;
-    assign _631 = { gnd,
+    assign _702 = _673 & _701;
+    assign _667 = _661[0:0];
+    assign _706 = _667 ? _705 : _702;
+    assign _666 = _661[1:1];
+    assign _710 = _666 ? _709 : _706;
+    assign _665 = _661[2:2];
+    assign _714 = _665 ? _713 : _710;
+    assign _664 = _661[3:3];
+    assign _718 = _664 ? _717 : _714;
+    assign _663 = _661[4:4];
+    assign _722 = _663 ? _721 : _718;
+    assign _660 = 6'b100000;
+    assign _661 = _660 - _631;
+    assign _662 = _661[5:5];
+    assign _724 = _662 ? _996 : _722;
+    assign _655 = _653[31:16];
+    assign _656 = { _749,
+                    _655 };
+    assign _651 = _649[31:8];
+    assign _652 = { _745,
+                    _651 };
+    assign _647 = _645[31:4];
+    assign _648 = { _66,
+                    _647 };
+    assign _643 = _641[31:2];
+    assign _644 = { _73,
+                    _643 };
+    assign _639 = isr[31:1];
+    assign _640 = { _733,
+                    _639 };
+    assign _637 = _631[0:0];
+    assign _641 = _637 ? _640 : isr;
+    assign _636 = _631[1:1];
+    assign _645 = _636 ? _644 : _641;
+    assign _635 = _631[2:2];
+    assign _649 = _635 ? _648 : _645;
+    assign _634 = _631[3:3];
+    assign _653 = _634 ? _652 : _649;
+    assign _633 = _631[4:4];
+    assign _657 = _633 ? _656 : _653;
+    assign _629 = { gnd,
                     _202 };
-    assign _630 = _202 == _80;
-    assign _633 = _630 ? _662 : _631;
-    assign _634 = _633[5:5];
-    assign _661 = _634 ? _1010 : _659;
-    assign _727 = _661 | _726;
-    assign _628 = cfg[33:33];
-    assign _757 = _628 ? _756 : _727;
-    assign _821 = autopush_fires ? _1010 : _757;
-    assign _819 = _818 ? _552 : isr;
-    assign _822 = _810 ? _821 : _819;
-    assign _824 = _806 ? _1010 : _822;
-    assign _826 = _794 ? _1010 : _824;
-    assign _827 = apply_edge ? _826 : isr;
-    assign _828 = _97 ? isr : _827;
-    assign _829 = is_tick_edge ? _828 : isr;
-    assign _22 = _829;
+    assign _628 = _202 == _80;
+    assign _631 = _628 ? _660 : _629;
+    assign _632 = _631[5:5];
+    assign _659 = _632 ? _996 : _657;
+    assign _725 = _659 | _724;
+    assign _626 = cfg[33:33];
+    assign _755 = _626 ? _754 : _725;
+    assign _805 = autopush_fires ? _996 : _755;
+    assign _803 = _802 ? _552 : isr;
+    assign _806 = _794 ? _805 : _803;
+    assign _808 = _617 ? _996 : _806;
+    assign _810 = _790 ? _996 : _808;
+    assign _811 = apply_edge ? _810 : isr;
+    assign _812 = _97 ? isr : _811;
+    assign _813 = is_tick_edge ? _812 : isr;
+    assign _22 = _813;
     always @(posedge _44) begin
         if (_91)
-            isr <= _1010;
+            isr <= _996;
         else
             isr <= _22;
     end
-    assign _834 = _112 == _582;
-    assign _830 = ~ reserved_total;
-    assign _831 = apply_edge & _830;
-    assign _832 = _831 & _572;
-    assign _835 = _832 & _834;
-    assign _836 = _835 ? _552 : y;
-    assign _837 = apply_edge ? _836 : y;
-    assign _838 = _97 ? y : _837;
-    assign _839 = is_tick_edge ? _838 : y;
-    assign _23 = _839;
+    assign _818 = _112 == _582;
+    assign _814 = ~ reserved_total;
+    assign _815 = apply_edge & _814;
+    assign _816 = _815 & _572;
+    assign _819 = _816 & _818;
+    assign _820 = _819 ? _552 : y;
+    assign _821 = apply_edge ? _820 : y;
+    assign _822 = _97 ? y : _821;
+    assign _823 = is_tick_edge ? _822 : y;
+    assign _23 = _823;
     always @(posedge _44) begin
         if (_91)
-            y <= _1010;
+            y <= _996;
         else
             y <= _23;
     end
     assign _497 = _496[7:0];
     assign _499 = { _497,
-                    _747 };
+                    _745 };
     assign _493 = _492[11:0];
     assign _495 = { _493,
                     _66 };
@@ -1376,7 +1363,7 @@ module golem_seq_core (
     assign _501 = ~ _500;
     assign _474 = _473[7:0];
     assign _476 = { _474,
-                    _747 };
+                    _745 };
     assign _470 = _469[11:0];
     assign _472 = { _470,
                     _66 };
@@ -1385,7 +1372,7 @@ module golem_seq_core (
                     _73 };
     assign _462 = _40[14:0];
     assign _464 = { _462,
-                    _735 };
+                    _733 };
     assign _461 = _456[0:0];
     assign _465 = _461 ? _464 : _40;
     assign _460 = _456[1:1];
@@ -1397,9 +1384,9 @@ module golem_seq_core (
     assign _455 = 5'b10000;
     assign _456 = _455 - _431;
     assign _457 = _456[4:4];
-    assign _479 = _457 ? _751 : _477;
+    assign _479 = _457 ? _749 : _477;
     assign _450 = _448[15:8];
-    assign _451 = { _747,
+    assign _451 = { _745,
                     _450 };
     assign _446 = _444[15:4];
     assign _447 = { _66,
@@ -1408,7 +1395,7 @@ module golem_seq_core (
     assign _443 = { _73,
                     _442 };
     assign _438 = _40[15:1];
-    assign _439 = { _735,
+    assign _439 = { _733,
                     _438 };
     assign _436 = _431[0:0];
     assign _440 = _436 ? _439 : _40;
@@ -1422,10 +1409,10 @@ module golem_seq_core (
     assign _431 = { gnd,
                     _430 };
     assign _432 = _431[4:4];
-    assign _454 = _432 ? _751 : _452;
+    assign _454 = _432 ? _749 : _452;
     assign _480 = _454 | _479;
     assign _502 = _480 & _501;
-    assign _503 = { _751,
+    assign _503 = { _749,
                     _502 };
     always @* begin
         case (_184)
@@ -1442,9 +1429,9 @@ module golem_seq_core (
         5:
             _515 <= _21;
         6:
-            _515 <= _1010;
+            _515 <= _996;
         default:
-            _515 <= _1010;
+            _515 <= _996;
         endcase
     end
     always @* begin
@@ -1456,17 +1443,17 @@ module golem_seq_core (
         2:
             _551 <= _549;
         default:
-            _551 <= _1010;
+            _551 <= _996;
         endcase
     end
     assign _426 = 27'b000000000000000000000000000;
     assign _427 = { _426,
                     _202 };
     assign _420 = _418[31:16];
-    assign _421 = { _751,
+    assign _421 = { _749,
                     _420 };
     assign _416 = _414[31:8];
-    assign _417 = { _747,
+    assign _417 = { _745,
                     _416 };
     assign _412 = _410[31:4];
     assign _413 = { _66,
@@ -1475,7 +1462,7 @@ module golem_seq_core (
     assign _409 = { _73,
                     _408 };
     assign _404 = osr_post_pull[31:1];
-    assign _405 = { _735,
+    assign _405 = { _733,
                     _404 };
     assign _402 = _396[0:0];
     assign _406 = _402 ? _405 : osr_post_pull;
@@ -1487,15 +1474,15 @@ module golem_seq_core (
     assign _418 = _399 ? _417 : _414;
     assign _398 = _396[4:4];
     assign _422 = _398 ? _421 : _418;
-    assign _396 = _662 - _365;
+    assign _396 = _660 - _365;
     assign _397 = _396[5:5];
-    assign _424 = _397 ? _1010 : _422;
+    assign _424 = _397 ? _996 : _422;
     assign _387 = _386[15:0];
     assign _389 = { _387,
-                    _751 };
+                    _749 };
     assign _383 = _382[23:0];
     assign _385 = { _383,
-                    _747 };
+                    _745 };
     assign _379 = _378[27:0];
     assign _381 = { _379,
                     _66 };
@@ -1503,7 +1490,7 @@ module golem_seq_core (
     assign _377 = { _375,
                     _73 };
     assign _371 = _365[0:0];
-    assign _374 = _371 ? _683 : _682;
+    assign _374 = _371 ? _681 : _680;
     assign _370 = _365[1:1];
     assign _378 = _370 ? _377 : _374;
     assign _369 = _365[2:2];
@@ -1513,75 +1500,75 @@ module golem_seq_core (
     assign _367 = _365[4:4];
     assign _390 = _367 ? _389 : _386;
     assign _366 = _365[5:5];
-    assign _392 = _366 ? _1010 : _390;
+    assign _392 = _366 ? _996 : _390;
     assign _393 = ~ _392;
-    assign _908 = _907[15:0];
-    assign _910 = { _908,
-                    _751 };
-    assign _904 = _903[23:0];
-    assign _906 = { _904,
-                    _747 };
-    assign _900 = _899[27:0];
-    assign _902 = { _900,
+    assign _894 = _893[15:0];
+    assign _896 = { _894,
+                    _749 };
+    assign _890 = _889[23:0];
+    assign _892 = { _890,
+                    _745 };
+    assign _886 = _885[27:0];
+    assign _888 = { _886,
                     _66 };
-    assign _896 = _895[29:0];
-    assign _898 = { _896,
+    assign _882 = _881[29:0];
+    assign _884 = { _882,
                     _73 };
-    assign _892 = osr_post_pull[30:0];
-    assign _894 = { _892,
-                    _735 };
-    assign _891 = _365[0:0];
-    assign _895 = _891 ? _894 : osr_post_pull;
-    assign _890 = _365[1:1];
-    assign _899 = _890 ? _898 : _895;
-    assign _889 = _365[2:2];
-    assign _903 = _889 ? _902 : _899;
-    assign _888 = _365[3:3];
-    assign _907 = _888 ? _906 : _903;
-    assign _887 = _365[4:4];
-    assign _911 = _887 ? _910 : _907;
-    assign _886 = _365[5:5];
-    assign _913 = _886 ? _1010 : _911;
-    assign _881 = _879[31:16];
-    assign _882 = { _751,
-                    _881 };
-    assign _877 = _875[31:8];
-    assign _878 = { _747,
-                    _877 };
-    assign _873 = _871[31:4];
-    assign _874 = { _66,
-                    _873 };
-    assign _869 = _867[31:2];
-    assign _870 = { _73,
-                    _869 };
-    assign _865 = osr_post_pull[31:1];
-    assign _866 = { _735,
-                    _865 };
-    assign _863 = _365[0:0];
-    assign _867 = _863 ? _866 : osr_post_pull;
-    assign _862 = _365[1:1];
-    assign _871 = _862 ? _870 : _867;
-    assign _861 = _365[2:2];
-    assign _875 = _861 ? _874 : _871;
-    assign _860 = _365[3:3];
-    assign _879 = _860 ? _878 : _875;
-    assign _859 = _365[4:4];
-    assign _883 = _859 ? _882 : _879;
-    assign _858 = _365[5:5];
-    assign _885 = _858 ? _1010 : _883;
-    assign _914 = _129 ? _913 : _885;
+    assign _878 = osr_post_pull[30:0];
+    assign _880 = { _878,
+                    _733 };
+    assign _877 = _365[0:0];
+    assign _881 = _877 ? _880 : osr_post_pull;
+    assign _876 = _365[1:1];
+    assign _885 = _876 ? _884 : _881;
+    assign _875 = _365[2:2];
+    assign _889 = _875 ? _888 : _885;
+    assign _874 = _365[3:3];
+    assign _893 = _874 ? _892 : _889;
+    assign _873 = _365[4:4];
+    assign _897 = _873 ? _896 : _893;
+    assign _872 = _365[5:5];
+    assign _899 = _872 ? _996 : _897;
+    assign _867 = _865[31:16];
+    assign _868 = { _749,
+                    _867 };
+    assign _863 = _861[31:8];
+    assign _864 = { _745,
+                    _863 };
+    assign _859 = _857[31:4];
+    assign _860 = { _66,
+                    _859 };
+    assign _855 = _853[31:2];
+    assign _856 = { _73,
+                    _855 };
+    assign _851 = osr_post_pull[31:1];
+    assign _852 = { _733,
+                    _851 };
+    assign _849 = _365[0:0];
+    assign _853 = _849 ? _852 : osr_post_pull;
+    assign _848 = _365[1:1];
+    assign _857 = _848 ? _856 : _853;
+    assign _847 = _365[2:2];
+    assign _861 = _847 ? _860 : _857;
+    assign _846 = _365[3:3];
+    assign _865 = _846 ? _864 : _861;
+    assign _845 = _365[4:4];
+    assign _869 = _845 ? _868 : _865;
+    assign _844 = _365[5:5];
+    assign _871 = _844 ? _996 : _869;
+    assign _900 = _129 ? _899 : _871;
     assign _25 = tx_data;
-    assign _856 = _855 ? _552 : osr;
-    assign _857 = _767 ? _25 : _856;
-    assign _915 = _847 ? _914 : _857;
-    assign _916 = _843 ? _25 : _915;
-    assign _917 = apply_edge ? _916 : osr;
-    assign _918 = _97 ? osr : _917;
-    assign _919 = is_tick_edge ? _918 : osr;
-    assign _26 = _919;
+    assign _842 = _841 ? _552 : osr;
+    assign _843 = explicit_pull_loads ? _25 : _842;
+    assign _901 = _831 ? _900 : _843;
+    assign _902 = _827 ? _25 : _901;
+    assign _903 = apply_edge ? _902 : osr;
+    assign _904 = _97 ? osr : _903;
+    assign _905 = is_tick_edge ? _904 : osr;
+    assign _26 = _905;
     always @(posedge _44) begin
         if (_91)
-            osr <= _1010;
+            osr <= _996;
         else
             osr <= _26;
     end
@@ -1593,91 +1580,91 @@ module golem_seq_core (
     assign _428 = _128 ? _427 : _425;
     assign _126 = _108 == _588;
     assign _552 = _126 ? _551 : _428;
-    assign _933 = _108 == _70;
-    assign _936 = _933 ? _935 : _552;
-    assign _928 = _112 == _624;
+    assign _919 = _108 == _70;
+    assign _922 = _919 ? _921 : _552;
+    assign _914 = _112 == _622;
     assign _571 = _108 == _588;
     assign _568 = _108 == _554;
     assign _566 = _108 == _582;
     assign _569 = _566 | _568;
     assign _572 = _569 | _571;
-    assign _929 = _572 & _928;
-    assign _925 = _112 == _624;
-    assign _923 = _108 == _70;
-    assign _926 = _923 & _925;
-    assign _930 = _926 | _929;
-    assign _920 = ~ reserved_total;
-    assign _921 = apply_edge & _920;
-    assign _931 = _921 & _930;
-    assign _937 = _931 ? _936 : x;
-    assign _938 = apply_edge ? _937 : x;
-    assign _939 = _97 ? x : _938;
-    assign _940 = is_tick_edge ? _939 : x;
-    assign _27 = _940;
+    assign _915 = _572 & _914;
+    assign _911 = _112 == _622;
+    assign _909 = _108 == _70;
+    assign _912 = _909 & _911;
+    assign _916 = _912 | _915;
+    assign _906 = ~ reserved_total;
+    assign _907 = apply_edge & _906;
+    assign _917 = _907 & _916;
+    assign _923 = _917 ? _922 : x;
+    assign _924 = apply_edge ? _923 : x;
+    assign _925 = _97 ? x : _924;
+    assign _926 = is_tick_edge ? _925 : x;
+    assign _27 = _926;
     always @(posedge _44) begin
         if (_91)
-            x <= _1010;
+            x <= _996;
         else
             x <= _27;
     end
-    assign _1006 = x == _1010;
+    assign _992 = x == _996;
     always @* begin
         case (_112)
         0:
-            _1041 <= vdd;
+            _1027 <= vdd;
         1:
-            _1041 <= _1006;
+            _1027 <= _992;
         2:
-            _1041 <= _1009;
+            _1027 <= _995;
         3:
-            _1041 <= _1011;
+            _1027 <= _997;
         4:
-            _1041 <= _1013;
+            _1027 <= _999;
         5:
-            _1041 <= _1018;
+            _1027 <= _1004;
         6:
-            _1041 <= _1030;
+            _1027 <= _1016;
         default:
-            _1041 <= _1040;
+            _1027 <= _1026;
         endcase
     end
-    assign _1004 = _108 == _70;
-    assign _1042 = _1004 & _1041;
-    assign _1044 = _1042 & _1043;
-    assign _1047 = _1044 ? _202 : _1046;
-    assign _1048 = apply_edge ? _1047 : pc_0;
-    assign _997 = delay_ctr - _1045;
-    assign _987 = _67[0:0];
-    assign _988 = { _66,
-                    _987 };
-    assign _984 = _67[1:0];
-    assign _985 = { _70,
-                    _984 };
-    assign _981 = _67[2:0];
-    assign _982 = { _73,
-                    _981 };
-    assign _978 = _67[3:0];
-    assign _979 = { gnd,
-                    _978 };
+    assign _990 = _108 == _70;
+    assign _1028 = _990 & _1027;
+    assign _1030 = _1028 & _1029;
+    assign _1033 = _1030 ? _202 : _1032;
+    assign _1034 = apply_edge ? _1033 : pc_0;
+    assign _983 = delay_ctr - _1031;
+    assign _973 = _67[0:0];
+    assign _974 = { _66,
+                    _973 };
+    assign _970 = _67[1:0];
+    assign _971 = { _70,
+                    _970 };
+    assign _967 = _67[2:0];
+    assign _968 = { _73,
+                    _967 };
+    assign _964 = _67[3:0];
+    assign _965 = { gnd,
+                    _964 };
     assign _67 = _48[12:8];
     always @* begin
         case (_64)
         0:
-            _992 <= _67;
+            _978 <= _67;
         1:
-            _992 <= _979;
+            _978 <= _965;
         2:
-            _992 <= _982;
+            _978 <= _968;
         3:
-            _992 <= _985;
+            _978 <= _971;
         4:
-            _992 <= _988;
+            _978 <= _974;
         5:
-            _992 <= _80;
+            _978 <= _80;
         6:
-            _992 <= _80;
+            _978 <= _80;
         default:
-            _992 <= _80;
+            _978 <= _80;
         endcase
     end
     assign _116 = _112 == _554;
@@ -1685,7 +1672,7 @@ module golem_seq_core (
     assign _117 = _114 | _116;
     assign _110 = _108 == _70;
     assign jmp_pin_or_macflag = _110 & _117;
-    assign _994 = jmp_pin_or_macflag ? _80 : _992;
+    assign _980 = jmp_pin_or_macflag ? _80 : _978;
     assign _349 = _38[7:7];
     assign _348 = _38[6:6];
     assign _347 = _38[5:5];
@@ -1715,11 +1702,11 @@ module golem_seq_core (
             _350 <= _349;
         endcase
     end
-    assign _941 = fresh ? gnd : fresh;
-    assign _942 = apply_edge ? vdd : _941;
-    assign _943 = _97 ? fresh : _942;
-    assign _944 = is_tick_edge ? _943 : fresh;
-    assign _28 = _944;
+    assign _927 = fresh ? gnd : fresh;
+    assign _928 = apply_edge ? vdd : _927;
+    assign _929 = _97 ? fresh : _928;
+    assign _930 = is_tick_edge ? _929 : fresh;
+    assign _28 = _930;
     always @(posedge _44) begin
         if (_91)
             fresh <= vdd;
@@ -1740,44 +1727,44 @@ module golem_seq_core (
     assign _279 = _108 == _582;
     assign _280 = _279 & autopull_due_raw;
     assign _281 = _280 & _30;
-    assign _957 = _953[5:0];
-    assign _954 = 7'b0100000;
+    assign _943 = _939[5:0];
+    assign _940 = 7'b0100000;
     assign _363 = { gnd,
                     _202 };
     assign _362 = _202 == _80;
-    assign _365 = _362 ? _662 : _363;
-    assign _952 = { gnd,
+    assign _365 = _362 ? _660 : _363;
+    assign _938 = { gnd,
                     _365 };
-    assign _950 = autopull_fires ? _1014 : osc;
-    assign _951 = { gnd,
-                    _950 };
-    assign _953 = _951 + _952;
-    assign _955 = _953 < _954;
-    assign _956 = ~ _955;
-    assign _959 = _956 ? _662 : _957;
-    assign _854 = _112 == _588;
-    assign _851 = _108 == _588;
-    assign _848 = ~ reserved_total;
-    assign _849 = apply_edge & _848;
-    assign _852 = _849 & _851;
-    assign _855 = _852 & _854;
-    assign _946 = _855 ? _1014 : osc;
-    assign _766 = ~ _30;
-    assign _763 = ~ reserved_total;
-    assign _759 = 3'b100;
-    assign _760 = _108 == _759;
-    assign _761 = apply_edge & _760;
-    assign _762 = _761 & _147;
-    assign _764 = _762 & _763;
-    assign _765 = _764 & _274;
-    assign _767 = _765 & _766;
-    assign _948 = _767 ? _1014 : _946;
-    assign _846 = ~ reserved_total;
-    assign _845 = _108 == _582;
-    assign _847 = _845 & _846;
-    assign _960 = _847 ? _959 : _948;
-    assign _841 = _108 == _582;
-    assign _842 = ~ _841;
+    assign _936 = autopull_fires ? _1000 : osc;
+    assign _937 = { gnd,
+                    _936 };
+    assign _939 = _937 + _938;
+    assign _941 = _939 < _940;
+    assign _942 = ~ _941;
+    assign _945 = _942 ? _660 : _943;
+    assign _840 = _112 == _588;
+    assign _837 = _108 == _588;
+    assign _834 = ~ reserved_total;
+    assign _835 = apply_edge & _834;
+    assign _838 = _835 & _837;
+    assign _841 = _838 & _840;
+    assign _932 = _841 ? _1000 : osc;
+    assign _832 = ~ _30;
+    assign _761 = ~ reserved_total;
+    assign _757 = 3'b100;
+    assign _758 = _108 == _757;
+    assign _759 = apply_edge & _758;
+    assign _760 = _759 & _147;
+    assign _762 = _760 & _761;
+    assign _763 = _762 & _274;
+    assign explicit_pull_loads = _763 & _832;
+    assign _934 = explicit_pull_loads ? _1000 : _932;
+    assign _830 = ~ reserved_total;
+    assign _829 = _108 == _582;
+    assign _831 = _829 & _830;
+    assign _946 = _831 ? _945 : _934;
+    assign _825 = _108 == _582;
+    assign _826 = ~ _825;
     assign _30 = tx_empty;
     assign _196 = ~ _30;
     assign _194 = ~ reserved_total;
@@ -1785,14 +1772,14 @@ module golem_seq_core (
     assign _152 = _108 == _588;
     assign _155 = _152 & _154;
     assign _156 = ~ _155;
-    assign _146 = _108 == _759;
+    assign _146 = _108 == _757;
     assign _148 = _146 & _147;
     assign _149 = ~ _148;
     assign _139 = { gnd,
                     _136 };
     assign _136 = cfg[38:34];
     assign _138 = _136 == _80;
-    assign _141 = _138 ? _662 : _139;
+    assign _141 = _138 ? _660 : _139;
     assign _142 = osc < _141;
     assign _143 = ~ _142;
     assign _131 = 1'b1;
@@ -1804,103 +1791,90 @@ module golem_seq_core (
     assign autopull_due_raw = _157 & _194;
     assign _197 = autopull_due_raw & _196;
     assign autopull_fires = _197 & apply_edge;
-    assign _843 = autopull_fires & _842;
-    assign _962 = _843 ? _1014 : _960;
-    assign _963 = apply_edge ? _962 : osc;
-    assign _964 = _97 ? osc : _963;
-    assign _965 = is_tick_edge ? _964 : osc;
-    assign _31 = _965;
+    assign _827 = autopull_fires & _826;
+    assign _948 = _827 ? _1000 : _946;
+    assign _949 = apply_edge ? _948 : osc;
+    assign _950 = _97 ? osc : _949;
+    assign _951 = is_tick_edge ? _950 : osc;
+    assign _31 = _951;
     always @(posedge _44) begin
         if (_91)
-            osc <= _662;
+            osc <= _660;
         else
             osc <= _31;
     end
     assign _272 = osc < _141;
     assign _273 = _253 & _272;
     assign _274 = ~ _273;
-    assign _269 = _108 == _759;
+    assign _269 = _108 == _757;
     assign _270 = _269 & _147;
     assign _271 = _270 & _251;
     assign _275 = _271 & _274;
     assign _276 = _275 & _30;
     assign vdd = 1'b1;
     assign _91 = _53 | _51;
-    assign _969 = autopush_fires ? _1014 : _321;
-    assign _817 = _112 == _759;
-    assign _814 = _108 == _588;
-    assign _811 = ~ reserved_total;
-    assign _812 = apply_edge & _811;
-    assign _815 = _812 & _814;
-    assign _818 = _815 & _817;
-    assign _967 = _818 ? _1014 : isc;
-    assign _809 = ~ reserved_total;
-    assign _808 = _108 == _624;
-    assign _810 = _808 & _809;
-    assign _970 = _810 ? _969 : _967;
-    assign _804 = ~ _251;
-    assign _800 = ~ reserved_total;
-    assign _798 = ~ _147;
-    assign _796 = _108 == _759;
-    assign _797 = apply_edge & _796;
-    assign _799 = _797 & _798;
-    assign _801 = _799 & _800;
-    assign _802 = _801 & _265;
-    assign _803 = _802 & _33;
-    assign _805 = _803 & _804;
-    assign _618 = ~ _33;
+    assign _955 = autopush_fires ? _1000 : _321;
+    assign _801 = _112 == _757;
+    assign _798 = _108 == _588;
+    assign _795 = ~ reserved_total;
+    assign _796 = apply_edge & _795;
+    assign _799 = _796 & _798;
+    assign _802 = _799 & _801;
+    assign _953 = _802 ? _1000 : isc;
+    assign _793 = ~ reserved_total;
+    assign _792 = _108 == _622;
+    assign _794 = _792 & _793;
+    assign _956 = _794 ? _955 : _953;
     assign _615 = ~ reserved_total;
     assign _613 = ~ _147;
-    assign _611 = _108 == _759;
+    assign _611 = _108 == _757;
     assign _612 = apply_edge & _611;
     assign _614 = _612 & _613;
     assign _616 = _614 & _615;
     assign _617 = _616 & _265;
-    assign _619 = _617 & _618;
-    assign _806 = _619 | _805;
-    assign _972 = _806 ? _1014 : _970;
-    assign _791 = ~ _147;
-    assign _790 = _108 == _759;
-    assign _792 = _790 & _791;
-    assign _793 = ~ _792;
-    assign _786 = _108 == _624;
-    assign _787 = ~ _786;
+    assign _958 = _617 ? _1000 : _956;
+    assign _787 = ~ _147;
+    assign _786 = _108 == _757;
+    assign _788 = _786 & _787;
+    assign _789 = ~ _788;
+    assign _782 = _108 == _622;
+    assign _783 = ~ _782;
     assign _33 = rx_full;
-    assign _620 = ~ _33;
+    assign _618 = ~ _33;
     assign _326 = ~ reserved_total;
     assign _260 = { gnd,
                     _257 };
     assign _257 = cfg[43:39];
     assign _259 = _257 == _80;
-    assign _262 = _259 ? _662 : _260;
+    assign _262 = _259 ? _660 : _260;
     assign _319 = _315[5:0];
     assign _311 = { gnd,
                     _202 };
     assign _310 = _202 == _80;
-    assign _313 = _310 ? _662 : _311;
+    assign _313 = _310 ? _660 : _311;
     assign _314 = { gnd,
                     _313 };
     assign _308 = { gnd,
                     isc };
     assign _315 = _308 + _314;
-    assign _317 = _315 < _954;
+    assign _317 = _315 < _940;
     assign _318 = ~ _317;
-    assign _321 = _318 ? _662 : _319;
+    assign _321 = _318 ? _660 : _319;
     assign _302 = ~ reserved_total;
-    assign _300 = _112 == _759;
+    assign _300 = _112 == _757;
     assign _298 = _108 == _588;
     assign _301 = _298 & _300;
     assign _303 = _301 & _302;
-    assign _305 = _303 ? _1014 : isc;
+    assign _305 = _303 ? _1000 : isc;
     assign _294 = ~ reserved_total;
     assign _292 = ~ _147;
-    assign _291 = _108 == _759;
+    assign _291 = _108 == _757;
     assign _293 = _291 & _292;
     assign _295 = _293 & _294;
     assign _296 = _295 & _265;
-    assign _307 = _296 ? _1014 : _305;
+    assign _307 = _296 ? _1000 : _305;
     assign _288 = ~ reserved_total;
-    assign _287 = _108 == _624;
+    assign _287 = _108 == _622;
     assign _289 = _287 & _288;
     assign _322 = _289 ? _321 : _307;
     assign _323 = _322 < _262;
@@ -1909,18 +1883,18 @@ module golem_seq_core (
     assign _285 = _283 == _131;
     assign _325 = _285 & _324;
     assign autopush_due_tentative = _325 & _326;
-    assign _621 = autopush_due_tentative & _620;
-    assign autopush_fires = _621 & apply_edge;
-    assign _788 = autopush_fires & _787;
-    assign _794 = _788 & _793;
-    assign _974 = _794 ? _1014 : _972;
-    assign _975 = apply_edge ? _974 : isc;
-    assign _976 = _97 ? isc : _975;
-    assign _977 = is_tick_edge ? _976 : isc;
-    assign _34 = _977;
+    assign _619 = autopush_due_tentative & _618;
+    assign autopush_fires = _619 & apply_edge;
+    assign _784 = autopush_fires & _783;
+    assign _790 = _784 & _789;
+    assign _960 = _790 ? _1000 : _958;
+    assign _961 = apply_edge ? _960 : isc;
+    assign _962 = _97 ? isc : _961;
+    assign _963 = is_tick_edge ? _962 : isc;
+    assign _34 = _963;
     always @(posedge _44) begin
         if (_91)
-            isc <= _1014;
+            isc <= _1000;
         else
             isc <= _34;
     end
@@ -1931,7 +1905,7 @@ module golem_seq_core (
     assign _251 = _111[5:5];
     assign _147 = _111[7:7];
     assign _249 = ~ _147;
-    assign _248 = _108 == _759;
+    assign _248 = _108 == _757;
     assign _250 = _248 & _249;
     assign _252 = _250 & _251;
     assign _266 = _252 & _265;
@@ -2107,7 +2081,7 @@ module golem_seq_core (
     assign _180 = _176 & _179;
     assign _112 = _111[7:5];
     assign _166 = _112[2:2];
-    assign _165 = _108 == _624;
+    assign _165 = _108 == _622;
     assign _167 = _165 & _166;
     assign _111 = _48[7:0];
     assign _160 = _111[6:5];
@@ -2129,10 +2103,10 @@ module golem_seq_core (
     assign _98 = ~ _97;
     assign _99 = is_tick_edge & _98;
     assign apply_edge = _99 & _354;
-    assign _995 = apply_edge ? _994 : delay_ctr;
-    assign _998 = _97 ? _997 : _995;
-    assign _999 = is_tick_edge ? _998 : delay_ctr;
-    assign _49 = _999;
+    assign _981 = apply_edge ? _980 : delay_ctr;
+    assign _984 = _97 ? _983 : _981;
+    assign _985 = is_tick_edge ? _984 : delay_ctr;
+    assign _49 = _985;
     always @(posedge _44) begin
         if (_91)
             delay_ctr <= _80;
@@ -2141,7 +2115,7 @@ module golem_seq_core (
     end
     assign _96 = delay_ctr == _80;
     assign _97 = ~ _96;
-    assign _1049 = _97 ? pc_0 : _1048;
+    assign _1035 = _97 ? pc_0 : _1034;
     assign _51 = srst;
     assign _88 = ~ _51;
     assign _53 = clear;
@@ -2151,8 +2125,8 @@ module golem_seq_core (
     assign _85 = _57 & _55;
     assign _87 = _85 & _86;
     assign is_tick_edge = _87 & _88;
-    assign _1050 = is_tick_edge ? _1049 : pc_0;
-    assign _58 = _1050;
+    assign _1036 = is_tick_edge ? _1035 : pc_0;
+    assign _58 = _1036;
     always @(posedge _44) begin
         if (_91)
             pc_0 <= _80;

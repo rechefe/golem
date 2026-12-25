@@ -220,6 +220,252 @@ let%expect_test "SEQ-FIO-003: PULL block on an empty TX FIFO raises stall[3] unt
   [%expect {| blocked=8 pc=1 tx_pop=true |}]
 ;;
 
+(* Packed config helpers (Seq_core.Cfg's layout). *)
+let cfg_autopull ~thresh = (1 lsl Seq_core.Cfg.autopull_lo) lor (thresh lsl Seq_core.Cfg.pull_thresh_lo)
+
+let cfg_autopush ~thresh ~in_width =
+  (1 lsl Seq_core.Cfg.autopush_lo)
+  lor (thresh lsl Seq_core.Cfg.push_thresh_lo)
+  lor (in_width lsl Seq_core.Cfg.in_width_lo)
+;;
+
+let%expect_test "SEQ-FIO-002: PUSH noblock on a full RX FIFO strobes rx_push anyway (the \
+                  attempt), advances pc and clears ISR/isc" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  (* IN_WIDTH = 8, PUSH_THRESH = 8, every other field 0 - AUTOPUSH off, so nothing automatic
+     touches ISR here. Four IN pins, 8 (ISR_DIR = 0 shifts right, so the bytes land at the top:
+     SEQ-IN-001, SEQ-REG-004) leave ISR = 0xA5A5A5A5 - nonzero in its low 16 bits too, unlike
+     two INs' 0xA5A50000, so the readback below can actually tell "cleared" from "held" - and
+     isc = 32. *)
+  write_cfg sim ((8 lsl Seq_core.Cfg.in_width_lo) lor (8 lsl Seq_core.Cfg.push_thresh_lo));
+  i.input_space := b 16 0xA5;
+  for _ = 1 to 4 do
+    i.instr := b 16 (enc ~op:op_in ~delay:0 ~operand:8);
+    Cyclesim.cycle sim
+  done;
+  (* PUSH noblock with the RX FIFO full: SEQ-FIO-002's [block] = 0 clause applies the
+     instruction, rx_push marks the attempt, rx_data is driven from ISR, and ISR/isc still go
+     to 0 (SEQ-REG-004). stall is 0000 - it does not block. *)
+  i.rx_full := Bits.vdd;
+  i.instr := b 16 (fio ~dir:0 ~ifx:0 ~block:0 ());
+  Cyclesim.cycle sim;
+  let o = before_of sim in
+  printf
+    "rx_push=%b rx_data=0x%x stall=%s pc=%d\n"
+    (Bits.to_bool !(o.rx_push))
+    (Bits.to_int !(o.rx_data))
+    (Bits.to_string !(o.stall))
+    (pc sim);
+  (* ISR is read back through a MOV pins, isr (own_data is its low 16 bits): 0 only if the
+     refused PUSH still cleared it - now falsifiable, since ISR's low 16 bits are 0xA5A5 if it
+     held instead. *)
+  i.rx_full := Bits.gnd;
+  i.instr := b 16 (mov ~dst:0 ~mov_op:0 ~src:3 ());
+  Cyclesim.cycle sim;
+  printf "isr_readback=0x%x\n" (Bits.to_int !((before_of sim).own_data));
+  (* isc has no MOV source to read it back through, so it is read back via SEQ-FIO-004
+     governance instead: a PUSH iffull noblock strobes rx_push iff isc is still >= PUSH_THRESH
+     = 8, i.e. iff the refused PUSH above did not clear it. *)
+  i.instr := b 16 (fio ~dir:0 ~ifx:1 ~block:0 ());
+  Cyclesim.cycle sim;
+  printf "iffull_push_rx_push=%b\n" (Bits.to_bool !((before_of sim).rx_push));
+  [%expect
+    {|
+    rx_push=true rx_data=0xa5a5a5a5 stall=0000 pc=5
+    isr_readback=0x0
+    iffull_push_rx_push=false
+    |}]
+;;
+
+let%expect_test "SEQ-FIO-003: PULL noblock on an empty TX FIFO strobes tx_pop anyway (the \
+                  attempt) but leaves OSR and osc alone" =
+  let sim = create_sim () in
+  reset sim;
+  (* PULL_THRESH = 8, AUTOPULL = 0: nothing automatic touches OSR/osc, and the threshold gives
+     [osre] (SEQ-JMP-002) as a readback of [osc] further down. *)
+  write_cfg sim (8 lsl Seq_core.Cfg.pull_thresh_lo);
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  (* Load OSR = 0xDEADBEEF, osc = 0 with a blocking PULL on a non-empty FIFO, then OUT x, 8 to
+     leave a *nonzero* osc = 8 and OSR = 0x00DEADBE - so that "osc holds" below is a claim the
+     reset-to-0 the transfer case would do can actually falsify. *)
+  i.tx_empty := Bits.gnd;
+  i.tx_data := b 32 0xDEAD_BEEF;
+  i.instr := b 16 (fio ~dir:1 ~ifx:0 ~block:1 ());
+  Cyclesim.cycle sim;
+  i.instr := b 16 (out ~dst:2 ~n:8 ());
+  Cyclesim.cycle sim;
+  (* Now the FIFO is empty and presents the all-zero word FIF-TXQ-003 describes. A PULL noblock
+     is applied: tx_pop marks the attempt (SEQ-FIO-003) and stall stays 0000, but nothing of
+     this block's state moves. *)
+  i.tx_empty := Bits.vdd;
+  i.tx_data := b 32 0;
+  i.instr := b 16 (fio ~dir:1 ~ifx:0 ~block:0 ());
+  Cyclesim.cycle sim;
+  let o = before_of sim in
+  printf
+    "tx_pop=%b stall=%s pc=%d\n"
+    (Bits.to_bool !(o.tx_pop))
+    (Bits.to_string !(o.stall))
+    (pc sim);
+  (* OSR read back through MOV pins, osr: still the shifted word, not the empty FIFO's zeros. *)
+  i.instr := b 16 (mov ~dst:0 ~mov_op:0 ~src:4 ());
+  Cyclesim.cycle sim;
+  let osr_readback = Bits.to_int !((before_of sim).own_data) in
+  (* osc read back through JMP !osre, 20: osc = 8 is at PULL_THRESH, so [osre] is 1, the
+     condition is false and pc falls through to 5. Had the noblock PULL set osc to 0 the branch
+     would have been taken to 20. *)
+  i.instr := b 16 (jmp ~cond:5 ~addr:20 ());
+  Cyclesim.cycle sim;
+  printf "osr_readback=0x%x pc_after_jmp_not_osre=%d\n" osr_readback (pc sim);
+  [%expect
+    {|
+    tx_pop=true stall=0000 pc=3
+    osr_readback=0xadbe pc_after_jmp_not_osre=5
+    |}]
+;;
+
+let%expect_test "SEQ-FIO-004: an iffull PUSH / ifempty PULL below its threshold strobes nothing \
+                  at all, unchanged by the attempt-marking of SEQ-FIO-002/003" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  (* PUSH_THRESH = 8, PULL_THRESH = 8, both autos off. isc = 0 out of reset, below PUSH_THRESH;
+     osc is 32 out of reset, so a plain PULL would be at threshold - a MOV osr, null drops it to
+     0 (SEQ-MOV-003) to put the ifempty PULL below PULL_THRESH too. *)
+  write_cfg sim ((8 lsl Seq_core.Cfg.push_thresh_lo) lor (8 lsl Seq_core.Cfg.pull_thresh_lo));
+  i.instr := b 16 (mov ~dst:5 ~mov_op:0 ~src:6 ());
+  Cyclesim.cycle sim;
+  (* push iffull block with the RX FIFO full: below the threshold it neither blocks nor reads
+     rx_full, so stall = 0000, pc advances and rx_push is 0 - the SEQ-FIO-002 clause that now
+     strobes on a refused non-blocking push does not reach it. *)
+  i.rx_full := Bits.vdd;
+  i.instr := b 16 (fio ~dir:0 ~ifx:1 ~block:1 ());
+  Cyclesim.cycle sim;
+  let o1 = before_of sim in
+  let push_strobe = Bits.to_bool !(o1.rx_push) in
+  let push_stall = Bits.to_string !(o1.stall) in
+  (* pull ifempty noblock with the TX FIFO empty: likewise no tx_pop, where SEQ-FIO-003 would
+     now strobe for a plain pull noblock. *)
+  i.rx_full := Bits.gnd;
+  i.tx_empty := Bits.vdd;
+  i.instr := b 16 (fio ~dir:1 ~ifx:1 ~block:0 ());
+  Cyclesim.cycle sim;
+  let o2 = before_of sim in
+  printf
+    "iffull=(rx_push=%b,stall=%s) ifempty=(tx_pop=%b,stall=%s) pc=%d\n"
+    push_strobe
+    push_stall
+    (Bits.to_bool !(o2.tx_pop))
+    (Bits.to_string !(o2.stall))
+    (pc sim);
+  [%expect {| iffull=(rx_push=false,stall=0000) ifempty=(tx_pop=false,stall=0000) pc=3 |}]
+;;
+
+let%expect_test "SEQ-ENC-007: a PUSH/PULL under a reserved SIDE_WIDTH is a no-op - tx_pop and \
+                  rx_push are 0 at its edge" =
+  let sim = create_sim () in
+  reset sim;
+  (* No field of PUSH or PULL is itself reserved, so the reserved-SIDE_WIDTH route is the only
+     one that reaches them ("the last three are reached by the SIDE_WIDTH route alone"). 3'd6 is
+     reserved. *)
+  write_cfg sim (6 lsl Seq_core.Cfg.side_width_lo);
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  (* push noblock at a full RX FIFO: without the override SEQ-FIO-002 would now strobe. *)
+  i.rx_full := Bits.vdd;
+  i.instr := b 16 (fio ~dir:0 ~ifx:0 ~block:0 ());
+  Cyclesim.cycle sim;
+  let push_strobe = Bits.to_bool !((before_of sim).rx_push) in
+  (* pull noblock at an empty TX FIFO: same for SEQ-FIO-003. *)
+  i.rx_full := Bits.gnd;
+  i.tx_empty := Bits.vdd;
+  i.instr := b 16 (fio ~dir:1 ~ifx:0 ~block:0 ());
+  Cyclesim.cycle sim;
+  let o = before_of sim in
+  printf
+    "rx_push=%b tx_pop=%b stall=%s pc=%d\n"
+    push_strobe
+    (Bits.to_bool !(o.tx_pop))
+    (Bits.to_string !(o.stall))
+    (pc sim);
+  (* Each is applied at its first tick edge and does nothing but update PC. *)
+  [%expect {| rx_push=false tx_pop=false stall=0000 pc=2 |}]
+;;
+
+let%expect_test "SEQ-EXE-005: both strobes are 0 at every edge at which run = 0 or clear = 1 is \
+                  sampled, even for a PUSH/PULL that would now strobe on refusal" =
+  let sim = create_sim () in
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  default_inputs i;
+  i.clear := Bits.gnd;
+  (* The RX FIFO full and the TX FIFO empty throughout: every one of these instructions is a
+     non-blocking access that cannot proceed, i.e. exactly the case SEQ-FIO-002/003 now strobe
+     for at an applied edge. *)
+  i.rx_full := Bits.vdd;
+  i.tx_empty := Bits.vdd;
+  let prog = function
+    | 0 -> fio ~dir:0 ~ifx:0 ~block:0 ()
+    | _ -> fio ~dir:1 ~ifx:0 ~block:0 ()
+  in
+  let hist = Buffer.create 16 in
+  (* Edges 1-2: run = 0. Edges 3-4: clear = 1 (run = 1). Edges 5-6: neither, so the strobes
+     appear - the control is what suppresses them, not the program. *)
+  for e = 1 to 6 do
+    i.run := (if e <= 2 then Bits.gnd else Bits.vdd);
+    i.clear := (if e = 3 || e = 4 then Bits.vdd else Bits.gnd);
+    i.instr := b 16 (prog (pc sim));
+    Cyclesim.cycle sim;
+    let o = before_of sim in
+    Buffer.add_string
+      hist
+      (sprintf
+         "%d%d"
+         (Bits.to_int !(o.rx_push))
+         (Bits.to_int !(o.tx_pop)));
+    if e < 6 then Buffer.add_char hist ','
+  done;
+  printf "rx_push/tx_pop_by_edge=%s pc=%d\n" (Buffer.contents hist) (pc sim);
+  [%expect {| rx_push/tx_pop_by_edge=00,00,00,00,10,01 pc=2 |}]
+;;
+
+let%expect_test "SEQ-REG-005: tx_pop is still asserted at most once per edge - the autopull \
+                  carve-out holds at a PULL that strobes on an empty FIFO" =
+  let sim = create_sim () in
+  reset sim;
+  (* AUTOPULL = 1, PULL_THRESH = 8. osc is 32 out of reset, so an autopull is due at the first
+     applied edge - but the applied instruction is a PULL, which SEQ-REG-005 carves out, so the
+     only tx_pop at this edge is SEQ-FIO-003's. With the FIFO empty, autopull would not fire
+     anyway; the edge after it, with the FIFO fed, is the one that proves the carve-out: osc is
+     still 32 (the noblock PULL left it alone, SEQ-FIO-003) and yet a second PULL still produces
+     exactly one strobe. *)
+  write_cfg sim (cfg_autopull ~thresh:8);
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  i.tx_empty := Bits.vdd;
+  i.instr := b 16 (fio ~dir:1 ~ifx:0 ~block:0 ());
+  Cyclesim.cycle sim;
+  let pop_empty = Bits.to_int !((before_of sim).tx_pop) in
+  i.tx_empty := Bits.gnd;
+  i.tx_data := b 32 0xDEAD_BEEF;
+  i.instr := b 16 (fio ~dir:1 ~ifx:0 ~block:0 ());
+  Cyclesim.cycle sim;
+  let pop_fed = Bits.to_int !((before_of sim).tx_pop) in
+  (* OSR read back: the second PULL's own load, and only it - an autopull at the same edge would
+     have consumed a word with a single strobe too, but the carve-out means [tx_pop] counts one
+     access and the FIFO sees one. *)
+  i.tx_empty := Bits.vdd;
+  i.instr := b 16 (mov ~dst:0 ~mov_op:0 ~src:4 ());
+  Cyclesim.cycle sim;
+  printf
+    "tx_pop_at_empty_pull=%d tx_pop_at_fed_pull=%d osr_readback=0x%x\n"
+    pop_empty
+    pop_fed
+    (Bits.to_int !((before_of sim).own_data));
+  (* Each is 1, never 2: tx_pop is one bit, so "at most once per edge" is the claim that no
+     second consumer is counted behind it, which the carve-out in [autopull_due_raw] gives. *)
+  [%expect {| tx_pop_at_empty_pull=1 tx_pop_at_fed_pull=1 osr_readback=0xbeef |}]
+;;
+
 let%expect_test "SEQ-OUT-001: OUT shifts OSR right, zeros entering (OSR_DIR = 0)" =
   let sim = create_sim () in
   reset sim;
@@ -238,15 +484,6 @@ let%expect_test "SEQ-OUT-001: OUT shifts OSR right, zeros entering (OSR_DIR = 0)
     (Bits.to_bool !(o.own_domain))
     (Bits.to_int !(o.own_data));
   [%expect {| own_active=true own_domain=false own_data=0xff |}]
-;;
-
-(* Packed config helpers (Seq_core.Cfg's layout). *)
-let cfg_autopull ~thresh = (1 lsl Seq_core.Cfg.autopull_lo) lor (thresh lsl Seq_core.Cfg.pull_thresh_lo)
-
-let cfg_autopush ~thresh ~in_width =
-  (1 lsl Seq_core.Cfg.autopush_lo)
-  lor (thresh lsl Seq_core.Cfg.push_thresh_lo)
-  lor (in_width lsl Seq_core.Cfg.in_width_lo)
 ;;
 
 let%expect_test "SEQ-REG-005/SEQ-MOV-001: MOV pins, osr reads the word the same edge's autopull \
