@@ -873,14 +873,16 @@ from the first, on `b048537` (run `50552054044`, 2026-12-19 23:10), to the most 
 `5161754` (run `51547370434`, 2026-12-24 08:38). The clause no longer rests on the inference
 this paragraph first carried it on — that a period which closes implies every longer one closes
 — and `504989b`'s hardening at `CLOCK_PERIOD` = 20 ns (run `50479472818`, 2026-12-19 11:03) is
-now corroboration rather than the evidence. `gds` runs nightly and on pushes to `main` rather
-than per commit, so the hardened commit trails `main`'s head. `TOP-LAT-001` and `TOP-LAT-002`
-are met on their runnable clauses alone, as the bucket above says: the cocotb clause of the
-first and the `d` = 1 leg of the second still wait on `SEQ-*`. Both constants are measured
-against the generated Verilog; #80's PR #82 landed as `03184b2` and re-measures them against
-that same generated Verilog at 48 MHz, by the two expect tests, arguing the GDS case from the
-20 ns post-PnR STA above rather than from a 48 MHz hardening run, which did not exist when it
-was written. So it corroborates these two rows rather than being what met them.
+now corroboration rather than the evidence. The hardened commit trails `main`'s head: `gds`
+does not run on pull requests, and its push runs on `main` do not always fire (#82 records one
+that did not), so the clause is met on the most recently hardened `main` rather than on its
+head. `TOP-LAT-001` and `TOP-LAT-002` are met on their runnable clauses alone, as the bucket
+above says: the cocotb clause of the first and the `d` = 1 leg of the second still wait on
+`SEQ-*`. Both constants are measured against the generated Verilog; #80's PR #82 landed as
+`03184b2` and re-measures them against that same generated Verilog at 48 MHz, by the two expect
+tests, arguing the GDS case from the 20 ns post-PnR STA above rather than from a 48 MHz
+hardening run, which did not exist when it was written. So it corroborates these two rows
+rather than being what met them.
 
 `TOP-RST-006` needs the same care one bucket up: it is met **by construction**, and its netlist
 clause is unread. `Reg_spec.create ~clock:i.clk ()` on the `rst_n` chain
