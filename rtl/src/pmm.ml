@@ -20,7 +20,15 @@
    Generated to src/golem.v (rtl/bin/generate.ml) as its own top-level circuit, standing
    alongside golem_seq_array and golem_hst rather than wired into either: FIF-* (issue #12)
    does not exist yet and the chip-top wiring (tt_um_rechefe_golem) is deferred to the
-   whole-chip integration step (PLAN.md's Focus item 6). *)
+   whole-chip integration step (PLAN.md's Focus item 6).
+
+   PMM-MEM-001 and PMM-MEM-002's Acceptance clauses are statements about the elaborated
+   circuit itself (4 x 32 x 16 = 2048 bits of storage and no more; no flip-flop on the path
+   from [pc], or from a word's own flip-flop, to [instr]) rather than about behaviour at the
+   ports, so no cocotb test against src/golem.v's ports can check them (agents/verifier.md
+   reads only module headers there). test_pmm.ml's "PMM-MEM-001" and "PMM-MEM-002" structural
+   tests check both directly on the circuit this function elaborates, by walking its
+   Hardcaml signal graph (issue #211). *)
 
 open! Core
 open! Hardcaml
