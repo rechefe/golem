@@ -186,26 +186,33 @@ block's reset latency. An anchor longer than that latency carries the reconcilia
 reconciles are its block's; an anchor as long as the latency and no longer — `FIF-RST-003` —
 has nothing to reconcile and says instead why it is shorter than its neighbours'.
 
-**A unit that declares no `reset`, and a block that has none.** These are two cases and only the
-second changes what a spec states. `reset <expr>;` is optional (`emet.md`, "The unit block"), and
-a block whose interface table has a reset port states its anchor over that port whether the
-declaration is there or not, for the reason "Which block specs state one" gives: the declaration
-governs cancellation within a trace, and the anchor is about which traces reach the checker at
-all.
-Omitting the declaration is no bug — it is optional, and a unit that cancels no firing wants it
-absent — but a spec for a block with that port and no anchor requirement is one either way.
+**A unit that declares no `reset` states its anchor all the same.** `reset <expr>;` is optional
+(`emet.md`, "The unit block"), and omitting it changes nothing about which traces the spec admits,
+for the reason "Which block specs state one" gives: the declaration governs cancellation within a
+trace, and the anchor is about which traces reach the checker at all. Omitting it is no bug — a
+unit that cancels no firing wants it absent — but a spec for a block that needs an anchor and
+states none is one either way.
 
-**A block with no reset port at all** states no anchor over an asserted reset, having none to
-assert, and what it states instead depends on whether any of its checks needs a state
-established. Where one does, the anchor's second branch stands — a Statement over the state the
-harness or the trace itself determines, as `pmm.md`'s `PMM-RST-002` names known memory words
-rather than asserted edges, and the paragraphs above apply to it unchanged. Where none does, the
-spec states no anchor and its property set carries the burden instead, in two halves: every
-trigger in it must be reachable from any initial state the engine may choose, so that no
-triggered check is vacuous, and no `invariant` in it may be one the block satisfies only from a
-state a reset would have established, since an `invariant` is live from edge 2 whatever the
-engine chose. Leaving `reset <expr>;` undeclared buys neither half, which is the other reason the
-rule keys on the port.
+**What the anchor is stated over is whatever establishes the state it anchors, and not whichever
+port the block has.** That is the key this section opened with, and it has two branches. Where the
+state is the block's reset to establish, the Statement names the edges at which the reset port is
+asserted: `UTX-RST-002`, `SEQ-RST-006` and `FIF-RST-003`. Where it is not, the Statement names the
+state the harness or the trace itself must establish instead — and a block can be in that branch
+while having a reset port, which is where `pmm.md`'s `PMM-RST-002` is. `clear` is a port of that
+block and writes no word of the instruction memory (`PMM-RST-001`) — its interface row is there to
+state that negative at a port rather than leave it inferred from a missing row, so the presence of
+the row says nothing about what the reset establishes. An anchor stated over `clear` would
+therefore anchor nothing those checks read, and the requirement quantifies over the words a
+harness, or an earlier write edge of the same trace, put there instead. A block with no reset port
+at all is this second branch with the first unavailable rather than a case of its own, and no
+block spec in this directory is in it today.
+
+**Where nothing outside the checks can establish the state, there is no anchor to state and the
+property set carries the burden instead**, in two halves: every trigger in it must be reachable
+from any initial state the engine may choose, so that no triggered check is vacuous, and no
+`invariant` in it may be one the block satisfies only from a state a reset would have established,
+since an `invariant` is live from edge 2 whatever the engine chose. Leaving `reset <expr>;`
+undeclared buys neither half.
 
 **What catches a harness that drops the constraint is a reader, not a tool.** An anchor
 requirement has no property of its own by its own shape, so what makes it traceable is the
