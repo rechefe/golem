@@ -1,0 +1,26 @@
+# golem_hst against spec/hst.md (HST-*), issue #181. See hst_props.v for the assumptions and
+# for HST_KNOWN_258 (issue #258).
+
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+cover: mode cover
+cover: depth 100
+
+[engines]
+prove: abc pdr
+cover: smtbmc boolector
+
+[script]
+read -formal golem.v
+read -formal -D HST_KNOWN_258 hst_props.v
+prep -top hst_formal
+# HST-RDL-001 (TOP-LAT-001): exactly one flip-flop drives `miso`.
+select -assert-count 1 golem_hst/o:miso %a %ci1 golem_hst/t:$*dff* %i
+
+[files]
+../src/golem.v
+hst_props.v

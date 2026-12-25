@@ -1,0 +1,15 @@
+# golem_hst (spec/hst.md, HST-*) standalone RTL tests, issue #181. RTL only: the module is not
+# yet instantiated by `tt_um_rechefe_golem` (issue #247).
+
+SIM ?= icarus
+FST ?= -fst
+TOPLEVEL_LANG ?= verilog
+SRC_DIR = $(PWD)/../src
+
+SIM_BUILD = sim_build/hst
+VERILOG_SOURCES = $(SRC_DIR)/golem.v $(PWD)/tb_hst.v
+TOPLEVEL = tb_hst
+
+COCOTB_TEST_MODULES = test_hst_rtl
+
+include $(shell cocotb-config --makefiles)/Makefile.sim
