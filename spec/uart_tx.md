@@ -216,9 +216,13 @@ instead.
 
 **Note**: a requirement of this shape carries an **Acceptance** line and no emet property, so
 what catches a harness that stops asserting `clear` at those edges is a reviewer reading that
-line, not a tool; nothing downstream should assume otherwise. Whether an ID with no property of
-its own can satisfy `PLAN.md`'s per-block definition of done is issue #84, an owner's question
-and not this file's.
+line, not a tool; nothing downstream should assume otherwise. An ID with no property of its own
+satisfies `PLAN.md`'s per-block definition of done all the same: item 1 carves out the
+trace-anchor shape and asks instead for the harness assumption, stimulus or absence of an
+assumption that discharges it to cite `UTX-RST-002` in a comment in `test/` or `formal/`. The
+earlier wording of that item, which asked every ID for a property or a test, left this shape
+unmeetable; the conflict was raised as issue #84 and item 1 answers it (`README.md`,
+"Initial-state anchor").
 
 ### UTX-IDL-001 — Idle line is high
 
@@ -307,7 +311,9 @@ a `clear` edge, and emet has no `assume` with which to require that a trace cont
 `clear` at edges 1 and 2 of every trace: UTX-RST-001 fires at edge 2, so `ready = 1` at the
 first edge after the initial `clear` run — edge 3 if the harness releases `clear` there. That
 anchor is an obligation on the harness, written here as a requirement so that it has an ID to
-cite and cannot be dropped silently; UTX-RST-002 says why it cannot be an emet block instead.
+cite and an **Acceptance** line a reviewer can hold a harness against — not so that a dropped
+anchor is detected, which UTX-RST-002's own last Note says no tool does. UTX-RST-002 also says
+why it cannot be an emet block instead.
 
 ### UTX-FRM-001 — Frame waveform
 
