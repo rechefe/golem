@@ -203,6 +203,19 @@ module seq_formal (
   wire applied_s3 = !clear && !srst_s3 && run_s3 && (stall_s3 == 4'b0000);
   reg past_applied_s0 = 1'b0, past_applied_s1 = 1'b0, past_applied_s2 = 1'b0, past_applied_s3 = 1'b0;
   reg [2:0] past_opcode_s0, past_opcode_s1, past_opcode_s2, past_opcode_s3;
+  // SEQ-JMP-001: addr = instr[4:0] for a JMP word, captured the same cycle as past_opcode_sX
+  // so the next edge's property can compare the branch target against it.
+  reg [4:0] past_addr_s0, past_addr_s1, past_addr_s2, past_addr_s3;
+  // SEQ-JMP-002: cond = instr[7:5], captured alongside past_addr_sX so the always (3'd0) row
+  // can be checked without decoding the other seven, which do read internal state.
+  reg [2:0] past_cond_s0, past_cond_s1, past_cond_s2, past_cond_s3;
+  // SEQ-WAI-002: stall[2] one cycle back, so the pc-hold property reads "was the edge before
+  // this one blocked" rather than "is this edge blocked" -- the edge an instruction first
+  // becomes blocked can be the very edge PC just advanced onto it (stall[2] is evaluated
+  // combinationally against the newly-arrived PC, same cycle the advance completes), so the
+  // same-edge form false-fires there; reading stall[2] one cycle back, like past_applied_sX,
+  // compares this edge's pc only against an edge that was already known to be held.
+  reg past_stall2_s0, past_stall2_s1, past_stall2_s2, past_stall2_s3;
   always @(posedge clock) begin
     past_applied_s0 <= applied_s0;
     past_applied_s1 <= applied_s1;
@@ -212,6 +225,50 @@ module seq_formal (
     past_opcode_s1 <= instr_s1[15:13];
     past_opcode_s2 <= instr_s2[15:13];
     past_opcode_s3 <= instr_s3[15:13];
+    past_addr_s0 <= instr_s0[4:0];
+    past_addr_s1 <= instr_s1[4:0];
+    past_addr_s2 <= instr_s2[4:0];
+    past_addr_s3 <= instr_s3[4:0];
+    past_cond_s0 <= instr_s0[7:5];
+    past_cond_s1 <= instr_s1[7:5];
+    past_cond_s2 <= instr_s2[7:5];
+    past_cond_s3 <= instr_s3[7:5];
+    past_stall2_s0 <= stall_s0[2];
+    past_stall2_s1 <= stall_s1[2];
+    past_stall2_s2 <= stall_s2[2];
+    past_stall2_s3 <= stall_s3[2];
+  end
+
+  // SEQ-JMP-002/SEQ-ENC-007: SIDE_WIDTH (cfg_wdata_sX[30:28], golem_seq_core's module header)
+  // shadowed the way past_srst_sX shadows srst, so the always-taken check below can exclude the
+  // reserved-SIDE_WIDTH route, the one case in which a JMP whose cond is "always" still falls
+  // through. Like the real register (SEQ-RST-003), this resets only on clear, not on srst: the
+  // configuration registers are this file's own reset clause, with no srst clause beside it.
+  reg [2:0] side_width_s0 = 3'd0, side_width_s1 = 3'd0, side_width_s2 = 3'd0, side_width_s3 = 3'd0;
+  always @(posedge clock) begin
+    if (clear) begin
+      side_width_s0 <= 3'd0;
+      side_width_s1 <= 3'd0;
+      side_width_s2 <= 3'd0;
+      side_width_s3 <= 3'd0;
+    end else begin
+      if (cfg_we_s0) side_width_s0 <= cfg_wdata_s0[30:28];
+      if (cfg_we_s1) side_width_s1 <= cfg_wdata_s1[30:28];
+      if (cfg_we_s2) side_width_s2 <= cfg_wdata_s2[30:28];
+      if (cfg_we_s3) side_width_s3 <= cfg_wdata_s3[30:28];
+    end
+  end
+  wire side_width_reserved_s0 = (side_width_s0 == 3'd6) || (side_width_s0 == 3'd7);
+  wire side_width_reserved_s1 = (side_width_s1 == 3'd6) || (side_width_s1 == 3'd7);
+  wire side_width_reserved_s2 = (side_width_s2 == 3'd6) || (side_width_s2 == 3'd7);
+  wire side_width_reserved_s3 = (side_width_s3 == 3'd6) || (side_width_s3 == 3'd7);
+  reg past_side_width_reserved_s0, past_side_width_reserved_s1, past_side_width_reserved_s2,
+      past_side_width_reserved_s3;
+  always @(posedge clock) begin
+    past_side_width_reserved_s0 <= side_width_reserved_s0;
+    past_side_width_reserved_s1 <= side_width_reserved_s1;
+    past_side_width_reserved_s2 <= side_width_reserved_s2;
+    past_side_width_reserved_s3 <= side_width_reserved_s3;
   end
 
   // ---------------------------------------------------------------------------
@@ -305,13 +362,57 @@ module seq_formal (
     SEQ_ENC_001_stall_onehot0_s3: assert (stall_s3 == 4'b0000 || stall_s3 == 4'b0001 ||
       stall_s3 == 4'b0010 || stall_s3 == 4'b0100 || stall_s3 == 4'b1000);
 
+    // SEQ-WAI-002: at every edge at which stall[2] (the wait cause) is sampled -- a blocked
+    // WAIT (this requirement's own Statement) or a blocked IRQ wait (SEQ-IRQ-003), the two
+    // causes stall[2] names -- no state effect of the instruction takes place: tx_pop, rx_push
+    // and maccfg_we are all 0, a same-edge clause like SEQ-EXE-004's and SEQ-RST-007's above.
+    // PC holds, a next-edge clause read against pc_sX_d the same way SEQ-EXE-002 reads it, so
+    // it needs past_valid. This is decode-independent, like SEQ-ENC-001's domain check: it
+    // holds whichever of the two causes set the bit, with no need to read src/idx/pol or which
+    // flag. SEQ-WAI-001 itself -- its own field decode (which bit pol/src/idx select) and
+    // timing (applied at the first tick edge the bit matches) -- is not checked by this PR at
+    // all; it stays with the cocotb comparison (test_seq_exe_006_rtl_matches_model_randomised),
+    // which drives real WAIT programs.
+    if (stall_s0[2]) begin
+      SEQ_WAI_002_tx_pop_s0:   assert (!tx_pop_s0);
+      SEQ_WAI_002_rx_push_s0:  assert (!rx_push_s0);
+      SEQ_WAI_002_maccfgwe_s0: assert (!maccfg_we_s0);
+    end
+    if (stall_s1[2]) begin
+      SEQ_WAI_002_tx_pop_s1:   assert (!tx_pop_s1);
+      SEQ_WAI_002_rx_push_s1:  assert (!rx_push_s1);
+      SEQ_WAI_002_maccfgwe_s1: assert (!maccfg_we_s1);
+    end
+    if (stall_s2[2]) begin
+      SEQ_WAI_002_tx_pop_s2:   assert (!tx_pop_s2);
+      SEQ_WAI_002_rx_push_s2:  assert (!rx_push_s2);
+      SEQ_WAI_002_maccfgwe_s2: assert (!maccfg_we_s2);
+    end
+    if (stall_s3[2]) begin
+      SEQ_WAI_002_tx_pop_s3:   assert (!tx_pop_s3);
+      SEQ_WAI_002_rx_push_s3:  assert (!rx_push_s3);
+      SEQ_WAI_002_maccfgwe_s3: assert (!maccfg_we_s3);
+    end
+    // The pc-hold half reads stall[2] one cycle back (see past_stall2_sX's comment): if the
+    // edge before this one was already blocked, this edge's pc has not moved from it.
+    if (past_valid && past_stall2_s0) SEQ_WAI_002_pc_hold_s0: assert (pc_s0 == pc_s0_d);
+    if (past_valid && past_stall2_s1) SEQ_WAI_002_pc_hold_s1: assert (pc_s1 == pc_s1_d);
+    if (past_valid && past_stall2_s2) SEQ_WAI_002_pc_hold_s2: assert (pc_s2 == pc_s2_d);
+    if (past_valid && past_stall2_s3) SEQ_WAI_002_pc_hold_s3: assert (pc_s3 == pc_s3_d);
+
     // SEQ-EXE-002: PC becomes (PC + 1) mod 32 at the applied edge, "except where SEQ-JMP-001
     // gives it a branch target instead" -- its own Statement's only exception, and PC is the
     // one state SEQ-MOV-003's destination table never names, so that exception is JMP
     // (instr[15:13] = 3'd0) alone. This is also the opcode map's only port-visible boundary
     // between JMP and the other seven mnemonics (SEQ-ENC-002). JMP's own branch-or-hold choice
-    // depends on cond, which this lane cannot read the decode for; left to the cocotb
-    // comparison, along with SEQ-EXE-002's no-wrap-register and no-skip clauses.
+    // (SEQ-JMP-001, below) stays with the cocotb comparison for six of SEQ-JMP-002's eight
+    // conditions (!x, x--, !y, x!=y, !osre, pin), which read X, Y, osc or prot_in -- internal
+    // state or synchroniser latency this lane's black-box ports cannot drive directly. The
+    // other two do not: always (3'd0) reads no state at all, and macflag (3'd7) reads only
+    // mac_flags, a port. always is checked below (SEQ_JMP_002_always_taken_sX); macflag is
+    // left to the cocotb comparison too, since proving it needs instr[10:8] (i) and
+    // instr[12] (pol) decoded against mac_flags, no smaller a slice than the whole eight-way
+    // correspondence this lane still leaves there.
     if (past_valid && past_applied_s0 && past_opcode_s0 != 3'd0)
       SEQ_EXE_002_pc_advance_s0: assert (pc_s0 == pc_s0_d + 5'd1);
     if (past_valid && past_applied_s1 && past_opcode_s1 != 3'd0)
@@ -320,6 +421,40 @@ module seq_formal (
       SEQ_EXE_002_pc_advance_s2: assert (pc_s2 == pc_s2_d + 5'd1);
     if (past_valid && past_applied_s3 && past_opcode_s3 != 3'd0)
       SEQ_EXE_002_pc_advance_s3: assert (pc_s3 == pc_s3_d + 5'd1);
+
+    // SEQ-JMP-001: at the edge a JMP (opcode 3'd0) is applied, PC becomes addr where cond is
+    // true and (PC + 1) mod 32 where it is false -- no third value. cond itself is SEQ-JMP-002's
+    // domain and is not decoded here (see the note above); this is the domain check that holds
+    // for whichever of the eight conditions fired, the same relationship SEQ-ENC-001's
+    // stall-onehot0 check has to SEQ-EXE-004's four named causes.
+    if (past_valid && past_applied_s0 && past_opcode_s0 == 3'd0)
+      SEQ_JMP_001_pc_target_s0: assert (pc_s0 == past_addr_s0 || pc_s0 == pc_s0_d + 5'd1);
+    if (past_valid && past_applied_s1 && past_opcode_s1 == 3'd0)
+      SEQ_JMP_001_pc_target_s1: assert (pc_s1 == past_addr_s1 || pc_s1 == pc_s1_d + 5'd1);
+    if (past_valid && past_applied_s2 && past_opcode_s2 == 3'd0)
+      SEQ_JMP_001_pc_target_s2: assert (pc_s2 == past_addr_s2 || pc_s2 == pc_s2_d + 5'd1);
+    if (past_valid && past_applied_s3 && past_opcode_s3 == 3'd0)
+      SEQ_JMP_001_pc_target_s3: assert (pc_s3 == past_addr_s3 || pc_s3 == pc_s3_d + 5'd1);
+
+    // SEQ-JMP-002: cond = always (3'd0) branches unconditionally -- the row reads instr[7:5]
+    // alone, so the branch-taken half of SEQ-JMP-001's Statement is checkable for this one
+    // condition without decoding X, Y, osre, prot_in or mac_flags. The reserved-SIDE_WIDTH
+    // route is the one exception (SEQ-ENC-007): a JMP reached while SIDE_WIDTH is reserved
+    // falls through "whether its condition holds or not", always included, so
+    // past_side_width_reserved_sX must be excluded or this assertion would fire on a legitimate
+    // fall-through.
+    if (past_valid && past_applied_s0 && past_opcode_s0 == 3'd0 && past_cond_s0 == 3'd0 &&
+        !past_side_width_reserved_s0)
+      SEQ_JMP_002_always_taken_s0: assert (pc_s0 == past_addr_s0);
+    if (past_valid && past_applied_s1 && past_opcode_s1 == 3'd0 && past_cond_s1 == 3'd0 &&
+        !past_side_width_reserved_s1)
+      SEQ_JMP_002_always_taken_s1: assert (pc_s1 == past_addr_s1);
+    if (past_valid && past_applied_s2 && past_opcode_s2 == 3'd0 && past_cond_s2 == 3'd0 &&
+        !past_side_width_reserved_s2)
+      SEQ_JMP_002_always_taken_s2: assert (pc_s2 == past_addr_s2);
+    if (past_valid && past_applied_s3 && past_opcode_s3 == 3'd0 && past_cond_s3 == 3'd0 &&
+        !past_side_width_reserved_s3)
+      SEQ_JMP_002_always_taken_s3: assert (pc_s3 == past_addr_s3);
   end
 
   // ---------------------------------------------------------------------------
@@ -349,6 +484,38 @@ module seq_formal (
     // advance-by-one assertion has a real antecedent and is not vacuous.
     COVER_SEQ_EXE_002_nonjmp_applied_s0: cover (past_valid && past_applied_s0 &&
       past_opcode_s0 != 3'd0);
+
+    // SEQ-WAI-001/SEQ-WAI-002: stall[2] is actually set somewhere in the trace, with tx_pop,
+    // rx_push and maccfg_we dirty from the edge before, so the no-state-effect assertions
+    // clamp values that were not already at rest.
+    COVER_SEQ_WAI_002_dirty_s0: cover (stall_s0[2] && (tx_pop_s0_d || rx_push_s0_d ||
+      maccfg_we_s0_d));
+
+    // SEQ-WAI-002: the pc-hold half's own antecedent (the edge before this one already
+    // blocked) is reached holding a pc that is not simply the reset value, distinct from the
+    // no-state-effect cover above.
+    COVER_SEQ_WAI_002_pc_hold_dirty_s0: cover (past_valid && past_stall2_s0 && pc_s0_d != 5'd0);
+
+    // SEQ-JMP-001: both disjuncts of the pc-target property are reached, and distinctly from
+    // each other (addr == pc + 1 would make either side indistinguishable from the other) --
+    // a branch taken to addr = 0, a branch taken to addr = 31 (the Acceptance's "addr = 0 and
+    // addr = 31 both reached"), and a branch not taken.
+    COVER_SEQ_JMP_001_taken_addr0_s0: cover (past_valid && past_applied_s0 &&
+      past_opcode_s0 == 3'd0 && past_addr_s0 == 5'd0 && pc_s0 == 5'd0 &&
+      pc_s0_d + 5'd1 != 5'd0);
+    COVER_SEQ_JMP_001_taken_addr31_s0: cover (past_valid && past_applied_s0 &&
+      past_opcode_s0 == 3'd0 && past_addr_s0 == 5'd31 && pc_s0 == 5'd31 &&
+      pc_s0_d + 5'd1 != 5'd31);
+    COVER_SEQ_JMP_001_not_taken_s0: cover (past_valid && past_applied_s0 &&
+      past_opcode_s0 == 3'd0 && pc_s0 == pc_s0_d + 5'd1 && past_addr_s0 != pc_s0_d + 5'd1);
+
+    // SEQ-JMP-002: the always-taken assertion's antecedent is reached with SIDE_WIDTH legal,
+    // and the branch is observably taken -- addr differs from the fall-through pc + 1, so a
+    // design that ignored cond entirely (and thus never produced this disjunct distinctly from
+    // SEQ-JMP-001's own covers) could not pass this cover vacuously.
+    COVER_SEQ_JMP_002_always_taken_s0: cover (past_valid && past_applied_s0 &&
+      past_opcode_s0 == 3'd0 && past_cond_s0 == 3'd0 && !past_side_width_reserved_s0 &&
+      pc_s0 == past_addr_s0 && past_addr_s0 != pc_s0_d + 5'd1);
   end
 
 endmodule
