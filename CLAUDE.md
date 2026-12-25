@@ -77,6 +77,21 @@ Re-run `make emet-test` unprefixed; with that green, `make ci` counts as green.
 CI does not hit this: its `sim` job installs apt Icarus and cocotb with no suite on `PATH`,
 and its `formal` job installs the suite with no cocotb.
 
+Waiting for CI after a push is one foreground `gh` call, not a sleep: the shell guard refuses
+`sleep N && …`, and polling `gh pr checks` by hand costs a turn per look.
+
+```
+timeout 540 gh pr checks <n> --watch --interval 20 --fail-fast   # give Bash its 600000 ms max
+```
+
+`--watch` blocks with no `sleep` of its own, and `--fail-fast` returns the moment a job goes red
+(exit 1). Exit 124 means only that the bound ran out — the `rtl` job alone takes over six
+minutes — so re-issue the same command. It will not return once the jobs are green, though: the
+`reviewer` context comes from `reviewer.yaml`, not from CI, and sits at `pending` /
+`Review queued` until a review round finishes, which `--watch` and `--required` both keep
+waiting for (measured on PR #215, 2026-12-25). Read the four jobs that are CI with
+`gh pr checks <n> --json name,bucket --jq '.[] | select(.name != "reviewer")'`.
+
 ## Continuing a branch you did not cut
 
 A retry, a rework or a cleared `[blocked]` draft puts you on an existing branch, and that
