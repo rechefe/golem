@@ -2011,8 +2011,14 @@ def test_seq_rst_006_three_edge_anchor_used_by_every_test():
 # spec/pmm.md -- issue #191). `_apply_pmem_write`'s own docstring (seq_model.py) is the
 # write port's model. `PMM-MEM-001`'s and `PMM-MEM-002`'s "generated Verilog" clauses (bit
 # count, read-path structure) are a design/RTL question outside this file and outside this
-# model; their "reference model of `SEQ-EXE-006` checks/agrees... edge by edge" clauses are
-# checked below, by `step`'s `instr` output (issue #191). `PMM-RST-002` is a trace-anchor
+# model (issue #211, `agent:designer`). Of their two reference-model clauses, only
+# `PMM-MEM-001`'s -- "which the reference model of `SEQ-EXE-006` checks edge by edge", about
+# the model's own memories -- is checked below, through `step`'s `instr` output (issue #191);
+# `PMM-MEM-002`'s asks that the model "agrees with the RTL on `pc` and `instr` at every edge",
+# which no test in this file can check and which `test_pmm_par_rtl.py`'s `_step` discharges by
+# stepping this model and the DUT with one stimulus. What `test_pmm_mem_002_*` below checks is
+# the Statement: that this model's own read is the word that edge's `pc` addresses, against an
+# independently written program. `PMM-RST-002` is a trace-anchor
 # requirement (spec's own Note says it gets no property); `new_block`'s three-`clear`-edge
 # anchor plus `load_program`'s bulk initialisation already establish it for every test in this
 # file, `test_seq_rst_006_three_edge_anchor_used_by_every_test` immediately above checks the
@@ -2046,17 +2052,24 @@ def test_pmm_mem_001_model_cross_memory_isolation():
 
 
 def test_pmm_mem_002_model_combinational_read_matches_pc():
-    """PMM-MEM-002 (model-level): a two-word `jmp always` program, run with `tick_en` = 1 at
-    every edge, applies an instruction at every edge with `pc` alternating 0, 1, 0, 1, and
-    `instr` at every edge is the word that same edge's (post-update) `pc` addresses -- the
-    combinational-read agreement `SEQ-EXE-006`'s Acceptance names, checked edge by edge."""
-    b = new_block({0: [jmp(0, 1), jmp(0, 0)] + [jmp(0, 0)] * (WORDS - 2)})
-    pcs = []
+    """PMM-MEM-002 (model-level): the Acceptance's own two-word program -- word 0
+    `jmp always, 1`, word 1 `jmp always, 0` -- run with `tick_en` = 1 at every edge, applies an
+    instruction at every edge with `pc` alternating 0, 1, 0, 1 and no tick edge at which none
+    is applied, and `instr` at every edge is the word that same edge's (post-update) `pc`
+    addresses. The expectation is written out here rather than read back out of
+    `b.programs[0]`, which would restate the model's own fetch expression and could not fail;
+    the RTL-agreement half of this Acceptance is `test_pmm_par_rtl.py`'s (block comment)."""
+    prog = [jmp(0, 1), jmp(0, 0)] + [jmp(0, 0)] * (WORDS - 2)
+    b = new_block({0: prog})
+    expected_pcs = [1, 0, 1, 0, 1, 0]
+    expected_instr = [prog[1], prog[0], prog[1], prog[0], prog[1], prog[0]]
+    pcs, instrs = [], []
     for _ in range(6):
         out = step1(b)
         pcs.append(out["pc"][0])
-        assert out["instr"][0] == b.programs[0][out["pc"][0]]
-    assert pcs == [1, 0, 1, 0, 1, 0]
+        instrs.append(out["instr"][0])
+    assert pcs == expected_pcs
+    assert instrs == expected_instr
 
 
 def test_pmm_ld_001_write_edge_writes_one_whole_word():
@@ -2116,20 +2129,32 @@ def test_pmm_ld_003_write_while_running_takes_effect_immediately():
 
 
 def test_pmm_rst_001_clear_writes_no_word():
-    """PMM-RST-001: `clear` is not a write of this block -- `clear` alone writes nothing. A
-    write edge sampled at the same edge as `clear` still landing is `PMM-LD-001`'s
-    unconditional write and `PMM-LD-003`'s "whatever that sequencer's `run` and `srst`
-    carry", not `PMM-RST-001` itself, whose literal wording reads the other way for that one
-    case -- issue #208 (`agent:spec`) quotes the passage and asks for the one-line fix that
-    would remove the ambiguity; this model takes the `PMM-LD-001`/`PMM-LD-003` reading, which
-    also matches `golem_pmm`'s unused `clear` port (`src/golem.v`)."""
+    """PMM-RST-001: `clear` is not a write of this block -- `clear` alone writes nothing -- and
+    a write edge at which `clear` = 1 is also sampled still lands, leaving "its word holding
+    that write's data at every edge after it and every other word unchanged". Round 2 of this
+    work read the Statement's hold over every word as contradicting `PMM-LD-001`'s
+    unconditional write at exactly that edge and filed issue #208 (`agent:spec`); PR #209
+    settled it in favour of the write by excepting that word from the hold, so this test now
+    checks `PMM-RST-001`'s own amended text rather than deferring the clause to
+    `PMM-LD-001`/`PMM-LD-003`. It also matches `golem_pmm`'s unused `clear` port
+    (`src/golem.v`), which the Interface table expressly permits."""
     b = new_block({0: [setop(2, 1)] * WORDS})
     before = list(b.programs[0])
     b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, **IDLE)
     assert b.programs[0] == before  # clear alone writes nothing.
+    before_all = [list(p) for p in b.programs]
     b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, pmem_waddr=3, pmem_we=1,
            pmem_wdata=0x1234, **IDLE)
-    assert b.programs[0][3] == 0x1234  # a simultaneous write edge still lands (issue #208).
+    assert b.programs[0][3] == 0x1234  # a coincident write edge still lands (PR #209's
+    # exception), and every other word of every memory is untouched by both the write and the
+    # `clear` -- the rest of that same sentence.
+    for s in range(N):
+        for w in range(WORDS):
+            if (s, w) != (0, 3):
+                assert b.programs[s][w] == before_all[s][w], (s, w)
+    b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, **IDLE)
+    assert b.programs[0][3] == 0x1234  # "at every edge after it": a later `clear` edge with no
+    # write does not take it back either.
 
 
 def _par_002_trial(write_groups):

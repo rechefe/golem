@@ -12,6 +12,19 @@ own (`spec/pmm.md`'s Interface, second Note) -- is `test_pmm_par_rtl.py`'s, agai
 
 Every test samples after `FallingEdge`, the settled point `test/test.py` and
 `test_seq_rst001_rtl.py` already sample at.
+
+Two conventions these tests share, both consequences of driving this module alone:
+
+- A word is read back by **driving `pc_sN` directly**, where `PMM-MEM-001`'s isolation clause
+  says "read back by running each of those three before and after it". `golem_pmm` has no
+  sequencer attached here and no `run` of its own, so driving `pc` is the only read this
+  module offers -- and it is the stronger one for the clause in question, reaching any word in
+  any order rather than only the ones a program happens to walk. The run-the-sequencer reading
+  is `test_pmm_par_rtl.py`'s, where a sequencer is wired up.
+- The tests in this module **share one memory**: cocotb runs them against a single
+  elaboration, `clear` writes no word (`PMM-RST-001`) and the module has no other reset, so
+  whatever an earlier test wrote is still there. Each test below therefore writes every word
+  it reads before reading it, rather than assuming a blank memory.
 """
 
 from __future__ import annotations
@@ -186,9 +199,10 @@ async def test_pmm_ld_002_invalid_sequencer_index_reaches_no_memory(dut):
 @cocotb.test()
 async def test_pmm_rst_001_clear_writes_no_word(dut):
     """PMM-RST-001: `clear` sampled 1 writes no word -- read back unchanged over several such
-    edges -- and a write edge sampled at the same edge as `clear` still lands (the two are
-    independent channels; see test_seq_model.py's PMM-RST-001 test for the issue filed on the
-    spec's own wording of this second clause)."""
+    edges -- and a write edge at which `clear` = 1 is also sampled still lands, the two being
+    independent channels. That second clause is the one round 2 of this work filed issue #208
+    on and PR #209 settled, by excepting the coincident edge's word from the Statement's hold;
+    this test checks the amended text."""
     await _start(dut)
     program = [0x4000 + w for w in range(WORDS)]
     for w in range(WORDS):

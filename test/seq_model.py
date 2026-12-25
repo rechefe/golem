@@ -21,11 +21,15 @@ Scope and stubs, by the Interface table's peers (spec/seq.md, "Scope" and "Inter
   that block. Issue #191 (`agent:verifier`) extends the stub with `PMM-LD-*`'s and
   `PMM-RST-001`'s write-edge semantics (`step`'s `pmem_*` arguments, `_apply_pmem_write`) so
   that this model can stand in for a write under a running or parked sequencer. `step`'s
-  `_outputs` also returns the fetched word as `instr`, so `PMM-MEM-001`'s and `PMM-MEM-002`'s
-  "the reference model of `SEQ-EXE-006` checks/agrees... edge by edge" clauses are checked here
-  (`test_seq_model.py`'s `test_pmm_mem_001_*`/`test_pmm_mem_002_*`); the rest of each
+  `_outputs` also returns the fetched word as `instr`, which is what lets a caller discharge
+  the two clauses that name this model: `PMM-MEM-001`'s "the reference model of `SEQ-EXE-006`
+  **checks** the same isolation on its own `programs[s]`" is checked against this file alone
+  (`test_seq_model.py`'s `test_pmm_mem_001_*`), while `PMM-MEM-002`'s "**agrees with the RTL**
+  on `pc` and `instr` at every edge" is an RTL-vs-model comparison and so belongs to a cocotb
+  test -- `test_pmm_par_rtl.py`'s `_step`, which steps this model and `golem_pmm` +
+  `golem_seq_array` with one stimulus and compares `instr` edge by edge. The rest of each
   Acceptance -- the generated Verilog's bit count and read-path structure -- is a design/RTL
-  question this model has no part to play in.
+  question this model has no part to play in (issue #211, `agent:designer`).
 - `FIF-*` (issue #12): the FIFOs. Stubbed as the four signals the Interface table already
   gives this block: `tx_data`, `tx_empty`, `tx_pop`, `rx_data`, `rx_full`, `rx_push`.
 - `HST-*` (issue #9): the host register map. Stubbed as direct writes to the configuration
@@ -190,7 +194,9 @@ class SeqBlock:
         or above `N` reaches no memory -- the write is neither aliased nor dropped onto one that
         exists, simply not applied. `PMM-LD-003`/`PMM-RST-001`: called from both of `step`'s
         return points, so the write lands whatever `clear`, `run` or `srst` carried at this
-        edge -- this block has no such ports to gate on."""
+        edge -- this block has no such ports to gate on, and `PMM-RST-001`'s Statement excepts
+        exactly that word at a `clear` edge from its own hold ("about which this requirement
+        says nothing and `PMM-LD-001` and `PMM-LD-003` say everything")."""
         if not pmem_we:
             return
         s, w = (pmem_waddr >> 5) & 0x7, pmem_waddr & 0x1F
@@ -332,9 +338,11 @@ class SeqBlock:
         *after* this call's own `_apply_pmem_write` has landed, which is `PMM-MEM-002`'s
         combinational read on the memory's post-edge contents and the same reading a cocotb
         comparison gets by sampling `instr_sN` alongside `pc_sN`, both after the edge
-        (`test_pmm_rtl.py`'s convention). It is undefined in the sense that `self.programs`
-        itself is wherever a word no write has reached (`PMM-RST-001`'s own "this file does
-        not constrain" value), never in the sense of a missing entry.
+        (`test_pmm_par_rtl.py`'s `_step`, which is where that comparison is made). It is
+        undefined in the sense that `self.programs` itself is wherever a word no write has
+        reached (`PMM-RST-001`'s own "this file does not constrain" value) -- the RTL reads `x`
+        there and this model a zero, so a comparison is defined only over the words the trace
+        has written -- never in the sense of a missing entry.
         """
         assert not (clear and cfg_write is not None), (
             "a configuration write at a `clear` edge is not a case SEQ-RST-003 settles")
