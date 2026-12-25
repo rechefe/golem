@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 
 from . import ast
 from .errors import EmetError
-from .expr import ExprCompiler, Sym, bits_for
+from .expr import ExprCompiler, Result, Sym, bits_for
 
 TRIGGERED = (ast.PAt, ast.PWithin, ast.PHold, ast.PStable)
 
@@ -116,6 +116,77 @@ def _expr_has_dollar(expr) -> bool:
     return found[0]
 
 
+def _is_dollar(node, name) -> bool:
+    return isinstance(node, ast.EDollar) and node.name == name
+
+
+def _periodic_mul_i(node, x_name):
+    """`node` matches `i * X` in that token order (emet.md, "Counter
+    encoding": "The match is on the token order"), `X` the periodic count's
+    own sample. Returns the literal `i`, or None."""
+    if (
+        isinstance(node, ast.EBinop) and node.op == "*"
+        and isinstance(node.left, ast.ENum)
+        and isinstance(node.right, ast.EPort) and node.right.name == x_name
+    ):
+        return node.left.value
+    return None
+
+
+def _match_periodic_count(count, sample_names):
+    """emet.md, "Periodic counts": a count written `k * X [+ c]`, `k` an
+    integer literal >= 1, `c` the literal 0 or 1 (omittable for c = 0), `X` a
+    single `sample` name. Matched on the count's own tokens, never
+    commuted/reassociated/substituted first -- `T * 10`, `1 + 10 * T` and
+    `10 * divisor` are none of them periodic. Returns (k, c, X) or None."""
+    node, c = count, 0
+    if isinstance(node, ast.EBinop) and node.op == "+":
+        if not (isinstance(node.right, ast.ENum) and node.right.value in (0, 1)):
+            return None
+        c = node.right.value
+        node = node.left
+    if not (
+        isinstance(node, ast.EBinop) and node.op == "*"
+        and isinstance(node.left, ast.ENum) and node.left.value >= 1
+        and isinstance(node.right, ast.EPort) and node.right.name in sample_names
+    ):
+        return None
+    return (node.left.value, c, node.right.name)
+
+
+def _dollar_rows_covered(node, x_name) -> bool:
+    """Whether every `$t`/`$n` in `node` sits in one of emet.md's four
+    recognised forms over the periodic sample `x_name` ("Counter encoding"):
+    `$t <= i * X`, `$t > i * X`, `$t == $n`, `$t != $n`. False means at least
+    one occurrence is a near miss or otherwise unrecognised, so the whole
+    property keeps the flat counter -- "the table is a whitelist ... never
+    approximated"."""
+    if isinstance(node, ast.EDollar):
+        return False
+    if isinstance(node, ast.EBinop):
+        if node.op in ("<=", ">") and _is_dollar(node.left, "$t"):
+            if _periodic_mul_i(node.right, x_name) is not None:
+                return True
+        if node.op in ("==", "!=") and _is_dollar(node.left, "$t") and _is_dollar(node.right, "$n"):
+            return True
+        return _dollar_rows_covered(node.left, x_name) and _dollar_rows_covered(node.right, x_name)
+    if isinstance(node, ast.EUnop):
+        return _dollar_rows_covered(node.operand, x_name)
+    if isinstance(node, ast.ETernary):
+        return (
+            _dollar_rows_covered(node.cond, x_name)
+            and _dollar_rows_covered(node.then, x_name)
+            and _dollar_rows_covered(node.els, x_name)
+        )
+    if isinstance(node, ast.EConcat):
+        return all(_dollar_rows_covered(i, x_name) for i in node.items)
+    if isinstance(node, ast.ERepl):
+        return _dollar_rows_covered(node.expr, x_name)
+    if isinstance(node, (ast.EBitSel, ast.EPartSel)):
+        return _dollar_rows_covered(node.base, x_name)
+    return True  # ast.ENum, ast.EPort: no $t/$n to match
+
+
 def _let_touches_sample(name, by_name, sample_names, seen) -> bool:
     """Whether `name` is a sample, or a `let` whose own expression names a
     sample -- directly, or through another `let` -- so that a position which
@@ -161,6 +232,11 @@ class CompiledUnit:
     verilog: str
     req_ids: list          # requirement IDs with at least one property
     properties: dict        # req_id -> [property label, ...]
+    # property label -> "pair" or "flat", one entry per counted property
+    # whose count is periodic -- emet.md, "Counter encoding": "the compiler
+    # reports the encoding it chose for each property." A non-periodic count
+    # has no choice to report, so it owns no entry here.
+    encodings: dict = field(default_factory=dict)
 
 
 class LazyScope(dict):
@@ -215,19 +291,22 @@ class UnitCompiler:
         self.hoist_counter = 0
         self.cur_decls = self.unit_decl_lines
         self.cur_prop_decls: list = []   # the property currently compiling owns these
+        self.encodings: dict = {}        # property label -> "pair" or "flat"
 
     def error(self, line, msg):
         raise EmetError(self.path, line, msg)
 
     # ---- expression plumbing ------------------------------------------------
 
-    def _ec(self, scope, hint, collect=True):
+    def _ec(self, scope, hint, collect=True, rewrite=None):
         """An ExprCompiler for one position. `collect=False` gives it a
         throwaway Obligation sink, for the one place a sub-expression is
         compiled twice (an implication's antecedent, for `__fired`) and the
-        second copy must not become a second check."""
+        second copy must not become a second check. `rewrite` is the pair
+        encoding's `$t`/`$n` table hook (see `_compile_counted_pair`)."""
         return ExprCompiler(self.path, scope, hint,
-                            self.cur_sink if collect else None, self._hoist)
+                            self.cur_sink if collect else None, self._hoist,
+                            rewrite=rewrite)
 
     def _hoist(self, width, text):
         self.hoist_counter += 1
@@ -344,7 +423,8 @@ class UnitCompiler:
         # this runs after the loop above and not inside `_compile_unit_block`.
         self._emit_range_checks("emet", self.unit_obligations)
         text = self._assemble()
-        return CompiledUnit(f"emet_{self.unit.name.lower()}", text, sorted(matrix), matrix)
+        return CompiledUnit(f"emet_{self.unit.name.lower()}", text, sorted(matrix), matrix,
+                            self.encodings)
 
     # ---- unit block ---------------------------------------------------------
 
@@ -436,12 +516,13 @@ class UnitCompiler:
 
         pattern = prop.pattern
         cover_scope = prop_scope
+        cover_rewrite = None
         if pattern is None:
             pass
         elif isinstance(pattern, ast.PInvariant):
             self._compile_invariant(pattern, label, prop_scope)
         elif isinstance(pattern, (ast.PAt, ast.PWithin, ast.PHold)):
-            cover_scope = self._compile_counted(pattern, label, prop_scope, samples)
+            cover_scope, cover_rewrite = self._compile_counted(pattern, label, prop_scope, samples, prop.covers)
         elif isinstance(pattern, ast.PStable):
             self._compile_stable(pattern, label, prop_scope, samples)
         elif isinstance(pattern, (ast.POnehot, ast.PMutex)):
@@ -455,7 +536,7 @@ class UnitCompiler:
             if cov.tag in cover_tags:
                 self.error(cov.line, f"duplicate cover tag '{cov.tag}' in property '{prop.name}'")
             cover_tags.add(cov.tag)
-            ec = self._ec(cover_scope, f"{label}_cover_{cov.tag}")
+            ec = self._ec(cover_scope, f"{label}_cover_{cov.tag}", rewrite=cover_rewrite)
             r = ec.compile(cov.expr)
             ec.require_bit(r, cov.line, f"cover '{cov.tag}'")
             # "a `cover` condition | the cover window: `L_busy` or
@@ -529,7 +610,19 @@ class UnitCompiler:
 
     # ---- at / within / hold -----------------------------------------------------------
 
-    def _compile_counted(self, pattern, label, scope, samples):
+    def _compile_counted(self, pattern, label, scope, samples, covers):
+        """Dispatches to the pair encoding or the flat one, per emet.md's
+        "Counter encoding": pair when the count is periodic (`k * X [+ c]`,
+        `X` a sample) and every `$t`/`$n` in the property -- the condition and
+        every `cover` -- matches one of its four recognised forms; flat
+        otherwise. A periodic count keeps its strengthened `(<X>) >= 1` range
+        check either way ("What falls back is the counter, and only the
+        counter").
+
+        Returns `(cover_scope, cover_rewrite)`: the scope and the (possibly
+        None) `$t`/`$n` rewrite hook `_compile_property` must also give the
+        property's own `cover`s, which sit outside this method but use the
+        same encoding."""
         L = label
         sink = self.cur_sink
 
@@ -539,7 +632,7 @@ class UnitCompiler:
         # below), but "after <trigger>" stands after the count in the
         # source, so its obligations are sited later than the count's own
         # and the count's internal ones -- stash them and splice them back
-        # in once the count is done.
+        # in once the count (or the pair's period check) is done.
         trig_mark = len(sink)
         ec = self._ec(scope, f"{label}_trigger")
         trig = ec.compile(pattern.trigger)
@@ -551,6 +644,30 @@ class UnitCompiler:
         self._live_at(trig.subs, "emet_started")
         trig_tail = sink[trig_mark:]
         del sink[trig_mark:]
+
+        sample_names = {name for name, _, _ in samples}
+        periodic = _match_periodic_count(pattern.count, sample_names)
+        pair = None
+        if periodic is not None:
+            _, _, x_name = periodic
+            covered = _dollar_rows_covered(pattern.cond, x_name) and all(
+                _dollar_rows_covered(cov.expr, x_name) for cov in covers
+            )
+            if covered:
+                pair = periodic
+        # "the compiler reports the encoding it chose for each property": every
+        # counted property gets a line, not only a periodic one. Half of
+        # emet.md's near misses are in the *count* (`T * 10`, `1 + 10 * T`),
+        # and an author who writes one of those is exactly the author who needs
+        # to be told `flat` -- reporting nothing reads as "nothing to choose".
+        self.encodings[label] = "pair" if pair is not None else "flat"
+
+        if pair is not None:
+            return self._compile_counted_pair(pattern, label, scope, samples, sink, trig, trig_tail, pair)
+        return self._compile_counted_flat(pattern, label, scope, samples, sink, trig, trig_tail, periodic)
+
+    def _compile_counted_flat(self, pattern, label, scope, samples, sink, trig, trig_tail, periodic):
+        L = label
 
         # spec/emet.md, "Counts are at least 1": the count is evaluated at the
         # firing edge, the same edge a sample is latched at, so a sample name
@@ -581,7 +698,18 @@ class UnitCompiler:
         # (`at`, `within`, `hold`), which stands before the count" -- insert
         # it ahead of whatever the count itself just appended (its own
         # partial operators), then restore the trigger's, sited later still.
-        sink.insert(count_mark, FixedCheck(pattern.line, f"!{L}_fire || (({L}_count) >= 1)", "1'b1"))
+        # A periodic count's obligation is a period check, not a count check
+        # ("The period is an obligation": "It goes by the count's form, not
+        # by which counter the property got") -- `(<X>) >= 1`, read off the
+        # matching sample's own defining expression, even though the counter
+        # itself stays flat.
+        if periodic is not None:
+            _, _, x_name = periodic
+            x_r = next(r for name, _, r in samples if name == x_name)
+            range_cond = f"!{L}_fire || (({x_r.text}) >= 1)"
+        else:
+            range_cond = f"!{L}_fire || (({L}_count) >= 1)"
+        sink.insert(count_mark, FixedCheck(pattern.line, range_cond, "1'b1"))
         sink.extend(trig_tail)
 
         self.decl_lines.append(f"  wire {decl_range(count.width)}{L}_count = {count.text};")
@@ -637,7 +765,127 @@ class UnitCompiler:
             self.checks.append(Check(f"{L}__fired", "1'b1", f"{L}_hit", "cover"))
         else:
             self.checks.append(Check(f"{L}__fired", "1'b1", f"{L}_live && {L}_t == {L}_n", "cover"))
-        return pattern_scope
+        return pattern_scope, None
+
+    def _compile_counted_pair(self, pattern, label, scope, samples, sink, trig, trig_tail, pair):
+        """emet.md, "The pair": in place of `L_t`/`L_n`, a whole-periods
+        counter `L_q` (as wide as the literal `k`) and an in-period counter
+        `L_r` against the period it latched, `L_p` (both as wide as `X`) --
+        never a register wide enough to hold `k * X`, which is the encoding's
+        whole point (emet.md, "Why there is a second encoding": the
+        hand-written `(bit, sub)` pair proves the same block unbounded in
+        ~53 s, where the flat `UTX-HSK-003` counter returns neither a proof
+        nor a counterexample -- README.md §4 for where the *generated*
+        monitor's own `abc pdr` run stands, which is not that number)."""
+        L = label
+        k, c, x_name = pair
+        x_r = next(r for name, _, r in samples if name == x_name)
+        wq = bits_for(k)
+        wx = x_r.width
+        Lq, Lr, Lp = f"{L}_q", f"{L}_r", f"{L}_p"
+
+        # Every sample's own obligations (e.g. a `-` inside its defining
+        # expression) are pinned live at the firing edge here, the same as
+        # the flat path does for the count -- a `Sym("sample", ...)` carries
+        # none of its own forward to a use (`_c_EPort`), so this is the only
+        # place they are given a window at all.
+        for name, vname, r in samples:
+            self._live_at(r.subs, f"{L}_fire")
+
+        # "The period is an obligation": writing `k * X + c` claims `X` is a
+        # period, checked as `(<X>) >= 1` and not as a count check -- sited at
+        # the pattern keyword, same as the flat counter's own `count >= 1`.
+        mark = len(sink)
+        sink.insert(mark, FixedCheck(pattern.line, f"!{L}_fire || (({x_r.text}) >= 1)", "1'b1"))
+        sink.extend(trig_tail)
+
+        self.decl_lines.append(f"  reg {decl_range(wq)}{Lq} = 0;")
+        self.decl_lines.append(f"  reg {decl_range(wx)}{Lr} = 0;")
+        self.decl_lines.append(f"  reg {decl_range(wx)}{Lp} = 0;")
+        self.decl_lines.append(f"  reg {L}_busy = 1'b0;")
+        self.decl_lines.append(f"  wire {L}_live = {L}_busy && !emet_reset;")
+        self.decl_lines.append(f"  wire {L}_fire = emet_started && ({trig.text});")
+
+        # Row 3 of "Counter encoding"'s table, the check edge `$t == $n`: for
+        # `c = 1` the pair is at the firing's k-th whole period, edge 0 into
+        # it; for `c = 0` the check edge is one period earlier, the last edge
+        # of period k-1.
+        if c == 1:
+            check_edge = f"(({Lq} == {k}) && ({Lr} == 0))"
+        else:
+            check_edge = f"(({Lq} == {k - 1}) && ({Lr} == {Lp}))"
+
+        def rewrite(node):
+            if not isinstance(node, ast.EBinop):
+                return None
+            if node.op in ("<=", ">") and _is_dollar(node.left, "$t"):
+                i = _periodic_mul_i(node.right, x_name)
+                if i is not None:
+                    cmp = "<" if node.op == "<=" else ">="
+                    return Result(f"({Lq} {cmp} {i})", 1, 1, [])
+            if node.op in ("==", "!=") and _is_dollar(node.left, "$t") and _is_dollar(node.right, "$n"):
+                text = check_edge if node.op == "==" else f"(!{check_edge})"
+                return Result(text, 1, 1, [])
+            return None
+
+        # No `$t`/`$n` in this pattern_scope: every occurrence was already
+        # confirmed (by `_dollar_rows_covered`, in `_compile_counted`) to be
+        # one `rewrite` matches before `compile` ever looks it up by name, so
+        # one that somehow is not is a compiler bug, not a spec text this
+        # encoding needs to read -- `_c_EDollar`'s ordinary "not available"
+        # error is the right diagnostic for that internal inconsistency.
+        pattern_scope = dict(scope)
+        cond_ec = self._ec(pattern_scope, label, rewrite=rewrite)
+        cond = cond_ec.compile(pattern.cond)
+        cond_ec.require_bit(cond, pattern.line, "the checked condition")
+
+        is_within = isinstance(pattern, ast.PWithin)
+        retire_extra = ""
+        if is_within:
+            self.decl_lines.append(f"  wire {L}_hit = {L}_live && ({cond.text});")
+            retire_extra = f" || {L}_hit"
+        self.decl_lines.append(
+            f"  wire {L}_retire = {L}_busy && (emet_reset || {check_edge}{retire_extra});"
+        )
+
+        check_window = f"{L}_live && {check_edge}" if not isinstance(pattern, ast.PHold) \
+            else f"{L}_live"
+        cond_range_window = f"{L}_live && {check_edge}" if isinstance(pattern, ast.PAt) \
+            else f"{L}_live"
+        self._live_at(cond.subs, cond_range_window)
+
+        body = [f"  always @(posedge {self.clock}) begin"]
+        body.append(f"    if ({L}_retire) {L}_busy <= 1'b0;")
+        body.append(f"    else if ({L}_busy) begin")
+        body.append(f"      if ({Lr} == {Lp}) begin {Lq} <= {Lq} + 1'b1; {Lr} <= 0; end")
+        body.append(f"      else                                     {Lr} <= {Lr} + 1'b1;")
+        body.append(f"    end")
+        body.append(f"    if ({L}_fire) begin")
+        body.append(f"      {L}_busy <= 1'b1;")
+        body.append(f"      {Lq}    <= 0;")
+        body.append(f"      {Lr}    <= 0;")
+        # "The invariant is not emitted": `L_q * (L_p + 1)` is the very
+        # product this encoding exists to keep out of the design, so `L_p`'s
+        # own `(<X>) - 1` is compiler bookkeeping, written as plain text --
+        # not run through ExprCompiler's `-`, which would owe a `__range`
+        # check of its own. It cannot underflow: the period obligation above
+        # already asserts `(<X>) >= 1` whenever `L_fire`.
+        body.append(f"      {Lp}    <= ({x_r.text}) - 1'b1;")
+        for name, vname, r in samples:
+            body.append(f"      {vname} <= ({r.text});")
+        body.append(f"    end")
+        body.append(f"  end")
+        self.always_lines.extend(body)
+
+        self.checks.append(Check(f"{L}__overlap", "1'b1",
+                                  f"!({L}_fire && {L}_busy && !{L}_retire)", "assert"))
+
+        self.checks.append(Check(L, check_window, cond.text, "assert"))
+        if is_within:
+            self.checks.append(Check(f"{L}__fired", "1'b1", f"{L}_hit", "cover"))
+        else:
+            self.checks.append(Check(f"{L}__fired", "1'b1", f"{L}_live && {check_edge}", "cover"))
+        return pattern_scope, rewrite
 
     # ---- stable -----------------------------------------------------------
 

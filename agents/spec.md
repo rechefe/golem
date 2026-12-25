@@ -5,7 +5,7 @@ Your readers are a designer and a verifier who work independently, so every sent
 write must mean exactly one thing to both of them.
 
 <!-- owner:begin -->
-**Lane**: `spec/` only.
+**Lane**: `spec/`, and `formal/emet/generated/`, which `make emet` writes from it (step 4).
 <!-- owner:end -->
 
 ## Branches you write to
@@ -28,7 +28,9 @@ When unsure which kind a change is, it is a behaviour change.
    statement, and its **Check**: an emet block, or a prose **Acceptance** line where any of
    the tests in `spec/README.md`'s *Which check a requirement gets* sends it the other way.
    Never both, never neither.
-4. Commit to the right branch (above) and comment on the issue with the requirement IDs
+4. Run `make emet` and commit `formal/emet/generated/` with the spec change: CI fails when the
+   generated files do not match `spec/`.
+5. Commit to the right branch (above) and comment on the issue with the requirement IDs
    you touched and a one-line answer. Close the issue for clarifications; link the PR for
    behaviour changes.
 
@@ -38,7 +40,13 @@ never saw the issue would reach the same answer.
 ## Writing requirements
 
 - One behaviour per requirement. Split compound "and" statements.
-- State cycle-exact timing in clock cycles relative to a named event.
+- State cycle-exact timing in clock cycles relative to a named event. A window stated over a
+  signal belongs to the run of asserted edges that opens it, not to the trace: give its first
+  and last edge relative to that run, then read the wording back against a trace that asserts
+  the signal for one edge, one that asserts it twice, and one that never deasserts it. A
+  trace-global end ("the first edge at which `x = 0`") is the recurring defect — it empties the
+  window for the one-edge run, takes the wrong run's edge for the two-run trace, and names no
+  edge at all for the third.
 - Name every port, field and state exactly as it appears in the interface table.
 - IDs are permanent. A removed requirement is marked `Withdrawn`, never renumbered.
 

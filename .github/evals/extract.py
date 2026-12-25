@@ -9,6 +9,7 @@ Context comes from the environment (all optional):
   EVAL_ISSUE, EVAL_PR, EVAL_ATTEMPT, EVAL_MODEL
   EVAL_CONCLUSION  the action's `conclusion` output
   EVAL_RESULT      the action's `structured_output` (JSON)
+  EVAL_ROUND       reviewer only: the review round, counted by reviewer.yaml
   EVAL_PROBE       probe id, for probe runs
   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_REPOSITORY
 
@@ -219,6 +220,14 @@ def main():
         rec["blocking"] = res.get("blocking")
         if rec["workflow"] == "reviewer":
             rec["summary"] = (res.get("summary") or "")[:2000]
+            # For the reviewer's own score: which round, how many blockers were on text the
+            # previous round had already read, and how many findings it moved to follow-ups.
+            # The round comes from the workflow, which counts it; late_blocking is the
+            # reviewer's own report about its work, so the score treats it as a claim.
+            rec["round"] = num(env("EVAL_ROUND"))
+            rec["late_blocking"] = res.get("late_blocking") if isinstance(res.get("late_blocking"), int) else None
+            fu = res.get("follow_ups")
+            rec["follow_ups"] = len(fu) if isinstance(fu, list) else None
         if rec["workflow"] == "probe":
             rec["answer"] = res.get("answer")
         retro = res.get("retro")

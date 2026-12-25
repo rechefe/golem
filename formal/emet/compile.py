@@ -2,8 +2,7 @@
 """The emet compiler CLI: `python3 formal/emet/compile.py` regenerates
 everything under formal/emet/generated/ from the emet blocks in spec/*.md.
 
-There is no `make emet` target yet -- `Makefile` is outside every agent's lane,
-and the targets that should wrap this are tracked for the owner on issue #50
+`make emet` wraps this; CI fails when its output differs from what is committed
 (README.md section 2).
 
 See spec/emet.md for the language and formal/emet/README.md for the
@@ -43,6 +42,13 @@ def main():
     for r in results:
         if r.compiled is None:
             continue
+        # spec/emet.md, "Counter encoding": "the compiler reports the
+        # encoding it chose for each property" -- one line per counted
+        # property, `pair` or `flat`, since a near miss can be in the count
+        # itself (`T * 10`) as easily as in a `$t`, and either way what the
+        # author needs to read is that this property got the flat counter.
+        for label, encoding in sorted(r.compiled.encodings.items()):
+            print(f"emet: {r.compiled.module_name}.{label}: {encoding} encoding")
         output.write_monitor(generated, r.compiled)
         (generated / f"{r.compiled.module_name}_formal.v").write_text(
             output.formal_harness(r.unit, r.compiled, r.spec_file)

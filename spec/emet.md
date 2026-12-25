@@ -442,11 +442,14 @@ exception to it. Four rows are wider than the check sitting beside them: a trigg
 every edge, because the firing is `emet_started && (<trigger>)`; a `<release>` is read over
 `L_busy`, which includes the reset-cancel edge that the `stable` check's `L_live` excludes;
 `within`'s `<cond>` is read by the discharge `L_hit` at every live edge and not only at the
-deadline; and `stable`'s `<expr>` is latched at the firing edge and compared at every live edge.
-Pinning the check to the evaluation is the whole of it: `sample X = a - b;` latches at the firing
-edge, and a check that fired later would be testing operands the latched value never saw — and a
-subtraction in a trigger that underflows is itself what suppresses, or spuriously causes, the
-firing in whose window a later check would have looked.
+deadline; and `stable`'s `<expr>` is latched at the firing edge and compared at every live edge,
+the one row that names two windows — and where the subject names a `sample` they evaluate that
+one text in two different scopes, which is one check with two conditions and not two checks ("A
+check with several windows asserts its condition at each of them", below). Pinning the check to
+the evaluation is the whole of it: `sample X = a - b;` latches at the firing edge, and a check
+that fired later would be testing operands the latched value never saw — and a subtraction in a
+trigger that underflows is itself what suppresses, or spuriously causes, the firing in whose
+window a later check would have looked.
 
 The `<trigger>` row is what a division needs and a subtraction did not. A subtraction never
 produces x, so both harnesses always agree on whether a trigger fired, and only the check's
@@ -509,7 +512,9 @@ check is the block's: a subtraction inside a `let` used in two positions is one 
 both of their windows, and not one check per use; a division inside a *unit-level* `let` that two
 properties mention is one check of the `unit` block, live over the `||` of their windows, and not
 one check per using property. Each of these checks has a label of its own, numbered among its own
-block's range checks alongside a `<count>`'s, next.
+block's range checks alongside a `<count>`'s, next; what one check asserts when it is live at
+several windows — including the two positions where those windows do not evaluate the same text —
+is "A check with several windows asserts its condition at each of them" below.
 
 **Range checks are numbered.** One block can owe several of these checks, and two of them can be
 live in the same window: `at a - b after trig: c;` owes `count >= 1` and `a >= b`, both at the
@@ -613,6 +618,53 @@ moves neither label: both checks are the unit's. The windows come from the table
 clause that reads a use through another `let` — `emet__range1` at `emet_started`, because it is
 the reset's, and `emet__range0` over the `||` of the windows in which `scaled` is read, `span`
 being used wherever `scaled` is, or `emet_started` if nothing reads either.
+
+**A check with several windows asserts its condition at each of them.** A check is one label and
+one obligation, and the obligation is the operator's domain condition at **every** window the
+check is live at. So the assertion is the conjunction, over those windows, of each one implying
+that condition **as that window evaluates it**:
+
+```verilog
+  L__range<k>: assert ((!W1 || C1) && (!W2 || C2));   // one label, one check, two windows
+```
+
+Where the operator's operands have the same value at every window, the conditions coincide and the
+conjunction is the `||` of the windows, `assert (!(W1 || W2) || C)` — the same assertion written
+shorter, and either form discharges the check. That is every multi-window check in `spec/` today.
+
+The conditions come apart in exactly one circumstance: the guarded expression names a `sample`,
+directly or through a `let` (the value the property evaluates being the `let`'s), **and** the
+check's windows include both the firing edge and an edge after it. A sample name is its defining
+expression at the firing edge and its register from then on, so those two windows read two
+different operands. Two rows of the table reach that pair. One is the `<expr>` of `stable`, whose
+own row gives both ("5. stable ... until"). The other is a `let` **that names a sample**, whose
+row is the `||` of its uses': one such `let` used in a `<count>` and again in the body of that
+same `at`, `within` or `hold` is evaluated from the defining expression for the count and from
+the register for the body. A `let` over no sample has one value everywhere and one scope. No
+other row spans the pair — a `<count>` and a `sample` expression are evaluated at the firing
+edge and nowhere else, and every remaining position reads a sample name from its register
+wherever it is evaluated, so one scope is all any of them has.
+
+A partial operator in either of those two positions therefore owes **one** check with two
+conditions. Not two checks: that would number one operator as two sites and shift every later
+`<k>` in the property, against "One operator is one check" above. And not one condition at one of
+the two windows: the other evaluation would go unguarded, against "A check is live wherever its
+own expression is evaluated".
+
+```emet
+// Invented, like the two above. One operator, one check, two windows, two conditions.
+property SPI-BSY-004 {
+  sample S = len;
+  stable S - 1 after cmd_start until done;
+}
+```
+
+`SPI_BSY_004__range0` is the subtraction's only check, and it asserts `len >= 1` at the firing
+edge `emet_started && (cmd_start)` — `S`'s defining expression, substituted there exactly as the
+latch `L_v <= (<expr>)` substitutes it — and `L_s_S >= 1` over `L_live`, where the comparison
+reads the register instead. The `stable` statement is the first site in the property that owes
+anything, `sample S = len;` writing no partial operator and `stable` having no count, so the
+number is 0.
 
 **Widths are structural.** Every expression has a width, computed from its leaves upwards, and
 no expression is narrower than one bit:
@@ -854,7 +906,7 @@ whenever it last became that, until the release" is written without looking back
     if (L_retire) L_busy <= 1'b0;
     if (emet_started && (<trigger>)) begin
       L_busy <= 1'b1;
-      L_v    <= (<expr>);
+      L_v    <= (<expr>);                  // samples substituted by their expressions
     end
   end
 ```
@@ -862,6 +914,16 @@ whenever it last became that, until the release" is written without looking back
 - W = `L_live`, C = `(<expr>) == L_v`.
 
 `<expr>` may be any width; `stable` is the one pattern whose subject is not a condition.
+
+**The subject is the one expression a property evaluates in two scopes**, which is what its row
+of the per-position range-check table ("Expressions") is reading. V is the value of `<expr>` at
+the firing edge, where a `sample` the subject names has its own register written at that same
+edge, so the latch computes that name from its **defining expression** — exactly as
+`L_n <= (<count>)` does ("Counts are at least 1"), and for the same reason: the register still
+holds the previous firing's value until this edge retires. C is read at every live edge after it,
+where the same name is the register `L_s_<name>`, as it is in the `<cond>` of `at`, `within` and
+`hold`. Both readings are the subject, so a `-`, `/` or `%` inside it owes one range check with
+one condition per window ("A check with several windows asserts its condition at each of them").
 
 ### 6. onehot / mutex — one-hot and mutual exclusion
 
@@ -1275,11 +1337,24 @@ Named so that no one has to guess whether they exist:
 - **No way to constrain or anchor the initial state.** There is no `assume`, and a trigger can
   only select edges a trace already reaches, so "the unit starts in reset" is not sayable. A
   property set whose triggers all require some state to have been reached is vacuously
-  satisfied by a design that never reaches it, and emet cannot rule that design out. A
-  requirement in that position must say in a **Note** where its anchor comes from and that the
-  anchor is an obligation on the harness — see `UTX-HSK-004` in `spec/uart_tx.md`, which is
-  the worked example of the hole, and `UTX-RST-002` in the same file, which is that obligation
-  written as a requirement so that it has an ID. The harnesses are the verifier's lane.
+  satisfied by a design that never reaches it, and emet cannot rule that design out.
+
+  This is a permanent division of labour and not a gap waiting for a v1 construct. The anchor is
+  a constraint on the traces a harness presents, not a property of the unit within a trace, so an
+  `initial <expr>;` would be the rejected `assume` under another name: under formal it would
+  *constrain* the engine, under simulation it could at best *check* that the testbench complied.
+  One construct, two meanings, two harnesses — exactly what "No `assume`" above is there to
+  prevent. So the anchor lives in the MAS as a prose requirement instead, in the block spec whose
+  checks need it, where it has an ID to cite and an **Acceptance** line a reviewer can hold a
+  harness against: `README.md`, "Initial-state anchor" says which specs state one, how long it
+  is, why it is never an emet block, and what does and does not catch a harness that drops it,
+  and `UTX-RST-002` in `spec/uart_tx.md` is the worked example.
+
+  A requirement in that position — one whose own check needs the anchor — **must say in a Note**
+  where its anchor comes from and that the anchor is an obligation on the harness (`README.md`,
+  "Initial-state anchor", which states that rule; `UTX-HSK-004` in `spec/uart_tx.md` is the
+  worked example of a property that needs one and of the Note). The harnesses that discharge it
+  are the verifier's lane.
 - No `$past` and no look-back operators; no `rose`/`fell`.
 - One clock per unit; no clock-domain-crossing properties.
 - No liveness: every pattern is a safety property, and "eventually" is `within` with a

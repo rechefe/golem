@@ -75,6 +75,17 @@ property UTX-RST-001.ready { at 1 after clear: ready; }
 true at the next edge, so the check lands on the first edge after the *last* edge of a run of
 `clear` — which is what the statement means by "the first edge after".
 
+**Note**: "the first edge after" and not the asserting edge itself, and this block is the worked
+case for why (`README.md`, **Reset**). The flip-flops behind `tx` and `ready` capture their reset
+values *at* the edge at which `clear = 1` is sampled, and a value a flip-flop captures at edge k is
+its value at edge k+1, not at edge k. That is the arithmetic of this file's own frame: for an
+accept edge k, `UTX-FRM-001` puts the start bit on `tx` at edge k+1 and `UTX-HSK-002` drops `ready`
+from edge k+1, both of them values the block decides at edge k. Reset is the same arithmetic, so at
+the asserting edge `tx` and `ready` still carry what the block was doing — mid-frame, `tx = 0` and
+`ready = 0`. A property asserting `tx` at an edge at which `clear = 1` is sampled is therefore not
+a stronger version of this requirement but a false one, and `at 1 after clear` is the offset the
+behaviour has.
+
 ### UTX-RST-002 — Traces begin in reset
 
 **Statement**: In every trace presented to a checker of this block, `clear = 1` is sampled at
@@ -205,9 +216,13 @@ instead.
 
 **Note**: a requirement of this shape carries an **Acceptance** line and no emet property, so
 what catches a harness that stops asserting `clear` at those edges is a reviewer reading that
-line, not a tool; nothing downstream should assume otherwise. Whether an ID with no property of
-its own can satisfy `PLAN.md`'s per-block definition of done is issue #84, an owner's question
-and not this file's.
+line, not a tool; nothing downstream should assume otherwise. An ID with no property of its own
+satisfies `PLAN.md`'s per-block definition of done all the same: item 1 carves out the
+trace-anchor shape and asks instead for the harness assumption, stimulus or absence of an
+assumption that discharges it to cite `UTX-RST-002` in a comment in `test/` or `formal/`. The
+earlier wording of that item, which asked every ID for a property or a test, left this shape
+unmeetable; the conflict was raised as issue #84 and item 1 answers it (`README.md`,
+"Initial-state anchor").
 
 ### UTX-IDL-001 — Idle line is high
 
@@ -296,7 +311,9 @@ a `clear` edge, and emet has no `assume` with which to require that a trace cont
 `clear` at edges 1 and 2 of every trace: UTX-RST-001 fires at edge 2, so `ready = 1` at the
 first edge after the initial `clear` run — edge 3 if the harness releases `clear` there. That
 anchor is an obligation on the harness, written here as a requirement so that it has an ID to
-cite and cannot be dropped silently; UTX-RST-002 says why it cannot be an emet block instead.
+cite and an **Acceptance** line a reviewer can hold a harness against — not so that a dropped
+anchor is detected, which UTX-RST-002's own last Note says no tool does. UTX-RST-002 also says
+why it cannot be an emet block instead.
 
 ### UTX-FRM-001 — Frame waveform
 
