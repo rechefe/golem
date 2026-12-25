@@ -1,22 +1,40 @@
 # Makefile
 # See https://docs.cocotb.org/en/stable/quickstart.html for more info
 
-# golem_seq_array's SEQ-RST-001 minimal repro (issue #178): a second cocotb run, its own
-# toplevel, defined in `Makefile.seq_rst001` because its own TOPLEVEL/VERILOG_SOURCES/
-# COCOTB_TEST_MODULES differ from this file's and cocotb's own included rules bind those as
-# plain variables, not per-target state a second run here could override. This default goal --
-# "all", the first target in the file and so make's default with no explicit one named -- runs
-# both and merges their results into the one `results.xml` the root Makefile's `sim` target
-# checks; it has to precede `include $(shell cocotb-config --makefiles)/Makefile.sim` below,
-# whose own first target ("all", "sim") would otherwise become the default instead.
-.PHONY: all seq-rst001
+# golem_seq_array's SEQ-EXE-006 RTL comparison (issue #173), its SEQ-RST-001 minimal repro
+# (issue #178), golem_pmm's standalone RTL tests (spec/pmm.md's PMM-*, issue #191) and
+# golem_pmm wired to golem_seq_array (the same issue's PMM-PAR-*): four more cocotb runs,
+# each its own toplevel, defined in their own `Makefile.<name>` because their
+# TOPLEVEL/VERILOG_SOURCES/COCOTB_TEST_MODULES differ from this file's and cocotb's own
+# included rules bind those as plain variables, not per-target state a second run here could
+# override. This default goal -- "all", the first target in the file and so make's default
+# with no explicit one named -- runs all five and merges their results into the one
+# `results.xml` the root Makefile's `sim` target checks; it has to precede
+# `include $(shell cocotb-config --makefiles)/Makefile.sim` below, whose own first target
+# ("all", "sim") would otherwise become the default instead.
+.PHONY: all seq-rtl seq-rst001 pmm pmm-par
 
-all: results.xml seq-rst001
+all: results.xml seq-rtl seq-rst001 pmm pmm-par
+	$(PYTHON_BIN) merge_junit.py results.xml results_seq.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_seq_rst001.xml
+	$(PYTHON_BIN) merge_junit.py results.xml results_pmm.xml
+	$(PYTHON_BIN) merge_junit.py results.xml results_pmm_par.xml
+
+seq-rtl:
+	$(MAKE) -f Makefile.seq clean
+	$(MAKE) -f Makefile.seq COCOTB_RESULTS_FILE=results_seq.xml
 
 seq-rst001:
 	$(MAKE) -f Makefile.seq_rst001 clean
 	$(MAKE) -f Makefile.seq_rst001 COCOTB_RESULTS_FILE=results_seq_rst001.xml
+
+pmm:
+	$(MAKE) -f Makefile.pmm clean
+	$(MAKE) -f Makefile.pmm COCOTB_RESULTS_FILE=results_pmm.xml
+
+pmm-par:
+	$(MAKE) -f Makefile.pmm_seq clean
+	$(MAKE) -f Makefile.pmm_seq COCOTB_RESULTS_FILE=results_pmm_par.xml
 
 # defaults
 SIM ?= icarus

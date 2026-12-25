@@ -1,18 +1,20 @@
 `default_nettype none
 `timescale 1ns / 1ps
 
-/* Standalone testbench for `golem_seq_array` (spec/seq.md, `SEQ-*`), built for issue #178's
-   question: does the one-edge lag issue #174 reports against `pc_s0` (SEQ-RST-001, SEQ-EXE-001,
-   SEQ-RST-006, SEQ-EXE-005) reproduce under an actual Verilog simulator driving the generated
-   netlist, or only under the cocotb harness's own timing? `golem_seq_array` is not yet
-   instantiated by `tt_um_rechefe_golem` (issue #9/#11/#12/#13 territory), so it has no
-   chip-level pins to drive it through; this wrapper instantiates it directly, by module name,
-   the way `test/tb.v` instantiates the chip top. */
-module tb_seq_rst001 ();
+/* Standalone testbench for `golem_seq_array` (spec/seq.md, `SEQ-*`), shared by two cocotb
+   runs that each drive it through their own `Makefile.<name>`/`COCOTB_TEST_MODULES`
+   (cocotb's included rules bind those as plain variables a second run in one Makefile could
+   not override): `test_seq_rtl.py`'s trace-by-trace comparison against `seq_model.py` that
+   `SEQ-EXE-006`'s Acceptance names (issue #173), and `test_seq_rst001_rtl.py`'s minimal
+   `SEQ-RST-001` regression (issue #178). `golem_seq_array` is not yet instantiated by
+   `tt_um_rechefe_golem` (issue #9/#11/#12/#13 territory), so it has no chip-level pins to
+   drive it through; this wrapper instantiates it directly, by module name, the way
+   `test/tb.v` instantiates the chip top. */
+module tb_seq ();
 
   initial begin
-    $dumpfile("tb_seq_rst001.fst");
-    $dumpvars(0, tb_seq_rst001);
+    $dumpfile("tb_seq.fst");
+    $dumpvars(0, tb_seq);
     #1;
   end
 

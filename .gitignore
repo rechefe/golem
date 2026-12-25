@@ -10,7 +10,10 @@ src/config_merged.json
 test/sim_build
 test/__pycache__/
 test/results.xml
+test/results_seq.xml
 test/results_seq_rst001.xml
+test/results_pmm.xml
+test/results_pmm_par.xml
 test/gate_level_netlist.v
 __pycache__/
 .pytest_cache/
