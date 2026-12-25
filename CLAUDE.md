@@ -90,7 +90,9 @@ minutes — so re-issue the same command. It will not return once the jobs are g
 `reviewer` context comes from `reviewer.yaml`, not from CI, and sits at `pending` /
 `Review queued` until a review round finishes, which `--watch` and `--required` both keep
 waiting for (measured on PR #215, 2026-12-25). Read the four jobs that are CI with
-`gh pr checks <n> --json name,bucket --jq '.[] | select(.name != "reviewer")'`.
+`gh pr checks <n> --json name,bucket --jq '.[] | select(.name != "reviewer")'`. Ignore the hint
+`gh pr create` prints about `gh event listen`: event subscriptions are not enabled for this
+account, and the call fails with HTTP 403 (also measured 2026-12-25).
 
 ## Continuing a branch you did not cut
 
