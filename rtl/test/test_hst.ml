@@ -254,6 +254,26 @@ let%expect_test "HST-RDL-001/002: command byte is silent, first data bit is bit 
   [%expect {| (0 71) |}]
 ;;
 
+let%expect_test "HST-RDL-002: miso stays 0 after csn falls following a read" =
+  let sim = create_sim () in
+  let i : _ Hst.I.t = Cyclesim.inputs sim in
+  let o : _ Hst.O.t = Cyclesim.outputs sim in
+  reset sim;
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(write_cmd 0x14) [ 0xff ] in
+  (* The burst's next byte after ATTN_CAUSE is ATTN_MASK = 0xFF, so bit 7 is stale-high. *)
+  let (_ : int list) = transfer sim ~i ~o ~half:4 ~cmd:(read_cmd 0x13) [ 0x00 ] in
+  i.csn := Bits.gnd;
+  (* miso during cycles c+1 .. c+4, c being the first cycle with csn = 0. [List.map] over a
+     literal list, because [List.init] does not call [f] in index order. *)
+  let got =
+    List.map [ 1; 2; 3; 4 ] ~f:(fun _ ->
+      Cyclesim.cycle sim;
+      Bits.to_int !(o.miso))
+  in
+  print_s [%sexp (got : int list)];
+  [%expect {| (0 0 0 0) |}]
+;;
+
 let%expect_test "HST-MAP-002/003: reserved addresses are inert; RO/WO/W1C behave per class" =
   let sim = create_sim () in
   let i : _ Hst.I.t = Cyclesim.inputs sim in
