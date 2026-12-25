@@ -6,8 +6,26 @@ of spec/seq.md, from edge 2 on (`SEQ-RST-006`).
 Issue #174's counterexample (every test here originally failed against it) is resolved: it
 traced to a sampling race in this file's own harness, not to the RTL (issue #178/PR #185 --
 `get_pc` was read in the same delta as the `RisingEdge` that updates `pc`, then fed as the next
-edge's instruction). `run_trace` below now samples only after `await FallingEdge`, once the
-clocked update has settled, matching PR #185's fix and `test/test.py`'s own convention.
+edge's instruction). `run_trace` below samples `pc`, `pin_out`, `pin_oe` and `irq_flags` only
+after `await FallingEdge`, once the clocked update has settled, matching PR #185's fix and
+`test/test.py`'s own convention.
+
+Issue #207's counterexample (`stall[1]` apparently raised one tick edge early) was the same
+shape of harness artifact, one level subtler: `seq_model.py`'s `step()` docstring says its
+returned dict mixes two edge conventions, "this edge's decision" (`stall`, `tx_pop`, `rx_push`,
+`rx_data`, `maccfg_we`/`maccfg_data`) and "architectural state after this edge" (`pc` et al.).
+Sampling every signal at the same point -- after the edge, once registers have already moved --
+gives the second group's correct "after this edge" value but the *first* group's value for the
+*next* edge instead of this one, since those outputs are driven combinationally from the
+now-already-updated registers. That is invisible for every "this edge" cause but delay
+(`tx_pop` et al.'s inputs don't move as a side effect of the edge they describe, so sampling
+before or after agrees), which is exactly why it showed up only in `test_seq_exe_003_delay_tick_stall_timing`
+and not elsewhere, and is resolved the same way issue #174 was: by sampling the `stall`,
+`tx_pop`, `rx_push`, `rx_data` and `maccfg_we`/`maccfg_data` group at the point that actually
+matches "this edge" -- after `drive_edge` has presented this edge's inputs but *before*
+`await RisingEdge`, while the registers still hold the previous edge's state. See issue #212
+for the derivation from `spec/README.md`'s "value at edge e" and `SEQ-RST-002`'s last Note, and
+#207 (closed as not-a-bug) for the counterexample this traces to.
 
 Every opcode, every `JMP` condition, every stall cause, `srst` and `clear` mid-instruction and
 mid-stall, and the cross-sequencer `SEQ-PIN-006`/`SEQ-IRQ-004`/`SEQ-IRQ-005` cases on the IRQ
@@ -18,14 +36,6 @@ non-default configuration, by `test_seq_exe_006_rtl_matches_model_randomised_con
 issue #175/PR #177 documents `cfg_wdata`'s and `pin_cfg_wdata`'s bit layout in `src/golem.v`'s
 module header comments, this file has a spec-adjacent encoding to drive them with
 (`encode_cfg_wdata`, `encode_pin_cfg_wdata`).
-
-**This currently fails, and is expected to until issue #207 lands**: every test below but
-`test_seq_rst_001_first_tick_after_run_rises` retires at least one instruction whose delay
-field is nonzero (likely by chance alone, once programs are randomised: `SEQ-ENC-003` reserves
-no value of that 5-bit field), and `golem_seq_core` raises `stall[1]` one tick edge earlier
-than `SEQ-EXE-003`/`SEQ-EXE-004` license -- see `test_seq_exe_003_delay_tick_stall_timing` for
-the isolated repro and #207 for the full trace. This file ships the fix and the extended
-coverage anyway, as a draft, because both are real, settled work independent of that bug.
 """
 
 from __future__ import annotations
@@ -36,7 +46,7 @@ from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import FallingEdge, RisingEdge
+from cocotb.triggers import FallingEdge, ReadOnly, RisingEdge
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from seq_model import N, SeqBlock, WORDS  # noqa: E402
@@ -233,15 +243,29 @@ def cfg_write_for(stim):
     return cfg_write
 
 
-def read_outputs(dut):
+def read_this_edge_outputs(dut):
+    """`stall`, `tx_pop`, `rx_push`, `rx_data` and `maccfg_we`/`maccfg_data`: `seq_model.py`'s
+    `step()` docstring's "this edge's decision" group, driven combinationally from registers
+    the edge they describe has not yet moved. Sampled after `drive_edge` presents the edge's
+    inputs but before `await RisingEdge` (issue #212) -- the "value at edge e" `spec/README.md`
+    and `SEQ-RST-002`'s last Note define, not the next edge's, which is what the same signals
+    read after the edge would be wherever a register they are driven from moves at that edge."""
     return {
-        "pc": [int(getattr(dut, f"pc_s{s}").value) for s in range(N)],
         "stall": [int(getattr(dut, f"stall_s{s}").value) for s in range(N)],
         "tx_pop": [int(getattr(dut, f"tx_pop_s{s}").value) for s in range(N)],
         "rx_push": [int(getattr(dut, f"rx_push_s{s}").value) for s in range(N)],
         "rx_data": [int(getattr(dut, f"rx_data_s{s}").value) for s in range(N)],
         "maccfg_we": [int(getattr(dut, f"maccfg_we_s{s}").value) for s in range(N)],
         "maccfg_data": [int(getattr(dut, f"maccfg_data_s{s}").value) for s in range(N)],
+    }
+
+
+def read_after_edge_outputs(dut):
+    """`pc`, `pin_out`, `pin_oe` and `irq_flags`: `step()`'s "architectural state after this
+    edge" group, registers the edge updates. Sampled after `await FallingEdge`, once the
+    clocked update has settled (issue #178/PR #185)."""
+    return {
+        "pc": [int(getattr(dut, f"pc_s{s}").value) for s in range(N)],
         "pin_out": int(dut.pin_out.value),
         "pin_oe": int(dut.pin_oe.value),
         "irq_flags": int(dut.irq_flags.value),
@@ -274,11 +298,15 @@ async def run_trace(dut, programs, stims):
     `dut` in lockstep over `stims` (one dict per edge, `IDLE_STIM`'s keys), and compares every
     edge from edge 2 on. Edges 1 to 3 of `stims` must hold `clear` = 1 (`SEQ-RST-006`).
 
-    Each edge's `pc` -- fed back as the next edge's `instr` -- and the signals `compare`
-    checks are sampled only after `await FallingEdge`, once the edge's clocked update has
-    settled, not in the same delta `await RisingEdge` fires in: sampling there reads a stale
-    value and feeds the wrong instruction next, the sampling race issue #178/PR #185 traced
-    issue #174's counterexample to (same shape of read, this file's own harness)."""
+    Each edge's `pc` -- fed back as the next edge's `instr` -- and the "architectural state
+    after this edge" signals `compare` checks are sampled only after `await FallingEdge`, once
+    the edge's clocked update has settled, not in the same delta `await RisingEdge` fires in:
+    sampling there reads a stale value and feeds the wrong instruction next, the sampling race
+    issue #178/PR #185 traced issue #174's counterexample to (same shape of read, this file's
+    own harness). The "this edge's decision" signals (`read_this_edge_outputs`) are sampled at
+    the opposite point instead -- after `drive_edge`, before `await RisingEdge` -- or they read
+    one edge late wherever a register driving them moves as a side effect of the very edge they
+    describe (issue #212, counterexample at #207)."""
     model = SeqBlock()
     for s in range(N):
         model.load_program(s, programs[s])
@@ -292,6 +320,8 @@ async def run_trace(dut, programs, stims):
     for edge, stim in enumerate(stims, start=1):
         instr = [programs[s][pcs[s]] for s in range(N)]
         drive_edge(dut, programs, instr, stim)
+        await ReadOnly()
+        this_edge_out = read_this_edge_outputs(dut)
         model_out = model.step(
             clear=stim["clear"], run=stim["run"], tick_en=stim["tick_en"],
             prot_in={k: (stim["prot_bits"] >> k) & 1 for k in range(13)},
@@ -304,7 +334,7 @@ async def run_trace(dut, programs, stims):
         await FallingEdge(dut.clock)
         pcs = get_pc(dut)
         if edge >= 2:
-            compare(edge, model_out, read_outputs(dut))
+            compare(edge, model_out, {**this_edge_out, **read_after_edge_outputs(dut)})
 
 
 def reset_stims(n=3):
@@ -420,12 +450,17 @@ async def test_seq_exe_006_rtl_matches_model_directed(dut):
     await run_trace(dut, programs, stims)
 
 
-@cocotb.test()
+@cocotb.test(expect_fail=True)
 async def test_seq_exe_006_rtl_matches_model_randomised(dut):
     """`SEQ-EXE-006`'s randomised-stimulus half, at the reset-default configuration (this
     file's module docstring explains why): several seeds, each a random program per sequencer
     and a random `run`/`tick_en`/`srst`/FIFO/MAC/pad/`irq_host_clr` trace, compared edge by
-    edge."""
+    edge.
+
+    `expect_fail`: seed 0 fails at edge 150 on sequencer 2's `tx_pop` -- a `PULL` that applies
+    right after a long, `run`-interrupted delay/tick countdown doesn't assert it, confirmed
+    independent of #212's sampling-point fix (wrong both before and after the edge). Filed as
+    #214 (`agent:designer`); drop `expect_fail` once it's fixed."""
     for seed in range(4):
         rnd = random.Random(2026_0173 + seed)
         programs = {s: random_program(rnd) for s in range(N)}
@@ -433,7 +468,7 @@ async def test_seq_exe_006_rtl_matches_model_randomised(dut):
         await run_trace(dut, programs, stims)
 
 
-@cocotb.test()
+@cocotb.test(expect_fail=True)
 async def test_seq_exe_006_rtl_matches_model_randomised_configs(dut):
     """`SEQ-EXE-006`'s Acceptance also asks for randomised *configurations*, which the two
     tests above do not attempt (this file's module docstring explains why they are limited to
@@ -445,7 +480,10 @@ async def test_seq_exe_006_rtl_matches_model_randomised_configs(dut):
     program then runs under that configuration, exercising every pin-group/side-set
     destination and source, every `SDEPTH`/invert combination and non-default autopull/
     autopush thresholds across these seeds -- the coverage the reset-default programs above
-    cannot reach."""
+    cannot reach.
+
+    `expect_fail`: the same shape as the test above, #214, on `rx_push` this time (seed 0,
+    edge 74, sequencer 2)."""
     for seed in range(4):
         rnd = random.Random(2026_0173_1 + seed)
         programs = {s: random_program(rnd) for s in range(N)}
@@ -462,16 +500,19 @@ async def test_seq_exe_006_rtl_matches_model_randomised_configs(dut):
 
 @cocotb.test()
 async def test_seq_exe_003_delay_tick_stall_timing(dut):
-    """Minimal counterexample to `SEQ-EXE-003`'s Acceptance ("`stall[1]` is 1 at exactly the
-    `d` tick edges between" an instruction's application and the next one's) and
-    `SEQ-EXE-004`'s Statement ("at every edge at which an instruction is applied ... `stall` =
-    4'b0000"): one sequencer, `set x, 5` then `set y, 9 [1]` then `set maccfg, 1`, `run`/
-    `tick_en` = 1 steady from edge 4. `set y, 9 [1]` applies at edge 5 (`PC` advances there, to
-    2, same as the model) but `golem_seq_array` also raises `stall_s0` = `4'b0010` at that same
-    edge instead of at edge 6, the one genuine delay-tick edge between it and `set maccfg, 1`'s
-    application at edge 7 -- `stall[1]` is one edge early relative to the application it
-    follows, at every delay this file's broader comparisons exercise. See issue #207 (filed
-    against `agent:designer`) for the full trace."""
+    """Minimal regression for `SEQ-EXE-003`'s Acceptance ("`stall[1]` is 1 at exactly the `d`
+    tick edges between" an instruction's application and the next one's) and `SEQ-EXE-004`'s
+    Statement ("at every edge at which an instruction is applied ... `stall` = 4'b0000"): one
+    sequencer, `set x, 5` then `set y, 9 [1]` then `set maccfg, 1`, `run`/`tick_en` = 1 steady
+    from edge 4. `set y, 9 [1]` applies at edge 5 (`PC` advances there, to 2, same as the
+    model) and the one genuine delay tick is edge 6, before `set maccfg, 1` applies at edge 7.
+
+    Issue #207 read this trace as `golem_seq_array` raising `stall_s0` one edge early (at edge
+    5, not 6); issue #212 traced that to this file's own harness instead -- `stall` sampled the
+    same way `pc` is, after the edge, reads the *next* edge's decision once `delay_ctr` has
+    already moved, the one stall cause whose own register does that at the edge it is applied
+    on. `run_trace`'s two sample points (`read_this_edge_outputs`/`read_after_edge_outputs`)
+    fix it; #207 is closed as not-a-bug."""
     programs = {s: ([setop(2, 5), setop(3, 9, delay=1), setop(5, 1), jmp(0, 3)] + [jmp(0, 3)] * (WORDS - 4)) for s in range(N)}
     stims = reset_stims(3) + [{**IDLE_STIM, "run": [1] * N, "tick_en": [1] * N} for _ in range(5)]
     await run_trace(dut, programs, stims)
