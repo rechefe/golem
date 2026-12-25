@@ -1560,11 +1560,11 @@ instruction rather than left to the flag test, because the flag test gives the w
 that one edge. `SEQ-IRQ-004` fixes the convention that a flag takes a writer's value at the edge
 *after* the write, so a read at the write's own edge is the value the flag held before it — and at
 this instruction's own first tick edge that is whatever the flag held *before* the instruction set
-it, 0 in the ordinary case. Read that way the instruction is applied at its own first tick edge and `irq set i wait`
-becomes indistinguishable from `irq set i`, contradicting this requirement's Acceptance, the
-*Blocked* definition under **Definitions** and the handoff the instruction exists for. Hence the
-rule: the first tick edge is the write's, the test governs the edges after it, and the earliest
-edge at which the instruction can be applied is the second tick edge it occupies.
+it, 0 in the ordinary case. Read that way the instruction is applied at its own first tick edge
+and `irq set i wait` becomes indistinguishable from `irq set i`, contradicting this requirement's
+Acceptance, the *Blocked* definition under **Definitions** and the handoff the instruction exists
+for. Hence the rule: the first tick edge is the write's, the test governs the edges after it, and
+the earliest edge at which the instruction can be applied is the second tick edge it occupies.
 
 **Note**: the flag write is at the first tick edge and not at the applied edge, so the flag a
 second sequencer is waiting on is set at the first instant the first sequencer reaches the
@@ -1588,26 +1588,30 @@ it writes at edge `e+1`, and `irq_flags[k]` at edge `e` is the value the flag he
 write. No other writer exists, and in particular no instruction clears a flag as a side effect of
 having waited on it.
 
-**Acceptance**: from a state with `irq_flags[k]` = 1, with `irq_host_clr[k]` = 1 sampled at edge
-`e` and no sequencer writing `k` there, `irq_flags[k]` = 1 at edge `e` and 0 at edge `e+1`, for
-every `k`; with an `irq set k` applied at edge `e` as well, or with edge `e` the first tick edge
-of an `irq set k wait`, that same host clear leaves `irq_flags[k]` = 1 at edge `e+1`; in the RTL
+**Acceptance**: with `irq_host_clr[k]` = 1 sampled at edge `e` and no sequencer writing
+`irq_flags[k]` at that edge, from a state with `irq_flags[k]` = 1: `irq_flags[k]` = 1 at edge `e`
+and 0 at edge `e+1`. With that same host clear and an `irq set k` applied at edge `e` as well, or
+with edge `e` the first tick edge of an `irq set k wait`, from a state with `irq_flags[k]` = 0:
+`irq_flags[k]` = 0 at edge `e` and 1 at edge `e+1`. Each clause holds for every `k`, in the RTL
 and in the reference model of `SEQ-EXE-006`.
 
 **Note**: edge `e+1` and not edge `e`, for the reason `README.md`'s **Reset** convention and
-`SEQ-RST-001`'s first Note give for reset: `irq_flags` is a flip-flop of this block
-(**Interface**; `HST-CTL-003` reads it as one), so it captures the host's clear *at* edge `e`,
-and the value a flip-flop captures at edge `e` is its value at edge `e+1` — "value at edge `e`"
-being the value a flip-flop *reading* the signal captures there (`README.md`, **Timing**). A
+`SEQ-RST-001`'s first Note give for reset: `irq_flags` is driven out of this block
+(**Interface**) and the five writers above are all of its writers, so the register is this
+block's flip-flop (`HST-CTL-003` reads it as one); it captures the host's clear *at* edge `e`, and
+the value a flip-flop captures at edge `e` is its value at edge `e+1` — "value at edge `e`" being
+the value a flip-flop *reading* the signal captures there (`README.md`, **Timing**). A
 requirement putting the flag at 0 *at* the edge at which `irq_host_clr[k]` is sampled would be met
 by no synchronous design at all, which is the reading issue #142 carried across this file's reset
 requirements, and the sentence above carries it across the other four writers of `irq_flags[k]`
 too: the edge `SEQ-IRQ-002`, `SEQ-IRQ-003` and `SEQ-IRQ-005` each name for a write of a flag is
 that write's edge, not the first edge the written value reads at. Two Notes elsewhere already read
 it that way and need no correction — `SEQ-RST-005`'s last ("a writer at edge `e` is what makes the
-flags 0 at edge `e+1`") and `SEQ-IRQ-005`'s last ("`irq_flags[k]` reads 1 at the next edge") — and
-`SEQ-IRQ-003`'s second Note is the same arithmetic read at a flag test: a read at the write's own
-edge is the pre-write value, which is why an `IRQ set k wait` is never released by its own write.
+flags 0 at edge `e+1`") and `SEQ-IRQ-005`'s last ("`irq_flags[k]` reads 1 at the next edge").
+`SEQ-IRQ-003`'s second Note is the same arithmetic read at a flag test, and what it draws from it
+is the opposite: a read at the write's own edge is the pre-write value, so the flag test *alone*
+would apply an `IRQ set k wait` at its own first tick edge, which is why `SEQ-IRQ-003` states the
+blocking at that edge as a rule about the instruction rather than leaving it to the test.
 
 **Note**: set-wins rather than clear-wins because a lost *set* is a lost handoff and a lost
 *clear* is one more poll. The register map that drives `irq_host_clr`, and whether a host read
