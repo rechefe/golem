@@ -77,6 +77,33 @@ Re-run `make emet-test` unprefixed; with that green, `make ci` counts as green.
 CI does not hit this: its `sim` job installs apt Icarus and cocotb with no suite on `PATH`,
 and its `formal` job installs the suite with no cocotb.
 
+Waiting for CI after a push is one foreground `gh` call, not a sleep: the shell guard refuses
+`sleep N && …`, and polling `gh pr checks` by hand costs a turn per look. Give the Bash call its
+600000 ms maximum, or it dies at the 120 s default before the bound below ever fires.
+
+```
+timeout 540 gh pr checks <n> --watch --interval 20 --fail-fast
+```
+
+`--watch` blocks with no `sleep` of its own, and `--fail-fast` returns the moment a job goes red
+(exit 1). Exit 124 means only that the bound ran out — `rtl` alone takes four to six minutes
+(runs 51767471824, 51744344551, 51740139634) — so read the jobs before re-issuing, and re-issue
+only while a CI one is still `pending`:
+
+```
+gh pr checks <n> --json name,bucket --jq '.[] | select(.name != "reviewer")'
+```
+
+Judge that read by the buckets it prints, not by its exit status: it exits 8 while any check is
+pending, the `reviewer` context included. A non-draft PR has `ci`'s three jobs plus `docs`; a
+draft has `docs` alone, the other three skipping drafts. On green, expect exit 124 and not 0:
+`rework.yaml` posts a `pending` / `Review queued` `reviewer` marker seconds after `ci` reports
+success — inside one 20 s poll in run 51769457351 — and once it is there neither
+`--watch` nor `--required` returns until the review round ends (also seen on PR #215). `--watch`
+returns 0 only if it polls in that gap. Ignore the hint `gh pr create` prints about `gh event
+listen`: event subscriptions are not enabled for this account, and the call fails with HTTP 403
+(all measured 2026-12-25).
+
 ## Continuing a branch you did not cut
 
 A retry, a rework or a cleared `[blocked]` draft puts you on an existing branch, and that

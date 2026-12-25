@@ -13,7 +13,21 @@
    Interface table leaves the shape of the [cfg_*] write port open ("—"). This modules choice,
    recorded in the PR: one write-enable/data pair per sequencer, data a single packed word in
    the tables field order (LSB first), so the hosts eventual register map can write every
-   field as one or as several writes without constraining this files own encoding. *)
+   field as one or as several writes without constraining this files own encoding.
+
+   SEQ-REG-002's "X and Y are 32 bits wide in the generated Verilog" is a statement about this
+   module's elaborated structure rather than about port behaviour, so no cocotb test against
+   src/*.v's ports can check it (agents/verifier.md reads only module headers there) - the same
+   wall PR #211/#213 hit for PMM-MEM-001/PMM-MEM-002, resolved there with a structural expect
+   test walking the Hardcaml signal graph directly. test_seq_core.ml's "SEQ-REG-002" test does
+   the same here, on [x] and [y] below (issue #231).
+
+   SEQ-IN-003's and SEQ-PIN-013's generated-Verilog clauses - no flip-flop of this module's own
+   between [input_space] and the decode that reads it (SEQ-IN-003), and none between that
+   decode's own/side write and seq_pins.ml's TOP-LAT-001 register (SEQ-PIN-013) - are the same
+   kind of structural statement, checked across this module and seq_pins.ml's by
+   test_seq_array.ml's "SEQ-IN-003" and "SEQ-PIN-013" tests (issue #231); see seq_pins.ml's
+   header for the latter's other half. *)
 
 open! Core
 open! Hardcaml
@@ -55,7 +69,9 @@ module I = struct
     ; cfg_wdata : 'a [@bits 46] (* Cfgs packed layout. *)
     ; input_space : 'a [@bits 16]
       (* The 16-entry input pin space after synchroniser + input invert (SEQ-PIN-003s
-         source), from seq_pins.ml. Bits 13..15 are the "no pin" entries, already 0. *)
+         source), from seq_pins.ml. Bits 13..15 are the "no pin" entries, already 0. Used
+         combinationally below (pins_value_32, wait_selected_bit) with no register of this
+         module's own in between (SEQ-IN-003's generated-Verilog clause, issue #231). *)
     ; tx_data : 'a [@bits 32]
     ; tx_empty : 'a
     ; rx_full : 'a
@@ -124,6 +140,8 @@ let n_field_to_amount field5 =
 (* A 32-bit mask with the low [amt6] bits set (amt6 in 0..32), rest 0. *)
 let low_bits_mask32 amt6 = ~:(log_shift sll (ones 32) amt6)
 
+let module_name = "golem_seq_core"
+
 let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   let ( -- ) = Scope.naming scope in
   let spec = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
@@ -160,7 +178,9 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   (* -- Architectural state (SEQ-REG-001..004), reset by SEQ-RST-001/002 and, per sequencer, by
      SEQ-RST-007's srst - both via [arch_spec]'s combined clear. -- *)
   let pc = Variable.reg arch_spec ~width:5 in
-  (* SEQ-REG-002: X and Y, written by SET/OUT/MOV/JMP x-- below and by reset. *)
+  (* SEQ-REG-002: X and Y, written by SET/OUT/MOV/JMP x-- below and by reset, each declared
+     32 bits wide here - test_seq_core.ml's "SEQ-REG-002" test checks that width survives into
+     the generated Verilog (issue #231). *)
   let x = Variable.reg arch_spec ~width:32 in
   let y = Variable.reg arch_spec ~width:32 in
   let osr = Variable.reg arch_spec ~width:32 in
@@ -555,7 +575,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   ; own_domain = bit dst_field 0
   ; own_base = mux2 own_group_is_set set_base out_base
   ; own_width = mux2 own_group_is_set set_width out_width
-  ; own_data = select produced_value 15 0
+  ; own_data = select produced_value 15 0 -- "own_data"
   ; side_active
   ; side_domain = side_pindirs
   ; side_base
@@ -566,5 +586,5 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
 
 let hierarchical ?instance scope i =
   let module H = Hierarchy.In_scope (I) (O) in
-  H.hierarchical ?instance ~scope ~name:"golem_seq_core" create i
+  H.hierarchical ?instance ~scope ~name:module_name create i
 ;;

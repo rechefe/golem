@@ -106,8 +106,12 @@ jobs:
           # Sonnet for volume; after two red attempts, escalate designer/verifier to Opus. Spec
           # and harness write rules others build on, so they run on Opus throughout.
           if [ "$ROLE" = spec ] || [ "$ROLE" = harness ] || [ "$n" -ge 3 ]; then model=opus; else model=sonnet; fi
+          # Pinned versions, not the CLI's aliases, so a run uses the model the owner chose. The
+          # same two IDs are in evals.yaml, reviewer.yaml and orchestrator.yaml: keep them in step.
+          case "$model" in opus) model_id=claude-opus-5-6 ;; *) model_id=claude-sonnet-5-6 ;; esac
           echo "n=$n" >> "$GITHUB_OUTPUT"
           echo "model=$model" >> "$GITHUB_OUTPUT"
+          echo "model_id=$model_id" >> "$GITHUB_OUTPUT"
           echo "go=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -205,7 +209,7 @@ jobs:
             prevented it. Write "none" for either when nothing applies. Facts, not feelings;
             one or two sentences each.
           claude_args: >-
-            --model ${{ steps.attempt.outputs.model }}
+            --model ${{ steps.attempt.outputs.model_id }}
             --max-turns 200
             --allowedTools "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Skill"
             ${{ steps.lane.outputs.deny && format('--disallowedTools {0}', steps.lane.outputs.deny) || '' }}

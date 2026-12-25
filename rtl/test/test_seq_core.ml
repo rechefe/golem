@@ -20,6 +20,7 @@ open! Core
 open! Hardcaml
 module Seq_core = Golem.Seq_core
 module Sim = Cyclesim.With_interface (Seq_core.I) (Seq_core.O)
+module Circuit_seq_core = Circuit.With_interface (Seq_core.I) (Seq_core.O)
 
 let create_sim () =
   let scope = Scope.create ~flatten_design:true () in
@@ -700,4 +701,25 @@ let%expect_test "SEQ-RST-001/SEQ-RST-006/SEQ-EXE-001/SEQ-EXE-005: pc applies the
   done;
   printf "pc_by_edge=%s\n" (Buffer.contents hist);
   [%expect {| pc_by_edge=0,0,0,1,2,2,2,2 |}]
+;;
+
+(* SEQ-REG-002's Acceptance ("X and Y are 32 bits wide in the generated Verilog") is a
+   statement about this circuit's elaborated structure, not about behaviour at a port, so no
+   cocotb test against src/*.v's ports can check it (agents/verifier.md reads only module
+   headers there; PR #211/#213 hit the same wall for PMM-MEM-001/PMM-MEM-002, issue #231). This
+   checks it on the circuit [Seq_core.create] elaborates, the same one [make rtl] writes to
+   src/golem.v: [x] and [y] (rtl/src/seq_core.ml) are each registers named "x"/"y" and 32 bits
+   wide. *)
+let%expect_test "SEQ-REG-002: X and Y are 32 bits wide in the generated Verilog" =
+  let scope = Scope.create ~flatten_design:false () in
+  let circuit = Circuit_seq_core.create_exn ~name:Seq_core.module_name (Seq_core.create scope) in
+  let registers = Signal_graph.filter (Circuit.signal_graph circuit) ~f:Signal.Type.is_reg in
+  let width_of name =
+    List.filter registers ~f:(fun r -> List.mem (Signal.names r) name ~equal:String.equal)
+    |> List.map ~f:Signal.width
+  in
+  print_s [%sexp (width_of "x" : int list)];
+  [%expect {| (32) |}];
+  print_s [%sexp (width_of "y" : int list)];
+  [%expect {| (32) |}]
 ;;
