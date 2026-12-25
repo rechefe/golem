@@ -2,15 +2,19 @@
 #   prove: unbounded proof of every assertion (PDR, no depth limit)
 #   cover: every COVER_* is reachable, so no assertion holds vacuously
 #
-# Scope (issue #134): the reset family (SEQ-RST-001, SEQ-RST-002's stall[1] clause,
-# SEQ-RST-004, SEQ-RST-005, SEQ-RST-006's anchor) and SEQ-EXE-004's clear-edge clause, over
-# golem_seq_array -- the module that carries pin_out/pin_oe/irq_flags, TOP-LAT-001's output
-# register included (spec/seq.md, Interface, second Note). Every other SEQ-* requirement
-# either reaches no port of this module (X, Y, OSR, ISR, osc, isc, the configuration
-# registers and the synchroniser chains are internal to rtl/, closed to this lane per
-# agents/verifier.md) or is a structural claim about the generated Verilog's elaborated
-# graph rather than its ports, which is the designer's lane (see the coverage table in
-# PR #136 for the full breakdown and the issues that carry the rest).
+# Scope (issue #134, extended by #232): the reset family (SEQ-RST-001, SEQ-RST-002's
+# stall[1] clause, SEQ-RST-004, SEQ-RST-005, SEQ-RST-006's anchor, SEQ-RST-007's srst window
+# and same-edge clause), SEQ-EXE-002's non-JMP advance-by-one clause, SEQ-EXE-004's clear-edge
+# clause and its one-hot-or-zero domain (SEQ-ENC-001's "no fifth cause"), and the opcode map's
+# JMP/non-JMP PC boundary (SEQ-ENC-002) -- over golem_seq_array, the module that carries
+# pin_out/pin_oe/irq_flags, TOP-LAT-001's output register included (spec/seq.md, Interface,
+# second Note). Every other SEQ-* requirement either reaches no port of this module (X, Y,
+# OSR, ISR, osc, isc, the configuration registers and the synchroniser chains are internal to
+# rtl/, closed to this lane per agents/verifier.md), needs the full instruction-decode
+# reference-model comparison the cocotb SEQ-EXE-006 test already runs, or is a structural claim
+# about the generated Verilog's elaborated graph rather than its ports, which is the
+# designer's lane (see the coverage tables in PR #136 and the #232 PR for the full breakdown
+# and the issues that carry the rest).
 [tasks]
 prove
 cover
