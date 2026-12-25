@@ -637,12 +637,13 @@ directly or through a `let` (the value the property evaluates being the `let`'s)
 check's windows include both the firing edge and an edge after it. A sample name is its defining
 expression at the firing edge and its register from then on, so those two windows read two
 different operands. Two rows of the table reach that pair. One is the `<expr>` of `stable`, whose
-own row gives both ("5. stable ... until"). The other is a `let`, whose row is the `||` of its
-uses': one used in a `<count>` and again in the body of that same `at`, `within` or `hold` is
-evaluated from the defining expression for the count and from the register for the body. No other
-row spans the pair — a `<count>` and a `sample` expression are evaluated at the firing edge and
-nowhere else, and every remaining position reads a sample name from its register wherever it is
-evaluated, so one scope is all any of them has.
+own row gives both ("5. stable ... until"). The other is a `let` **that names a sample**, whose
+row is the `||` of its uses': one such `let` used in a `<count>` and again in the body of that
+same `at`, `within` or `hold` is evaluated from the defining expression for the count and from
+the register for the body. A `let` over no sample has one value everywhere and one scope. No
+other row spans the pair — a `<count>` and a `sample` expression are evaluated at the firing
+edge and nowhere else, and every remaining position reads a sample name from its register
+wherever it is evaluated, so one scope is all any of them has.
 
 A partial operator in either of those two positions therefore owes **one** check with two
 conditions. Not two checks: that would number one operator as two sites and shift every later
