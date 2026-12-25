@@ -1,0 +1,19 @@
+# golem_pmm (spec/pmm.md, PMM-*) standalone RTL tests, issue #191: a second cocotb run, its
+# own toplevel and build directory, folded into the combined `results.xml` the root Makefile's
+# `sim` target checks -- see `Makefile`'s default goal and `merge_junit.py`.
+#
+# RTL only: `golem_pmm` is not yet instantiated by `tt_um_rechefe_golem`, so there is no
+# gate-level netlist of it to simulate.
+
+SIM ?= icarus
+FST ?= -fst
+TOPLEVEL_LANG ?= verilog
+SRC_DIR = $(PWD)/../src
+
+SIM_BUILD = sim_build/pmm
+VERILOG_SOURCES = $(SRC_DIR)/golem.v $(PWD)/tb_pmm.v
+TOPLEVEL = tb_pmm
+
+COCOTB_TEST_MODULES = test_pmm_rtl
+
+include $(shell cocotb-config --makefiles)/Makefile.sim
