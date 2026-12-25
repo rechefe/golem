@@ -234,8 +234,8 @@ flowchart TD
     n -->|yes| stuck["label status:stuck, stop; the orchestrator decides"]
     n -->|no| post["comment: Attempt N/3 with the run URL"]
     post --> model{"which model?"}
-    model -->|"spec, or 3rd attempt"| opus["Opus"]
-    model -->|otherwise| sonnet["Sonnet"]
+    model -->|"spec, or 3rd attempt"| opus["Opus 5.6"]
+    model -->|otherwise| sonnet["Sonnet 5.6"]
     opus --> tools
     sonnet --> tools
     tools["apply lane read restrictions"] --> run["run Claude on the issue"]
