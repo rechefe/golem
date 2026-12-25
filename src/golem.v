@@ -23265,6 +23265,1218 @@ module golem_pmm (
     assign instr_s3 = instr_s3_0;
 
 endmodule
+module golem_fif (
+    rx_data_s3,
+    rx_data_s2,
+    rx_data_s1,
+    rx_data_s0,
+    fifo_err_clr_s3,
+    fifo_err_clr_s2,
+    fifo_err_clr_s1,
+    fifo_err_clr_s0,
+    stall_s3,
+    stall_s2,
+    stall_s1,
+    stall_s0,
+    run_s3,
+    run_s2,
+    run_s1,
+    run_s0,
+    host_rx_pop_s3,
+    rx_push_s3,
+    host_rx_pop_s2,
+    rx_push_s2,
+    host_rx_pop_s1,
+    rx_push_s1,
+    host_rx_pop_s0,
+    rx_push_s0,
+    tx_pop_s3,
+    host_tx_push_s3,
+    tx_pop_s2,
+    host_tx_push_s2,
+    tx_pop_s1,
+    host_tx_push_s1,
+    host_tx_data,
+    clear,
+    clock,
+    tx_pop_s0,
+    host_tx_push_s0,
+    tx_data_s0,
+    tx_data_s1,
+    tx_data_s2,
+    tx_data_s3,
+    tx_empty_s0,
+    tx_empty_s1,
+    tx_empty_s2,
+    tx_empty_s3,
+    rx_full_s0,
+    rx_full_s1,
+    rx_full_s2,
+    rx_full_s3,
+    parked_s0,
+    parked_s1,
+    parked_s2,
+    parked_s3,
+    stalled_s0,
+    stalled_s1,
+    stalled_s2,
+    stalled_s3,
+    stall_cause_s0,
+    stall_cause_s1,
+    stall_cause_s2,
+    stall_cause_s3,
+    tx_level_s0,
+    tx_level_s1,
+    tx_level_s2,
+    tx_level_s3,
+    rx_level_s0,
+    rx_level_s1,
+    rx_level_s2,
+    rx_level_s3,
+    fifo_err_s0,
+    fifo_err_s1,
+    fifo_err_s2,
+    fifo_err_s3,
+    host_rx_data_s0,
+    host_rx_data_s1,
+    host_rx_data_s2,
+    host_rx_data_s3
+);
+
+    input [31:0] rx_data_s3;
+    input [31:0] rx_data_s2;
+    input [31:0] rx_data_s1;
+    input [31:0] rx_data_s0;
+    input [3:0] fifo_err_clr_s3;
+    input [3:0] fifo_err_clr_s2;
+    input [3:0] fifo_err_clr_s1;
+    input [3:0] fifo_err_clr_s0;
+    input [3:0] stall_s3;
+    input [3:0] stall_s2;
+    input [3:0] stall_s1;
+    input [3:0] stall_s0;
+    input run_s3;
+    input run_s2;
+    input run_s1;
+    input run_s0;
+    input host_rx_pop_s3;
+    input rx_push_s3;
+    input host_rx_pop_s2;
+    input rx_push_s2;
+    input host_rx_pop_s1;
+    input rx_push_s1;
+    input host_rx_pop_s0;
+    input rx_push_s0;
+    input tx_pop_s3;
+    input host_tx_push_s3;
+    input tx_pop_s2;
+    input host_tx_push_s2;
+    input tx_pop_s1;
+    input host_tx_push_s1;
+    input [31:0] host_tx_data;
+    input clear;
+    input clock;
+    input tx_pop_s0;
+    input host_tx_push_s0;
+    output [31:0] tx_data_s0;
+    output [31:0] tx_data_s1;
+    output [31:0] tx_data_s2;
+    output [31:0] tx_data_s3;
+    output tx_empty_s0;
+    output tx_empty_s1;
+    output tx_empty_s2;
+    output tx_empty_s3;
+    output rx_full_s0;
+    output rx_full_s1;
+    output rx_full_s2;
+    output rx_full_s3;
+    output parked_s0;
+    output parked_s1;
+    output parked_s2;
+    output parked_s3;
+    output stalled_s0;
+    output stalled_s1;
+    output stalled_s2;
+    output stalled_s3;
+    output [3:0] stall_cause_s0;
+    output [3:0] stall_cause_s1;
+    output [3:0] stall_cause_s2;
+    output [3:0] stall_cause_s3;
+    output [3:0] tx_level_s0;
+    output [3:0] tx_level_s1;
+    output [3:0] tx_level_s2;
+    output [3:0] tx_level_s3;
+    output [3:0] rx_level_s0;
+    output [3:0] rx_level_s1;
+    output [3:0] rx_level_s2;
+    output [3:0] rx_level_s3;
+    output [3:0] fifo_err_s0;
+    output [3:0] fifo_err_s1;
+    output [3:0] fifo_err_s2;
+    output [3:0] fifo_err_s3;
+    output [31:0] host_rx_data_s0;
+    output [31:0] host_rx_data_s1;
+    output [31:0] host_rx_data_s2;
+    output [31:0] host_rx_data_s3;
+
+    wire [31:0] _198;
+    wire [31:0] _2;
+    wire [2:0] _166;
+    wire _167;
+    wire _168;
+    wire [31:0] _169;
+    reg [31:0] _173;
+    wire [31:0] rx3_word3;
+    wire [31:0] _177;
+    wire [2:0] _174;
+    wire _175;
+    wire _176;
+    wire [31:0] _178;
+    reg [31:0] _181;
+    wire [31:0] rx3_word2;
+    wire [31:0] _185;
+    wire [2:0] _182;
+    wire _183;
+    wire _184;
+    wire [31:0] _186;
+    reg [31:0] _189;
+    wire [31:0] rx3_word1;
+    wire [31:0] _193;
+    wire [2:0] _190;
+    wire [2:0] _164;
+    wire [2:0] _165;
+    wire _191;
+    wire _192;
+    wire [31:0] _194;
+    reg [31:0] _197;
+    wire [31:0] rx3_word0;
+    wire [31:0] _199;
+    wire [31:0] _9;
+    wire _212;
+    wire _213;
+    wire [31:0] _214;
+    reg [31:0] _217;
+    wire [31:0] rx2_word3;
+    wire [31:0] _221;
+    wire _219;
+    wire _220;
+    wire [31:0] _222;
+    reg [31:0] _225;
+    wire [31:0] rx2_word2;
+    wire [31:0] _229;
+    wire _227;
+    wire _228;
+    wire [31:0] _230;
+    reg [31:0] _233;
+    wire [31:0] rx2_word1;
+    wire [31:0] _237;
+    wire [2:0] _209;
+    wire [2:0] _210;
+    wire _235;
+    wire _236;
+    wire [31:0] _238;
+    reg [31:0] _241;
+    wire [31:0] rx2_word0;
+    wire [31:0] _243;
+    wire [31:0] _16;
+    wire _256;
+    wire _257;
+    wire [31:0] _258;
+    reg [31:0] _261;
+    wire [31:0] rx1_word3;
+    wire [31:0] _265;
+    wire _263;
+    wire _264;
+    wire [31:0] _266;
+    reg [31:0] _269;
+    wire [31:0] rx1_word2;
+    wire [31:0] _273;
+    wire _271;
+    wire _272;
+    wire [31:0] _274;
+    reg [31:0] _277;
+    wire [31:0] rx1_word1;
+    wire [31:0] _281;
+    wire [2:0] _253;
+    wire [2:0] _254;
+    wire _279;
+    wire _280;
+    wire [31:0] _282;
+    reg [31:0] _285;
+    wire [31:0] rx1_word0;
+    wire [31:0] _287;
+    wire [31:0] _23;
+    wire _300;
+    wire _301;
+    wire [31:0] _302;
+    reg [31:0] _305;
+    wire [31:0] rx0_word3;
+    wire [31:0] _309;
+    wire _307;
+    wire _308;
+    wire [31:0] _310;
+    reg [31:0] _313;
+    wire [31:0] rx0_word2;
+    wire [31:0] _317;
+    wire _315;
+    wire _316;
+    wire [31:0] _318;
+    reg [31:0] _321;
+    wire [31:0] rx0_word1;
+    wire [31:0] _325;
+    wire [2:0] _297;
+    wire [2:0] _298;
+    wire _323;
+    wire _324;
+    wire [31:0] _326;
+    reg [31:0] _329;
+    wire [31:0] rx0_word0;
+    wire [31:0] _331;
+    wire [3:0] _342;
+    wire [3:0] _30;
+    wire [3:0] _344;
+    wire [3:0] _345;
+    wire _339;
+    wire _336;
+    wire _333;
+    wire _332;
+    wire [3:0] _340;
+    wire [3:0] _346;
+    wire [3:0] _31;
+    reg [3:0] fifo_err3;
+    wire [3:0] _34;
+    wire [3:0] _359;
+    wire [3:0] _360;
+    wire _354;
+    wire _351;
+    wire _348;
+    wire _347;
+    wire [3:0] _355;
+    wire [3:0] _361;
+    wire [3:0] _35;
+    reg [3:0] fifo_err2;
+    wire [3:0] _38;
+    wire [3:0] _374;
+    wire [3:0] _375;
+    wire _369;
+    wire _366;
+    wire _363;
+    wire _362;
+    wire [3:0] _370;
+    wire [3:0] _376;
+    wire [3:0] _39;
+    reg [3:0] fifo_err1;
+    wire [3:0] _42;
+    wire [3:0] _389;
+    wire [3:0] _390;
+    wire _384;
+    wire _381;
+    wire _378;
+    wire _377;
+    wire [3:0] _385;
+    wire [3:0] _391;
+    wire [3:0] _43;
+    reg [3:0] fifo_err0;
+    wire [3:0] _393;
+    wire [3:0] _394;
+    wire [3:0] _395;
+    wire [3:0] _396;
+    wire [3:0] _397;
+    wire [3:0] _398;
+    wire [3:0] _399;
+    wire gnd;
+    wire [3:0] _400;
+    wire _406;
+    wire _404;
+    wire _402;
+    wire [3:0] _58;
+    wire _401;
+    wire _403;
+    wire _405;
+    wire _407;
+    wire _413;
+    wire _411;
+    wire _409;
+    wire [3:0] _61;
+    wire _408;
+    wire _410;
+    wire _412;
+    wire _414;
+    wire _420;
+    wire _418;
+    wire _416;
+    wire [3:0] _64;
+    wire _415;
+    wire _417;
+    wire _419;
+    wire _421;
+    wire _427;
+    wire _425;
+    wire _423;
+    wire [3:0] _67;
+    wire _422;
+    wire _424;
+    wire _426;
+    wire _428;
+    wire _70;
+    wire _429;
+    wire _73;
+    wire _430;
+    wire _76;
+    wire _431;
+    wire _79;
+    wire _432;
+    wire [2:0] _155;
+    wire [2:0] _437;
+    wire [2:0] _435;
+    wire [2:0] _438;
+    wire _160;
+    wire _161;
+    wire _82;
+    wire _162;
+    wire _157;
+    wire _84;
+    wire _158;
+    wire _433;
+    wire [2:0] _439;
+    reg [2:0] _442;
+    wire [2:0] rx3_level;
+    wire _156;
+    wire [2:0] _447;
+    wire [2:0] _445;
+    wire [2:0] _448;
+    wire _205;
+    wire _206;
+    wire _88;
+    wire _207;
+    wire _202;
+    wire _90;
+    wire _203;
+    wire _443;
+    wire [2:0] _449;
+    reg [2:0] _452;
+    wire [2:0] rx2_level;
+    wire _201;
+    wire [2:0] _457;
+    wire [2:0] _455;
+    wire [2:0] _458;
+    wire _249;
+    wire _250;
+    wire _94;
+    wire _251;
+    wire _246;
+    wire _96;
+    wire _247;
+    wire _453;
+    wire [2:0] _459;
+    reg [2:0] _462;
+    wire [2:0] rx1_level;
+    wire _245;
+    wire [2:0] _467;
+    wire [2:0] _465;
+    wire [2:0] _468;
+    wire _293;
+    wire _294;
+    wire _100;
+    wire _295;
+    wire _290;
+    wire _102;
+    wire _291;
+    wire _463;
+    wire [2:0] _469;
+    reg [2:0] _472;
+    wire [2:0] rx0_level;
+    wire _289;
+    wire _481;
+    wire _482;
+    wire [31:0] _483;
+    reg [31:0] _486;
+    wire [31:0] tx3_word3;
+    wire [31:0] _490;
+    wire _488;
+    wire _489;
+    wire [31:0] _491;
+    reg [31:0] _494;
+    wire [31:0] tx3_word2;
+    wire [31:0] _498;
+    wire _496;
+    wire _497;
+    wire [31:0] _499;
+    reg [31:0] _502;
+    wire [31:0] tx3_word1;
+    wire [31:0] _506;
+    wire [2:0] _478;
+    wire [2:0] _479;
+    wire _504;
+    wire _505;
+    wire [31:0] _507;
+    reg [31:0] _510;
+    wire [31:0] tx3_word0;
+    wire [2:0] _515;
+    wire [2:0] _513;
+    wire [2:0] _516;
+    wire _475;
+    wire _114;
+    wire _476;
+    wire _338;
+    wire _473;
+    wire _116;
+    wire _474;
+    wire _511;
+    wire [2:0] _517;
+    reg [2:0] _520;
+    wire [2:0] tx3_level;
+    wire _335;
+    wire [31:0] _522;
+    wire _531;
+    wire _532;
+    wire [31:0] _533;
+    reg [31:0] _536;
+    wire [31:0] tx2_word3;
+    wire [31:0] _540;
+    wire _538;
+    wire _539;
+    wire [31:0] _541;
+    reg [31:0] _544;
+    wire [31:0] tx2_word2;
+    wire [31:0] _548;
+    wire _546;
+    wire _547;
+    wire [31:0] _549;
+    reg [31:0] _552;
+    wire [31:0] tx2_word1;
+    wire [31:0] _556;
+    wire [2:0] _528;
+    wire [2:0] _529;
+    wire _554;
+    wire _555;
+    wire [31:0] _557;
+    reg [31:0] _560;
+    wire [31:0] tx2_word0;
+    wire [2:0] _565;
+    wire [2:0] _563;
+    wire [2:0] _566;
+    wire _525;
+    wire _124;
+    wire _526;
+    wire _353;
+    wire _523;
+    wire _126;
+    wire _524;
+    wire _561;
+    wire [2:0] _567;
+    reg [2:0] _570;
+    wire [2:0] tx2_level;
+    wire _350;
+    wire [31:0] _572;
+    wire _581;
+    wire _582;
+    wire [31:0] _583;
+    reg [31:0] _586;
+    wire [31:0] tx1_word3;
+    wire [31:0] _590;
+    wire _588;
+    wire _589;
+    wire [31:0] _591;
+    reg [31:0] _594;
+    wire [31:0] tx1_word2;
+    wire [31:0] _598;
+    wire _596;
+    wire _597;
+    wire [31:0] _599;
+    reg [31:0] _602;
+    wire [31:0] tx1_word1;
+    wire [31:0] _606;
+    wire [2:0] _578;
+    wire [2:0] _579;
+    wire _604;
+    wire _605;
+    wire [31:0] _607;
+    reg [31:0] _610;
+    wire [31:0] tx1_word0;
+    wire [2:0] _615;
+    wire [2:0] _613;
+    wire [2:0] _616;
+    wire _575;
+    wire _134;
+    wire _576;
+    wire _368;
+    wire _573;
+    wire _136;
+    wire _574;
+    wire _611;
+    wire [2:0] _617;
+    reg [2:0] _620;
+    wire [2:0] tx1_level;
+    wire _365;
+    wire [31:0] _622;
+    wire [31:0] _140;
+    wire _631;
+    wire _632;
+    wire [31:0] _633;
+    reg [31:0] _636;
+    wire [31:0] tx0_word3;
+    wire [31:0] _640;
+    wire _638;
+    wire _639;
+    wire [31:0] _641;
+    reg [31:0] _644;
+    wire [31:0] tx0_word2;
+    wire [31:0] _648;
+    wire _646;
+    wire _647;
+    wire [31:0] _649;
+    reg [31:0] _652;
+    wire [31:0] tx0_word1;
+    wire [31:0] _656;
+    wire [2:0] _628;
+    wire [2:0] _629;
+    wire _654;
+    wire _655;
+    wire [31:0] _657;
+    reg [31:0] _660;
+    wire [31:0] tx0_word0;
+    wire vdd;
+    wire _146;
+    wire _148;
+    wire [2:0] _665;
+    wire [2:0] _663;
+    wire [2:0] _666;
+    wire _625;
+    wire _150;
+    wire _626;
+    wire _383;
+    wire _623;
+    wire _152;
+    wire _624;
+    wire _661;
+    wire [2:0] _667;
+    reg [2:0] _670;
+    wire [2:0] tx0_level;
+    wire _380;
+    wire [31:0] _672;
+    assign _198 = 32'b00000000000000000000000000000000;
+    assign _2 = rx_data_s3;
+    assign _166 = 3'b011;
+    assign _167 = _165 == _166;
+    assign _168 = _158 & _167;
+    assign _169 = _168 ? _2 : rx3_word3;
+    always @(posedge _148) begin
+        _173 <= _169;
+    end
+    assign rx3_word3 = _173;
+    assign _177 = _162 ? rx3_word3 : rx3_word2;
+    assign _174 = 3'b010;
+    assign _175 = _165 == _174;
+    assign _176 = _158 & _175;
+    assign _178 = _176 ? _2 : _177;
+    always @(posedge _148) begin
+        _181 <= _178;
+    end
+    assign rx3_word2 = _181;
+    assign _185 = _162 ? rx3_word2 : rx3_word1;
+    assign _182 = 3'b001;
+    assign _183 = _165 == _182;
+    assign _184 = _158 & _183;
+    assign _186 = _184 ? _2 : _185;
+    always @(posedge _148) begin
+        _189 <= _186;
+    end
+    assign rx3_word1 = _189;
+    assign _193 = _162 ? rx3_word1 : rx3_word0;
+    assign _190 = 3'b000;
+    assign _164 = rx3_level - _182;
+    assign _165 = _162 ? _164 : rx3_level;
+    assign _191 = _165 == _190;
+    assign _192 = _158 & _191;
+    assign _194 = _192 ? _2 : _193;
+    always @(posedge _148) begin
+        _197 <= _194;
+    end
+    assign rx3_word0 = _197;
+    assign _199 = _160 ? _198 : rx3_word0;
+    assign _9 = rx_data_s2;
+    assign _212 = _210 == _166;
+    assign _213 = _203 & _212;
+    assign _214 = _213 ? _9 : rx2_word3;
+    always @(posedge _148) begin
+        _217 <= _214;
+    end
+    assign rx2_word3 = _217;
+    assign _221 = _207 ? rx2_word3 : rx2_word2;
+    assign _219 = _210 == _174;
+    assign _220 = _203 & _219;
+    assign _222 = _220 ? _9 : _221;
+    always @(posedge _148) begin
+        _225 <= _222;
+    end
+    assign rx2_word2 = _225;
+    assign _229 = _207 ? rx2_word2 : rx2_word1;
+    assign _227 = _210 == _182;
+    assign _228 = _203 & _227;
+    assign _230 = _228 ? _9 : _229;
+    always @(posedge _148) begin
+        _233 <= _230;
+    end
+    assign rx2_word1 = _233;
+    assign _237 = _207 ? rx2_word1 : rx2_word0;
+    assign _209 = rx2_level - _182;
+    assign _210 = _207 ? _209 : rx2_level;
+    assign _235 = _210 == _190;
+    assign _236 = _203 & _235;
+    assign _238 = _236 ? _9 : _237;
+    always @(posedge _148) begin
+        _241 <= _238;
+    end
+    assign rx2_word0 = _241;
+    assign _243 = _205 ? _198 : rx2_word0;
+    assign _16 = rx_data_s1;
+    assign _256 = _254 == _166;
+    assign _257 = _247 & _256;
+    assign _258 = _257 ? _16 : rx1_word3;
+    always @(posedge _148) begin
+        _261 <= _258;
+    end
+    assign rx1_word3 = _261;
+    assign _265 = _251 ? rx1_word3 : rx1_word2;
+    assign _263 = _254 == _174;
+    assign _264 = _247 & _263;
+    assign _266 = _264 ? _16 : _265;
+    always @(posedge _148) begin
+        _269 <= _266;
+    end
+    assign rx1_word2 = _269;
+    assign _273 = _251 ? rx1_word2 : rx1_word1;
+    assign _271 = _254 == _182;
+    assign _272 = _247 & _271;
+    assign _274 = _272 ? _16 : _273;
+    always @(posedge _148) begin
+        _277 <= _274;
+    end
+    assign rx1_word1 = _277;
+    assign _281 = _251 ? rx1_word1 : rx1_word0;
+    assign _253 = rx1_level - _182;
+    assign _254 = _251 ? _253 : rx1_level;
+    assign _279 = _254 == _190;
+    assign _280 = _247 & _279;
+    assign _282 = _280 ? _16 : _281;
+    always @(posedge _148) begin
+        _285 <= _282;
+    end
+    assign rx1_word0 = _285;
+    assign _287 = _249 ? _198 : rx1_word0;
+    assign _23 = rx_data_s0;
+    assign _300 = _298 == _166;
+    assign _301 = _291 & _300;
+    assign _302 = _301 ? _23 : rx0_word3;
+    always @(posedge _148) begin
+        _305 <= _302;
+    end
+    assign rx0_word3 = _305;
+    assign _309 = _295 ? rx0_word3 : rx0_word2;
+    assign _307 = _298 == _174;
+    assign _308 = _291 & _307;
+    assign _310 = _308 ? _23 : _309;
+    always @(posedge _148) begin
+        _313 <= _310;
+    end
+    assign rx0_word2 = _313;
+    assign _317 = _295 ? rx0_word2 : rx0_word1;
+    assign _315 = _298 == _182;
+    assign _316 = _291 & _315;
+    assign _318 = _316 ? _23 : _317;
+    always @(posedge _148) begin
+        _321 <= _318;
+    end
+    assign rx0_word1 = _321;
+    assign _325 = _295 ? rx0_word1 : rx0_word0;
+    assign _297 = rx0_level - _182;
+    assign _298 = _295 ? _297 : rx0_level;
+    assign _323 = _298 == _190;
+    assign _324 = _291 & _323;
+    assign _326 = _324 ? _23 : _325;
+    always @(posedge _148) begin
+        _329 <= _326;
+    end
+    assign rx0_word0 = _329;
+    assign _331 = _293 ? _198 : rx0_word0;
+    assign _342 = 4'b0000;
+    assign _30 = fifo_err_clr_s3;
+    assign _344 = ~ _30;
+    assign _345 = fifo_err3 & _344;
+    assign _339 = _116 & _338;
+    assign _336 = _114 & _335;
+    assign _333 = _84 & _156;
+    assign _332 = _82 & _160;
+    assign _340 = { _332,
+                    _333,
+                    _336,
+                    _339 };
+    assign _346 = _340 | _345;
+    assign _31 = _346;
+    always @(posedge _148) begin
+        if (_146)
+            fifo_err3 <= _342;
+        else
+            fifo_err3 <= _31;
+    end
+    assign _34 = fifo_err_clr_s2;
+    assign _359 = ~ _34;
+    assign _360 = fifo_err2 & _359;
+    assign _354 = _126 & _353;
+    assign _351 = _124 & _350;
+    assign _348 = _90 & _201;
+    assign _347 = _88 & _205;
+    assign _355 = { _347,
+                    _348,
+                    _351,
+                    _354 };
+    assign _361 = _355 | _360;
+    assign _35 = _361;
+    always @(posedge _148) begin
+        if (_146)
+            fifo_err2 <= _342;
+        else
+            fifo_err2 <= _35;
+    end
+    assign _38 = fifo_err_clr_s1;
+    assign _374 = ~ _38;
+    assign _375 = fifo_err1 & _374;
+    assign _369 = _136 & _368;
+    assign _366 = _134 & _365;
+    assign _363 = _96 & _245;
+    assign _362 = _94 & _249;
+    assign _370 = { _362,
+                    _363,
+                    _366,
+                    _369 };
+    assign _376 = _370 | _375;
+    assign _39 = _376;
+    always @(posedge _148) begin
+        if (_146)
+            fifo_err1 <= _342;
+        else
+            fifo_err1 <= _39;
+    end
+    assign _42 = fifo_err_clr_s0;
+    assign _389 = ~ _42;
+    assign _390 = fifo_err0 & _389;
+    assign _384 = _152 & _383;
+    assign _381 = _150 & _380;
+    assign _378 = _102 & _289;
+    assign _377 = _100 & _293;
+    assign _385 = { _377,
+                    _378,
+                    _381,
+                    _384 };
+    assign _391 = _385 | _390;
+    assign _43 = _391;
+    always @(posedge _148) begin
+        if (_146)
+            fifo_err0 <= _342;
+        else
+            fifo_err0 <= _43;
+    end
+    assign _393 = { gnd,
+                    rx3_level };
+    assign _394 = { gnd,
+                    rx2_level };
+    assign _395 = { gnd,
+                    rx1_level };
+    assign _396 = { gnd,
+                    rx0_level };
+    assign _397 = { gnd,
+                    tx3_level };
+    assign _398 = { gnd,
+                    tx2_level };
+    assign _399 = { gnd,
+                    tx1_level };
+    assign gnd = 1'b0;
+    assign _400 = { gnd,
+                    tx0_level };
+    assign _406 = _58[0:0];
+    assign _404 = _58[1:1];
+    assign _402 = _58[2:2];
+    assign _58 = stall_s3;
+    assign _401 = _58[3:3];
+    assign _403 = _401 | _402;
+    assign _405 = _403 | _404;
+    assign _407 = _405 | _406;
+    assign _413 = _61[0:0];
+    assign _411 = _61[1:1];
+    assign _409 = _61[2:2];
+    assign _61 = stall_s2;
+    assign _408 = _61[3:3];
+    assign _410 = _408 | _409;
+    assign _412 = _410 | _411;
+    assign _414 = _412 | _413;
+    assign _420 = _64[0:0];
+    assign _418 = _64[1:1];
+    assign _416 = _64[2:2];
+    assign _64 = stall_s1;
+    assign _415 = _64[3:3];
+    assign _417 = _415 | _416;
+    assign _419 = _417 | _418;
+    assign _421 = _419 | _420;
+    assign _427 = _67[0:0];
+    assign _425 = _67[1:1];
+    assign _423 = _67[2:2];
+    assign _67 = stall_s0;
+    assign _422 = _67[3:3];
+    assign _424 = _422 | _423;
+    assign _426 = _424 | _425;
+    assign _428 = _426 | _427;
+    assign _70 = run_s3;
+    assign _429 = ~ _70;
+    assign _73 = run_s2;
+    assign _430 = ~ _73;
+    assign _76 = run_s1;
+    assign _431 = ~ _76;
+    assign _79 = run_s0;
+    assign _432 = ~ _79;
+    assign _155 = 3'b100;
+    assign _437 = rx3_level + _182;
+    assign _435 = rx3_level - _182;
+    assign _438 = _158 ? _437 : _435;
+    assign _160 = rx3_level == _190;
+    assign _161 = ~ _160;
+    assign _82 = host_rx_pop_s3;
+    assign _162 = _82 & _161;
+    assign _157 = ~ _156;
+    assign _84 = rx_push_s3;
+    assign _158 = _84 & _157;
+    assign _433 = _158 ^ _162;
+    assign _439 = _433 ? _438 : rx3_level;
+    always @(posedge _148) begin
+        if (_146)
+            _442 <= _190;
+        else
+            _442 <= _439;
+    end
+    assign rx3_level = _442;
+    assign _156 = rx3_level == _155;
+    assign _447 = rx2_level + _182;
+    assign _445 = rx2_level - _182;
+    assign _448 = _203 ? _447 : _445;
+    assign _205 = rx2_level == _190;
+    assign _206 = ~ _205;
+    assign _88 = host_rx_pop_s2;
+    assign _207 = _88 & _206;
+    assign _202 = ~ _201;
+    assign _90 = rx_push_s2;
+    assign _203 = _90 & _202;
+    assign _443 = _203 ^ _207;
+    assign _449 = _443 ? _448 : rx2_level;
+    always @(posedge _148) begin
+        if (_146)
+            _452 <= _190;
+        else
+            _452 <= _449;
+    end
+    assign rx2_level = _452;
+    assign _201 = rx2_level == _155;
+    assign _457 = rx1_level + _182;
+    assign _455 = rx1_level - _182;
+    assign _458 = _247 ? _457 : _455;
+    assign _249 = rx1_level == _190;
+    assign _250 = ~ _249;
+    assign _94 = host_rx_pop_s1;
+    assign _251 = _94 & _250;
+    assign _246 = ~ _245;
+    assign _96 = rx_push_s1;
+    assign _247 = _96 & _246;
+    assign _453 = _247 ^ _251;
+    assign _459 = _453 ? _458 : rx1_level;
+    always @(posedge _148) begin
+        if (_146)
+            _462 <= _190;
+        else
+            _462 <= _459;
+    end
+    assign rx1_level = _462;
+    assign _245 = rx1_level == _155;
+    assign _467 = rx0_level + _182;
+    assign _465 = rx0_level - _182;
+    assign _468 = _291 ? _467 : _465;
+    assign _293 = rx0_level == _190;
+    assign _294 = ~ _293;
+    assign _100 = host_rx_pop_s0;
+    assign _295 = _100 & _294;
+    assign _290 = ~ _289;
+    assign _102 = rx_push_s0;
+    assign _291 = _102 & _290;
+    assign _463 = _291 ^ _295;
+    assign _469 = _463 ? _468 : rx0_level;
+    always @(posedge _148) begin
+        if (_146)
+            _472 <= _190;
+        else
+            _472 <= _469;
+    end
+    assign rx0_level = _472;
+    assign _289 = rx0_level == _155;
+    assign _481 = _479 == _166;
+    assign _482 = _474 & _481;
+    assign _483 = _482 ? _140 : tx3_word3;
+    always @(posedge _148) begin
+        _486 <= _483;
+    end
+    assign tx3_word3 = _486;
+    assign _490 = _476 ? tx3_word3 : tx3_word2;
+    assign _488 = _479 == _174;
+    assign _489 = _474 & _488;
+    assign _491 = _489 ? _140 : _490;
+    always @(posedge _148) begin
+        _494 <= _491;
+    end
+    assign tx3_word2 = _494;
+    assign _498 = _476 ? tx3_word2 : tx3_word1;
+    assign _496 = _479 == _182;
+    assign _497 = _474 & _496;
+    assign _499 = _497 ? _140 : _498;
+    always @(posedge _148) begin
+        _502 <= _499;
+    end
+    assign tx3_word1 = _502;
+    assign _506 = _476 ? tx3_word1 : tx3_word0;
+    assign _478 = tx3_level - _182;
+    assign _479 = _476 ? _478 : tx3_level;
+    assign _504 = _479 == _190;
+    assign _505 = _474 & _504;
+    assign _507 = _505 ? _140 : _506;
+    always @(posedge _148) begin
+        _510 <= _507;
+    end
+    assign tx3_word0 = _510;
+    assign _515 = tx3_level + _182;
+    assign _513 = tx3_level - _182;
+    assign _516 = _474 ? _515 : _513;
+    assign _475 = ~ _335;
+    assign _114 = tx_pop_s3;
+    assign _476 = _114 & _475;
+    assign _338 = tx3_level == _155;
+    assign _473 = ~ _338;
+    assign _116 = host_tx_push_s3;
+    assign _474 = _116 & _473;
+    assign _511 = _474 ^ _476;
+    assign _517 = _511 ? _516 : tx3_level;
+    always @(posedge _148) begin
+        if (_146)
+            _520 <= _190;
+        else
+            _520 <= _517;
+    end
+    assign tx3_level = _520;
+    assign _335 = tx3_level == _190;
+    assign _522 = _335 ? _198 : tx3_word0;
+    assign _531 = _529 == _166;
+    assign _532 = _524 & _531;
+    assign _533 = _532 ? _140 : tx2_word3;
+    always @(posedge _148) begin
+        _536 <= _533;
+    end
+    assign tx2_word3 = _536;
+    assign _540 = _526 ? tx2_word3 : tx2_word2;
+    assign _538 = _529 == _174;
+    assign _539 = _524 & _538;
+    assign _541 = _539 ? _140 : _540;
+    always @(posedge _148) begin
+        _544 <= _541;
+    end
+    assign tx2_word2 = _544;
+    assign _548 = _526 ? tx2_word2 : tx2_word1;
+    assign _546 = _529 == _182;
+    assign _547 = _524 & _546;
+    assign _549 = _547 ? _140 : _548;
+    always @(posedge _148) begin
+        _552 <= _549;
+    end
+    assign tx2_word1 = _552;
+    assign _556 = _526 ? tx2_word1 : tx2_word0;
+    assign _528 = tx2_level - _182;
+    assign _529 = _526 ? _528 : tx2_level;
+    assign _554 = _529 == _190;
+    assign _555 = _524 & _554;
+    assign _557 = _555 ? _140 : _556;
+    always @(posedge _148) begin
+        _560 <= _557;
+    end
+    assign tx2_word0 = _560;
+    assign _565 = tx2_level + _182;
+    assign _563 = tx2_level - _182;
+    assign _566 = _524 ? _565 : _563;
+    assign _525 = ~ _350;
+    assign _124 = tx_pop_s2;
+    assign _526 = _124 & _525;
+    assign _353 = tx2_level == _155;
+    assign _523 = ~ _353;
+    assign _126 = host_tx_push_s2;
+    assign _524 = _126 & _523;
+    assign _561 = _524 ^ _526;
+    assign _567 = _561 ? _566 : tx2_level;
+    always @(posedge _148) begin
+        if (_146)
+            _570 <= _190;
+        else
+            _570 <= _567;
+    end
+    assign tx2_level = _570;
+    assign _350 = tx2_level == _190;
+    assign _572 = _350 ? _198 : tx2_word0;
+    assign _581 = _579 == _166;
+    assign _582 = _574 & _581;
+    assign _583 = _582 ? _140 : tx1_word3;
+    always @(posedge _148) begin
+        _586 <= _583;
+    end
+    assign tx1_word3 = _586;
+    assign _590 = _576 ? tx1_word3 : tx1_word2;
+    assign _588 = _579 == _174;
+    assign _589 = _574 & _588;
+    assign _591 = _589 ? _140 : _590;
+    always @(posedge _148) begin
+        _594 <= _591;
+    end
+    assign tx1_word2 = _594;
+    assign _598 = _576 ? tx1_word2 : tx1_word1;
+    assign _596 = _579 == _182;
+    assign _597 = _574 & _596;
+    assign _599 = _597 ? _140 : _598;
+    always @(posedge _148) begin
+        _602 <= _599;
+    end
+    assign tx1_word1 = _602;
+    assign _606 = _576 ? tx1_word1 : tx1_word0;
+    assign _578 = tx1_level - _182;
+    assign _579 = _576 ? _578 : tx1_level;
+    assign _604 = _579 == _190;
+    assign _605 = _574 & _604;
+    assign _607 = _605 ? _140 : _606;
+    always @(posedge _148) begin
+        _610 <= _607;
+    end
+    assign tx1_word0 = _610;
+    assign _615 = tx1_level + _182;
+    assign _613 = tx1_level - _182;
+    assign _616 = _574 ? _615 : _613;
+    assign _575 = ~ _365;
+    assign _134 = tx_pop_s1;
+    assign _576 = _134 & _575;
+    assign _368 = tx1_level == _155;
+    assign _573 = ~ _368;
+    assign _136 = host_tx_push_s1;
+    assign _574 = _136 & _573;
+    assign _611 = _574 ^ _576;
+    assign _617 = _611 ? _616 : tx1_level;
+    always @(posedge _148) begin
+        if (_146)
+            _620 <= _190;
+        else
+            _620 <= _617;
+    end
+    assign tx1_level = _620;
+    assign _365 = tx1_level == _190;
+    assign _622 = _365 ? _198 : tx1_word0;
+    assign _140 = host_tx_data;
+    assign _631 = _629 == _166;
+    assign _632 = _624 & _631;
+    assign _633 = _632 ? _140 : tx0_word3;
+    always @(posedge _148) begin
+        _636 <= _633;
+    end
+    assign tx0_word3 = _636;
+    assign _640 = _626 ? tx0_word3 : tx0_word2;
+    assign _638 = _629 == _174;
+    assign _639 = _624 & _638;
+    assign _641 = _639 ? _140 : _640;
+    always @(posedge _148) begin
+        _644 <= _641;
+    end
+    assign tx0_word2 = _644;
+    assign _648 = _626 ? tx0_word2 : tx0_word1;
+    assign _646 = _629 == _182;
+    assign _647 = _624 & _646;
+    assign _649 = _647 ? _140 : _648;
+    always @(posedge _148) begin
+        _652 <= _649;
+    end
+    assign tx0_word1 = _652;
+    assign _656 = _626 ? tx0_word1 : tx0_word0;
+    assign _628 = tx0_level - _182;
+    assign _629 = _626 ? _628 : tx0_level;
+    assign _654 = _629 == _190;
+    assign _655 = _624 & _654;
+    assign _657 = _655 ? _140 : _656;
+    always @(posedge _148) begin
+        _660 <= _657;
+    end
+    assign tx0_word0 = _660;
+    assign vdd = 1'b1;
+    assign _146 = clear;
+    assign _148 = clock;
+    assign _665 = tx0_level + _182;
+    assign _663 = tx0_level - _182;
+    assign _666 = _624 ? _665 : _663;
+    assign _625 = ~ _380;
+    assign _150 = tx_pop_s0;
+    assign _626 = _150 & _625;
+    assign _383 = tx0_level == _155;
+    assign _623 = ~ _383;
+    assign _152 = host_tx_push_s0;
+    assign _624 = _152 & _623;
+    assign _661 = _624 ^ _626;
+    assign _667 = _661 ? _666 : tx0_level;
+    always @(posedge _148) begin
+        if (_146)
+            _670 <= _190;
+        else
+            _670 <= _667;
+    end
+    assign tx0_level = _670;
+    assign _380 = tx0_level == _190;
+    assign _672 = _380 ? _198 : tx0_word0;
+    assign tx_data_s0 = _672;
+    assign tx_data_s1 = _622;
+    assign tx_data_s2 = _572;
+    assign tx_data_s3 = _522;
+    assign tx_empty_s0 = _380;
+    assign tx_empty_s1 = _365;
+    assign tx_empty_s2 = _350;
+    assign tx_empty_s3 = _335;
+    assign rx_full_s0 = _289;
+    assign rx_full_s1 = _245;
+    assign rx_full_s2 = _201;
+    assign rx_full_s3 = _156;
+    assign parked_s0 = _432;
+    assign parked_s1 = _431;
+    assign parked_s2 = _430;
+    assign parked_s3 = _429;
+    assign stalled_s0 = _428;
+    assign stalled_s1 = _421;
+    assign stalled_s2 = _414;
+    assign stalled_s3 = _407;
+    assign stall_cause_s0 = _67;
+    assign stall_cause_s1 = _64;
+    assign stall_cause_s2 = _61;
+    assign stall_cause_s3 = _58;
+    assign tx_level_s0 = _400;
+    assign tx_level_s1 = _399;
+    assign tx_level_s2 = _398;
+    assign tx_level_s3 = _397;
+    assign rx_level_s0 = _396;
+    assign rx_level_s1 = _395;
+    assign rx_level_s2 = _394;
+    assign rx_level_s3 = _393;
+    assign fifo_err_s0 = fifo_err0;
+    assign fifo_err_s1 = fifo_err1;
+    assign fifo_err_s2 = fifo_err2;
+    assign fifo_err_s3 = fifo_err3;
+    assign host_rx_data_s0 = _331;
+    assign host_rx_data_s1 = _287;
+    assign host_rx_data_s2 = _243;
+    assign host_rx_data_s3 = _199;
+
+endmodule
 module golem_uart_tx (
     data,
     divisor,
