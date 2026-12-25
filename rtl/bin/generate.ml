@@ -88,10 +88,16 @@ let () =
      [scope]. *)
   let module Pmm = Circuit.With_interface (Golem.Pmm.I) (Golem.Pmm.O) in
   let pmm_circuit = Pmm.create_exn ~name:Golem.Pmm.module_name (Golem.Pmm.create scope) in
+  (* The data path (issue #202) is a fifth standalone top-level circuit for the same reason: its
+     peers above are not wired together until the chip top is (issue #247). *)
+  let module Fif = Circuit.With_interface (Golem.Fif.I) (Golem.Fif.O) in
+  let fif_circuit =
+    Fif.create_exn ~name:Golem.Fif.module_name (Golem.Fif.create scope)
+  in
   let buffer = Buffer.create 65536 in
-  (* The sequencer, host-link and program-memory circuits are emitted first and the chip top
-     last, so the lint pragma below - scoped to the top module's own text by finding it and
-     running to the end of the buffer - covers only the top and not the other three's own
+  (* The sequencer, host-link, program-memory and FIFO circuits are emitted first and the chip
+     top last, so the lint pragma below - scoped to the top module's own text by finding it and
+     running to the end of the buffer - covers only the top and not the other four's own
      genuinely-unread bits (SEQ-ENC-008's don't-cares among them). *)
   Rtl.output
     ~database:(Scope.circuit_database scope)
@@ -108,6 +114,11 @@ let () =
     ~output_mode:(To_buffer buffer)
     Verilog
     pmm_circuit;
+  Rtl.output
+    ~database:(Scope.circuit_database scope)
+    ~output_mode:(To_buffer buffer)
+    Verilog
+    fif_circuit;
   Rtl.output
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)
