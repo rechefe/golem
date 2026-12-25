@@ -554,13 +554,21 @@ at its own capture cycle.
 
 **Acceptance**: a read of `SLVL<s>` during which a sequencer pushes a word, so that the RX level
 changes between the byte's second and third bits, returns the level during cycle `E` in all eight
-bits; a two-byte read burst of `SLVL<s>` returns the earlier level in its first byte and the later
-one in its second.
+bits, and a second read transfer of `SLVL<s>`, neither level changing again before its own cycle
+`E`, returns the later level; and a two-byte read burst from `SSTAT<s>`, whose data byte 1 is
+`SLVL<s>` (`HST-FRM-006`), with the RX level changing once, after data byte 0's cycle `E` and no
+later than data byte 1's, returns the later level in data byte 1.
 
 **Note**: stated because the alternative — each bit read live out of the register as it is
 presented — would return a status byte assembled from eight different cycles, which is a value the
 chip was never in. One capture cycle per byte also makes a burst of status reads a sequence of
 snapshots the host can reason about.
+
+**Note**: the later level takes a second transfer because `SLVL<s>` is not a window: the byte after
+it in a burst is the register at `0x0A + 2s` (`HST-FRM-006`), which is `SSTAT<s+1>`, or for
+`s` = `N-1` the `RUN` register at `0x10`. The burst clause therefore starts one address lower, at
+`SSTAT<s>`, and is what a design that captured a whole burst at the command byte's byte-commit edge
+fails.
 
 ### HST-MAP-001 — 128 addresses, one byte each
 
