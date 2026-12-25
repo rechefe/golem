@@ -470,19 +470,25 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   in
   let maccfg_data = select produced_value 4 0 in
   (* -- FIFO transfers (SEQ-FIO-002, SEQ-FIO-003), plus autopull/autopush. -- *)
+  (* SEQ-FIO-002: every applied, governed PUSH asserts [rx_push] - the strobe marks the
+     *attempt*, not the acceptance, so it fires on a non-blocking PUSH the full RX FIFO refuses
+     too (that word is discarded by FIF-* and not here, FIF-RXQ-001/FIF-ERR-003). No [rx_full]
+     term is needed to keep the blocking case out: a PUSH with [block] = 1 at a full FIFO is
+     [push_block_cond], hence [is_fifo_blocked], hence not an [apply_edge] at all. An [iffull]
+     PUSH below PUSH_THRESH (SEQ-FIO-004) and any reserved field (SEQ-ENC-007) still assert
+     nothing, via [push_governed] and [reserved_total]. *)
   let explicit_push_fires =
     apply_edge &: (opcode ==:. op_fio) &: ~:fio_dir &: ~:reserved_total &: push_governed
-    &: ~:(i.rx_full)
   in
+  (* SEQ-FIO-003: the same reading for PULL - [tx_pop] marks the attempt, so it fires on a
+     non-blocking PULL of an empty TX FIFO (the event FIF-ERR-002's sticky underflow bit
+     records). The strobe and the transfer part company here, unlike PUSH: the Statement's
+     non-blocking-empty case does *nothing* to this block's state, so [OSR] and [osc] hold and
+     the all-zero word an empty FIFO presents (FIF-TXQ-003) is never loaded. *)
   let explicit_pull_fires =
     apply_edge &: (opcode ==:. op_fio) &: fio_dir &: ~:reserved_total &: pull_governed
-    &: ~:(i.tx_empty)
   in
-  let push_applies_no_transfer =
-    (* FIFO full, non-blocking: applied, word discarded, ISR/isc still reset to 0. *)
-    apply_edge &: (opcode ==:. op_fio) &: ~:fio_dir &: ~:reserved_total &: push_governed
-    &: i.rx_full &: ~:fio_block
-  in
+  let explicit_pull_loads = (explicit_pull_fires &: ~:(i.tx_empty)) -- "explicit_pull_loads" in
   let rx_push = (explicit_push_fires |: autopush_fires) -- "rx_push" in
   let tx_pop = (explicit_pull_fires |: autopull_fires) -- "tx_pop" in
   let rx_data =
@@ -525,10 +531,11 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
                 ; when_ osr_mov_active [ osr <-- produced_value; osc <--. 0 ]
                 ; (* OSR/osc: MOV-to-osr and PULL are handled above/below; OUT shifts (with any
                      autopull refill folded in); a bare autopull refill (any other opcode)
-                     loads without a shift; PULLs non-blocking-empty "does nothing" case
-                     intentionally has no clause, holding OSR/osc. *)
+                     loads without a shift; PULLs non-blocking-empty "does nothing" case is
+                     excluded by [explicit_pull_loads]'s [tx_empty] term, so OSR/osc hold even
+                     though [tx_pop] went out (SEQ-FIO-003). *)
                   when_
-                    explicit_pull_fires
+                    explicit_pull_loads
                     [ osr <-- i.tx_data; osc <--. 0 ]
                 ; (when_ (opcode ==:. op_out &: ~:reserved_total)) [ osr <-- out_new_osr; osc <-- out_new_osc ]
                 ; when_
@@ -542,9 +549,9 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
                     [ isr <-- in_new_isr; isc <-- isc_after_in_shift
                     ; when_ autopush_fires [ isr <--. 0; isc <--. 0 ]
                     ]
-                ; when_
-                    (explicit_push_fires |: push_applies_no_transfer)
-                    [ isr <--. 0; isc <--. 0 ]
+                ; (* SEQ-FIO-002: ISR and isc go to 0 at every applied, governed PUSH, the
+                     non-blocking one the FIFO refused included (SEQ-REG-004). *)
+                  when_ explicit_push_fires [ isr <--. 0; isc <--. 0 ]
                 ; when_
                     (autopush_fires &: ~:(opcode ==:. op_in)
                      &: ~:(opcode ==:. op_fio &: ~:fio_dir))
