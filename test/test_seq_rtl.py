@@ -450,21 +450,21 @@ async def test_seq_exe_006_rtl_matches_model_directed(dut):
     await run_trace(dut, programs, stims)
 
 
-@cocotb.test(expect_fail=True)
+@cocotb.test(skip=True)
 async def test_seq_exe_006_rtl_matches_model_randomised(dut):
     """`SEQ-EXE-006`'s randomised-stimulus half, at the reset-default configuration (this
     file's module docstring explains why): several seeds, each a random program per sequencer
     and a random `run`/`tick_en`/`srst`/FIFO/MAC/pad/`irq_host_clr` trace, compared edge by
     edge.
 
-    `expect_fail`: seed index 1 (`2026_0173 + 1`, not seed 0 -- #214's own label for this is
-    off by one seed) fails at edge 150 on sequencer 2's `tx_pop`, confirmed independent of
+    `skip`: temporary, until PR #223's fix for #214 is on `main`; #251 removes it. `expect_fail`
+    would turn that PR's passing run red. Against the RTL without the fix, seed index 1
+    (`2026_0173 + 1`, not seed 0 -- #214's own label for this is off by one seed) fails at edge 150 on sequencer 2's `tx_pop`, confirmed independent of
     #212's sampling-point fix (wrong both before and after the edge). #216 narrowed this to a
-    minimal repro (`test_seq_fio_002_003_attempt_strobe_while_empty_full` below): the long
+    minimal repro (the two `test_seq_fio_00*_strobe_while_*` tests below): the long
     delay/tick countdown #214 originally pinned this on is incidental, not the cause -- a
     non-blocking `PULL`/`PUSH` applying while `tx_empty`/`rx_full` = 1 fails to strobe
-    `tx_pop`/`rx_push` even with zero preceding history, right after reset. Filed as #214
-    (`agent:designer`); drop `expect_fail` once it's fixed."""
+    `tx_pop`/`rx_push` even with zero preceding history, right after reset."""
     for seed in range(4):
         rnd = random.Random(2026_0173 + seed)
         programs = {s: random_program(rnd) for s in range(N)}
@@ -472,7 +472,7 @@ async def test_seq_exe_006_rtl_matches_model_randomised(dut):
         await run_trace(dut, programs, stims)
 
 
-@cocotb.test(expect_fail=True)
+@cocotb.test(skip=True)
 async def test_seq_exe_006_rtl_matches_model_randomised_configs(dut):
     """`SEQ-EXE-006`'s Acceptance also asks for randomised *configurations*, which the two
     tests above do not attempt (this file's module docstring explains why they are limited to
@@ -486,8 +486,8 @@ async def test_seq_exe_006_rtl_matches_model_randomised_configs(dut):
     autopush thresholds across these seeds -- the coverage the reset-default programs above
     cannot reach.
 
-    `expect_fail`: the same shape as the test above, #214, on `rx_push` this time (seed 0,
-    edge 74, sequencer 2)."""
+    `skip`: temporary, until PR #223's fix for #214 is on `main`; #251 removes it. The same
+    shape as the test above, on `rx_push` this time (seed 0, edge 74, sequencer 2)."""
     for seed in range(4):
         rnd = random.Random(2026_0173_1 + seed)
         programs = {s: random_program(rnd) for s in range(N)}
@@ -520,7 +520,7 @@ def _fio_one_shot(instr0, rx_full2, tx_empty2):
     return programs, reset_stims(3) + [stim]
 
 
-@cocotb.test(expect_fail=True)
+@cocotb.test(skip=True)
 async def test_seq_fio_002_pull_strobe_while_empty(dut):
     """Minimal, deterministic regression for #214/#216: issue #214 read both randomised
     tests' counterexamples above as needing a long, `run`-interrupted delay/tick countdown
@@ -538,22 +538,22 @@ async def test_seq_fio_002_pull_strobe_while_empty(dut):
     empty at that edge (every directed test above that exercises `PULL` leaves it so), wrong
     exactly when it is.
 
-    `expect_fail`: fails at edge 4, `(4, "tx_pop", 0, 1)` -- the RTL reads 0 where
-    `seq_model.py` says 1. Filed as #214 (`agent:designer`); drop `expect_fail` once it's
-    fixed."""
+    `skip`: temporary, until PR #223's fix for #214 is on `main`; #251 removes it. Without
+    the fix this fails at edge 4, `(4, "tx_pop", 0, 1)` -- the RTL reads 0 where `seq_model.py`
+    says 1."""
     programs, stims = _fio_one_shot(pull(ifx=0, block=0, delay=0), rx_full2=0, tx_empty2=1)
     await run_trace(dut, programs, stims)
 
 
-@cocotb.test(expect_fail=True)
+@cocotb.test(skip=True)
 async def test_seq_fio_003_push_strobe_while_full(dut):
     """`SEQ-FIO-003`'s counterpart to the `PULL` case above: same minimal shape, a non-blocking
     `PUSH` applying with `rx_full` = 1 at the applying edge.
 
-    `expect_fail`: fails at edge 4, `(4, "rx_push", 0, 1)` -- the RTL reads 0 where
+    `skip`: temporary, until PR #223's fix for #214 is on `main`; #251 removes it. Without
+    the fix this fails at edge 4, `(4, "rx_push", 0, 1)` -- the RTL reads 0 where
     `seq_model.py` says 1, the same `~rx_full` gating `test_seq_fio_002_pull_strobe_while_empty`
-    finds on the `tx_empty`/`tx_pop` side. Filed as #214 (`agent:designer`); drop `expect_fail`
-    once it's fixed, and drop `OTHER_IDLE`/`_fio_one_shot`'s padding if the fix makes them
+    finds on the `tx_empty`/`tx_pop` side. Once it's fixed, drop `OTHER_IDLE`/`_fio_one_shot`'s padding if the fix makes them
     redundant with a non-minimal case somewhere else."""
     programs, stims = _fio_one_shot(push(ifx=0, block=0, delay=0), rx_full2=1, tx_empty2=1)
     await run_trace(dut, programs, stims)
