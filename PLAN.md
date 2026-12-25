@@ -65,6 +65,7 @@ splits the problem:
 | verifier     | Sonnet; Opus after 2 red CI runs       | `formal/`, `test/`                     |
 | reviewer     | Opus                                   | PR reviews only                        |
 | orchestrator | Sonnet                                 | issues and labels only                 |
+| harness      | Opus                                   | `CLAUDE.md` and the spec, designer, verifier and orchestrator role files and `agents/README.md` (outside owner blocks), `.claude/skills/` |
 
 Designer and verifier work from the same spec in separate runs and never read each other's
 lane. Mismatches become spec clarifications. Role instructions live in `agents/`.
@@ -80,36 +81,84 @@ The project runs fully autonomously; nothing waits for the owner.
   decided by the orchestrator, which records each one in a `Decision:` comment.
 - Weakened or deleted properties: listed in the weekly digest.
 - An agent PR may change only one role's lane, chosen by its branch prefix (`spec/`,
-  `designer/`, `verifier/`), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/`;
+  `designer/`, `verifier/`, and `harness/` below), an allowlist taken from `CLAUDE.md` ("Lanes"): spec `spec/` and `formal/emet/generated/`;
   designer `rtl/`, `src/*.v`, `src/config.json`, `info.yaml`, `docs/info.md`; verifier
   `formal/`, `test/`; plus `.gitignore` for every role. `reviewer.yaml` refuses a PR with any
-  other path (renames included), so the agents' own rules, the `Makefile` that defines the
-  required checks, and everything else at the repo root stay out of their reach. The prefix
+  other path (renames included), so the `Makefile` that defines the required checks and
+  everything else at the repo root stay out of their reach, and the agents' own rules are
+  open only to the harness lane, under the rules below. The prefix
   is the agent's own choice, so the fence does not prove a designer PR came from a designer
   run; keeping designer and verifier apart rests on `agent.yaml`'s read fences and on the
   reviewer's lane check.
+- **Review converges (since 2026-12-24, owner's choice).** Up to then a block took five to seven
+  review rounds, mostly because each round re-read the whole diff and blocked on the next thing
+  it noticed. From round 2 the reviewer blocks only on its previous round's unfixed findings and
+  on what changed since; anything else it notices, a real defect included, becomes a follow-up
+  that the orchestrator files as an issue, and hygiene never blocks (`agents/reviewer.md`,
+  "Rounds"). One exception, the owner's: a real bug in RTL behaviour blocks in every round, so
+  it never reaches the chip. Speed over polish while the submission is close; a defect is moved, not dropped.
+  The nightly evals score the reviewer on both halves: convergence, and probes that plant a bug.
+- **Harness lane (since 2026-12-19, owner's choice).** One agent may change the other agents'
+  instructions: the harness agent (`agents/harness.md`), on `harness/` branches. Its lane is
+  `CLAUDE.md` and the role files except `reviewer.md` and its own, each outside its
+  `<!-- owner:begin -->` blocks (in `CLAUDE.md` the role pointer, the lanes, the spec rule, the
+  working rules, the trust boundary and secrets; in `agents/orchestrator.md` its harness carve-out; in the spec, designer and verifier
+  role files their **Lane** line), and
+  `.claude/skills/`. Before review, `reviewer.yaml` refuses a harness PR over 5 files or 150
+  lines, one that touches an owner block, or one with no `## Evidence` section; the reviewer
+  then applies a harness checklist (recurring evidence, cause, nothing loosened). An approved
+  harness PR merges like any agent PR. `evals.yaml` files its issue from the nightly
+  scorecard and the agents' retros, one open at a time; repository variable
+  `HARNESS_AGENT=off` stops it. `PLAN.md`, `.github/`, the `Makefile` and the reviewer stay
+  the owner's. Since a branch prefix is the agent's own choice, the fence also ties a harness
+  PR to a harness issue: it must close an open issue that `evals.yaml` filed as one (author
+  `github-actions[bot]`, and every `harness` label event by `github-actions[bot]`, neither of
+  which an agent can forge), from the branch `harness/<that issue>-...`. That narrows, but
+  does not close, the gap the other prefixes have: a worker run that read an open harness
+  issue's number could still use it while it is open, and the reviewer's harness checklist
+  stands behind that. Skills under `.claude/skills/` can be run only by worker runs; the
+  reviewer, the orchestrator and the probes never get the `Skill` tool, and the reviewer
+  reads every skill PR as instructions to itself. A harness run counts toward
+  `AGENT_RUNS_PER_DAY` like any agent run: one harness issue at a time, each up to three Opus
+  agent runs and their Opus reviews, and a night that finds nothing worth changing still
+  costs one run.
 
 ### Budget
 
 Half of a $100 Max plan's weekly usage; the orchestrator paces to ~1/7 of that per day.
+`AGENT_RUNS_PER_DAY` counts `agent.yaml` runs only. Outside it are the Sonnet orchestrator
+(scheduled every three hours, but it runs only when there is work for it) and the Opus
+reviews (at most three queued for one commit, `rework.yaml`'s first one included). The owner checks the week's usage
+and lowers the schedule if these push it past half.
 CI runs on free GitHub-hosted runners (public repo).
 
-## Focus (set by the owner on 2026-12-19)
+## Focus (set by the owner on 2026-12-24)
 
-The milestone dates below have passed with only the UART TX built. Until the submission, the
-orchestrator dispatches in this order before anything else:
+The milestone dates below have passed with only the UART TX built; the table is history, and
+the goal below replaces its 2027-01-18 row (no 10BASE-T attempt). Goal
+for the 2027-01-18 submission: a working chip. The host loads a program over SPI, a
+sequencer runs it, and UART, SPI and I2C programs pass in a whole-chip cocotb simulation,
+with GDS and precheck green. The orchestrator dispatches in this order before anything else:
 
-1. The 48 MHz retarget (designer; #8, or whatever issue step 2 rewrites it into), which #80
-   and the pin-latency work wait on.
-2. #10: the sequencer core and instruction set (spec), then its designer and verifier issues.
-3. #9: the host SPI link (spec), then its designer and verifier issues.
-4. #11 program memory, #12 data path, #13 MAC-assist units, in that order.
+1. The sequencer's reference model: #161 reworks `seq_model.py`, and the model and its tests
+   land on `main`. The core itself merged in #163.
+2. #11: program memory and its load path (`PMM-*`).
+3. The host SPI link (`HST-*`): the spec (#165, which continues the closed #9 and #148),
+   then its designer and verifier issues.
+4. #12: the data path, only as much as the three programs need.
+5. An assembler for `spec/seq.md`'s instruction set (citing `SEQ-ENC-*`), in `test/asm/`
+   (verifier lane), and the UART, SPI and I2C programs, citing the `SEQ-*` requirements they
+   exercise. The workload study on branch `spec/3-workload-study` is reference input for the
+   programs, not a spec source.
+6. Whole-chip cocotb tests that load and run each program through the host SPI link.
 
-Paused, not cancelled: emet notation polish, the traceability matrix and `mcy` mutation-score
-tooling, and citation or wording issues. They run only when a role has no Focus issue ready,
-and emet grows only where a Focus block's properties need it. The Definition of done below
-still holds: a Focus block is done only once items 1 to 5 are met, so the paused tooling comes
-back as soon as a Focus block needs it to be called done.
+Cut until a working chip exists: #13 (MAC-assist units, so USB and Ethernet), programs for
+JTAG, SWD, PS/2 and CAN, emet notation polish, the traceability matrix, `mcy` mutation
+scores, and citation or wording issues. They run only when a role has nothing from the list
+above ready. Until then a block is done by the Definition of done below without item 3 (the
+mutation-kill rate); that and the traceability matrix come back for the Submission package
+once the chip works. A PR for a Focus block keeps to one block and the fewest files it needs, so it
+can be reviewed in one round.
 
 ## Milestones
 

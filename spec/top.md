@@ -144,20 +144,41 @@ can be checked, and fail, independently.
 cycles, measured at the `SCK` pad; hence an `SCK` period spans at least 8 `clk` cycles and
 `SCK` does not exceed `clk` / 8 = 6 MHz. A host that presents a shorter level, at any
 frequency and any duty cycle, violates this requirement; Golem is not required to transfer
-correctly when it does.
+correctly when it does. This is not the whole of what the host owes the link:
+`HST-FRM-002` places three further clauses on `CSn` and on `SCK` at `CSn` falling, and carries
+this Statement as its clause 1.
 
 **Acceptance**: a cocotb test drives a host transfer at exactly 4 `clk` cycles per `SCK` level
-and reads back a known register correctly; the `HST-*` properties are proven with `SCK`
-otherwise free under exactly this Statement as the assumption — each level held for at least 4
-`clk` cycles — so the assumption admits every `SCK` waveform this Statement declares legal and
-no other.
+and reads back a known register correctly (`HST-MAP-001`'s `ID`); and no Acceptance line in `spec/`
+constrains the host's `SCK` waveform beyond the four clauses `HST-FRM-002` places on it, of which
+this Statement is clause 1 — so nothing checked assumes a longer level, a bounded period or a
+duty cycle. The matching half over `formal/` and `test/` is `HST-FRM-002`'s own Acceptance, which
+states it of every property and every test.
+
+**Note**: this requirement is `TOP-CLK-004` amended: its Acceptance is rewritten and its Statement
+gains the closing pointer to `HST-FRM-002`, which places no obligation this requirement did not
+already place and exists so that a designer reading `top.md` alone does not take these four cycles
+for the whole contract. The bound on the host is untouched. The clause removed read "the `HST-*`
+properties are proven with `SCK` otherwise free under exactly this Statement as the assumption —
+each level held for at least 4 `clk` cycles — so the assumption admits every `SCK` waveform this
+Statement declares legal and no other", and `hst.md` makes both of its halves wrong. There are no `HST-*` **properties**:
+every check in that file is a prose Acceptance line, by decision (`hst.md`, head, and
+`README.md`, "Why `hst.md` is prose"), so a clause quantifying over them could only pass
+vacuously. And what those checks do assume is `HST-FRM-002`'s four clauses, which are *stricter*
+than this Statement — clause 2 requires `SCK` to carry 0 while `CSn` falls, so a waveform this
+Statement declares legal is left untested rather than admitted. Neither is a weakening: the three
+extra clauses are obligations this file never placed and `hst.md` states for the first time, and
+the one clause this file does place is the one that keeps its teeth here. What the Acceptance now
+says is that no check assumes *more* than the host was told, which is the half that was ever
+falsifiable.
 
 **Note**: the obligation is stated on the level width and not on the period alone because a
 period bound admits an arbitrarily short level. A host at 6 MHz with a 1:7 duty cycle obeys an
 8-cycle period while presenting a one-cycle, 20.833 ns high level, which a depth-2
 synchroniser (`TOP-SYN-002`) may sample once or not at all: Golem would drop bits against a
-host the spec called compliant. 4 cycles per level is the bound the `HST-*` proofs need, so it
-is the bound the Statement places on the host.
+host the spec called compliant. 4 cycles per level is the bound the `HST-*` checks need — it is
+what makes a bit the host presents survive a depth-2 chain and what gives `HST-RDL-001`'s
+turnaround its margin — so it is the bound the Statement places on the host.
 
 **Note**: this is a bound on the host, which owns the link clock, and is the price of
 `TOP-CLK-001`. It bounds only the host link. It is unrelated to the SCK a sequencer *generates*
@@ -203,6 +224,35 @@ pin is therefore an input out of reset and Golem drives nothing it has not been 
 **Acceptance**: from any state, with `clear = 1` sampled at edge e, `uio_oe = 8'h00` at edge
 e+1 and at every edge after it at which no pin-configuration write has occurred.
 
+**Note**: the window starts at the edge **after** an edge at which `clear = 1` was sampled, and
+excludes the asserting edge itself, here and in `TOP-RST-003`, `TOP-RST-004`, `TOP-RST-005` and
+`TOP-RST-007`. That is not a concession to the pads and not a latency this file charges but what a
+synchronous reset does, for the reason `README.md`, **Reset** gives for the whole directory: the
+flip-flop behind `uio_oe` captures `0` *at* the edge at which `clear = 1` is sampled, and the value
+a flip-flop captures at edge e is its value at edge e+1 — "carries during cycle `e`" and "value at
+edge `e+1`" being the same statement (**Definitions**, *Cycle c*). Its value *at* edge e is
+whatever `uio_oe` was carrying when the reset arrived. `TOP-LAT-001`'s output register adds nothing
+to that in either direction: the register this requirement constrains is the one the block that
+owns the port clears (`seq.md`, **Interface**: the register `TOP-LAT-001` requires **is** that
+block's, with `pin_out` and `pin_oe` wired straight to `uio_out`, `uio_oe` and the `uo_out` bits
+through the mux and the pad cells only), so the asserting edge is the same edge at the port as at
+`pin_oe`, and it is outside the window at both.
+
+**Note**: so at the asserting edge this requirement pins no value, and that silence is stated here
+rather than left to inference. It is this requirement's silence and not the directory's: at an
+interior `clear` edge `uio_oe` carries whatever that trace's own execution produced, which the
+preceding edges' writes determine — `seq.md`'s `SEQ-PIN-012` holds the direction a sequencer last
+wrote until another write reaches that pin, and `SEQ-EXE-006`'s Acceptance compares `pin_oe`, the
+port this one is wired to, against the reference model at that edge like any other, `clear`
+asserted mid-instruction among its traces — so nothing here carves the asserting edge out of a
+check that reaches it (`SEQ-EXE-005`'s carve-out Note puts it the same way: the pin clauses "stand
+at a `clear` or `srst` edge exactly as they stand at a `run = 0` edge"). Only at edge 1 of a
+presented trace is there no such history, and there what keeps a checker away from `uio_oe` is a
+trace anchor (`SEQ-RST-006`, `uart_tx.md`'s `UTX-RST-002`) rather than a value requirement. What
+no requirement anywhere may assert is `uio_oe = 8'h00` *at* the asserting edge: that would be met
+by no synchronous reset at all, which is why this window and `TOP-RST-003` to `TOP-RST-005` and
+`TOP-RST-007`'s are not widened to reach it.
+
 **Note**: Tiny Tapeout forces no value on `uio_oe`, and an unselected tile's pins float. The
 reset value has to be a requirement or it is an accident of whatever the RTL happens to do.
 
@@ -213,14 +263,36 @@ and it stays so until a sequencer drives a pin or a `SEQ-*` pin-configuration wr
 
 **Acceptance**: as `TOP-RST-002`, for `uio_out`.
 
+**Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
+Note gives.
+
 ### TOP-RST-004 — `ATTN` is low after reset
 
 **Statement**: at every edge after an edge at which `clear = 1` was sampled, `uo_out[0]`
-(`ATTN`) = 0, and it stays so until an event the `FIF-*` block defines raises it. Reset raises
-no attention.
+(`ATTN`) = 0, and it stays so until an unmasked bit of `ATTN_CAUSE` stands — `ATTN_CAUSE &
+ATTN_MASK` ≠ `0x00` (`HST-ATN-001` … `HST-ATN-003`). Reset raises no attention, and reset leaves
+every cause masked, so nothing the chip does raises one until the host writes `ATTN_MASK`.
 
-**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[0] = 0` at edge e+1
-and at every edge after it until the first `ATTN` cause fires.
+**Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[0] = 0` at edge e+1,
+and after it `uo_out[0]` carries 0 during every cycle `c+1` for which `ATTN_CAUSE & ATTN_MASK` was
+`0x00` during cycle `c` (`HST-ATN-003`).
+
+**Note**: this requirement is `TOP-RST-004` amended. Its release read "until an event the `FIF-*`
+block defines raises it", which `TOP-PIN-003`'s Note replaces with the cause register and the mask
+`hst.md` puts in the register map. The release is stated against `ATTN_CAUSE & ATTN_MASK` and not
+against a cause *holding*, because `HST-ATN-001` **latches**: a condition true for one edge only
+keeps its bit set until the host writes 1 to it, so after one momentary unmasked cause `ATTN` is 1
+at every edge until that write, at none of which this check may require 0. And the condition is
+read one cycle back, in cycles rather than at edges, because the pin is this block's output
+register (`TOP-LAT-001`) and carries the expression's value from the following cycle — the same
+off-by-one `HST-ATN-003`'s Note works through at the `attn` port.
+
+**Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
+Note gives. The cause register and the mask are `HST-*`'s — `ATTN_CAUSE` is `HST-ATN-001` and
+`ATTN_MASK` is `HST-ATN-003` — so this window is **not** stated here alone: `HST-ATN-003`'s
+Statement states it at the `attn` port and closes "which is `TOP-RST-004` read at this port". Read
+the two together. The port-level half is the one stated **in cycles** rather than at edges, for the
+off-by-one `HST-ATN-003`'s first Note works through and the amendment Note above restates.
 
 ### TOP-RST-005 — MISO is low after reset
 
@@ -231,21 +303,38 @@ its idle value.
 **Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[3] = 0` at edge e+1
 and at every edge after it at which `CSn` has not been low since the reset.
 
+**Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
+Note gives. The register is `HST-*`'s, so this pin stands with `ATTN` rather than with `uio_out`:
+`hst.md` states the same window at the `miso` port, in `HST-RST-001`'s Statement, which closes "the
+last of which is `TOP-RST-005` read at this port". Read the two together, as with `ATTN`.
+
 ### TOP-RST-006 — The synchroniser chains carry no required value at reset
 
 **Statement**: the flip-flops of the synchroniser chains (`TOP-SYN-001`) are the one state in
 this file with no required reset value: `clear` may or may not be wired to the stages of a
 protocol pin's chain and no requirement in this directory depends on which. The `rst_n` chain's
 two stages take no reset at all, because they are the source of `clear` and cannot be reset by
-it. Consequently the core's view of a protocol input pin during the first `d` cycles after an
-edge at which `clear = 1` was sampled is a pad value sampled *before* that edge, a power-up
+it. Consequently the core's view of a protocol input pin during cycles `e` through `e + d - 1`,
+for an edge `e` at which `clear = 1` was sampled — the first of those being the cycle that begins
+at the asserting edge itself — is a pad value sampled *before* that edge, a power-up
 value, or — where `clear` is wired to the stages — the value that reset loads into them, and no
 requirement in this file constrains it.
 
 **Acceptance**: no `TOP-*` property constrains the value of a synchroniser stage; no `TOP-*`
-property reads a protocol input pin's synchronised value during the first `d` cycles after an
-edge at which `clear = 1` was sampled; and in the synthesised netlist neither stage of the
-`rst_n` chain has a connected set, reset or clock-enable pin.
+property reads a protocol input pin's synchronised value during cycles `e` through `e + d - 1`
+for an edge `e` at which `clear = 1` was sampled; and in the synthesised netlist neither stage of
+the `rst_n` chain has a connected set, reset or clock-enable pin.
+
+**Note**: this is the same `d` cycles it always was, and the range is written out because this is
+the one requirement here that says anything at all about the asserting edge — it is a carve-out
+rather than a value, and it reaches that edge where `TOP-RST-002` to `TOP-RST-005` and
+`TOP-RST-007` cannot. Counting it from the asserting edge is what the arithmetic requires: with
+`d` = 2 and `clear` sampled at edge `e`, the core's view during cycle `e` is the second stage's
+capture at edge `e`, which is the pad's value during cycle `e-2`, and its view during cycle `e+1`
+is the pad's during cycle `e-1` — both from before the asserting edge; only from cycle `e+2` is
+the view a function of the pad at or after it. `seq.md`'s `SEQ-PIN-011` already reads the
+carve-out as "cycles `e` to `e + d - 1`", and writing the range out here is what makes that
+reading exact rather than inferred.
 
 **Note**: every other piece of state here has its reset value pinned down as a requirement
 (`TOP-RST-002` … `TOP-RST-005` and `TOP-RST-007`, which between them cover every bit of every
@@ -266,6 +355,11 @@ drive or a trace output.
 **Acceptance**: from any state, with `clear = 1` sampled at edge e, `uo_out[7:4] = 4'h0` and
 `uo_out[2:1] = 2'b00` at edge e+1 and at every edge after it at which no pin-configuration write
 has occurred and `SEQ-*` has driven none of those six pins.
+
+**Note**: the window is `TOP-RST-002`'s, the asserting edge excluded and for the reason its first
+Note gives; and as in its second Note, the value these six pins carry at the asserting edge is
+pinned by `SEQ-*` — they are `pin_out` bits, held by `SEQ-PIN-012` and compared by `SEQ-EXE-006` at
+that edge like any other — and not by this requirement.
 
 **Note**: `uo_out` has no output enable, so every one of its bits drives its pad unconditionally
 and these six leave reset carrying a value visible outside the chip, exactly as `ATTN`
@@ -311,10 +405,20 @@ reads back a known register.
 ### TOP-PIN-003 — `ATTN` pin
 
 **Statement**: `ATTN` is `uo_out[0]`. It is an output at all times and the only pin by which
-Golem signals the host without being asked. What raises and clears it is `FIF-*`.
+Golem signals the host without being asked. What raises and clears it is `HST-*`
+(`HST-ATN-001` … `HST-ATN-003`): the pin carries the masked OR of a cause register, and both
+registers are addresses of the host register map. The conditions behind the causes belong to the
+blocks that own the signals they read — `FIF-*` for the FIFO levels and the sticky errors, `SEQ-*`
+for the IRQ flags.
 
-**Acceptance**: the top level connects the `FIF-*` block's `attn` output to `uo_out[0]` and to
+**Acceptance**: the top level connects the `HST-*` block's `attn` output to `uo_out[0]` and to
 no other pin.
+
+**Note**: this requirement is `TOP-PIN-003` amended. It named `FIF-*` as the owner of the raising
+and the clearing, as issue #12 asks of that block; `hst.md` places the cause register and the mask
+in the register map, because both are registers the host writes over the link and splitting one
+pin's value across two blocks would mean one of them reading the other's flip-flops. No behaviour
+named by the earlier text is dropped: the events are still `FIF-*`'s, as the Statement says.
 
 ### TOP-PIN-004 — `uio[7:0]` are the protocol pin array
 
@@ -394,6 +498,12 @@ cycle c is read by the core during cycle c+2, and with depth 1 selected during c
 (`TOP-LAT-002`); after reset and before any configuration write, every one of them behaves as
 depth 2. What happens *at* a change of depth is `TOP-SYN-004`, not this requirement.
 
+**Note**: the depth sentence is a reset-value clause and takes `TOP-RST-002`'s window, the
+asserting edge excluded and for the reason its first Note gives: the field that selects the depth
+is a flip-flop `clear` resets (`SEQ-RST-003`), so it reads the depth-2 encoding from the edge
+after the asserting edge and not at that edge itself. The stages that depth selects take no reset
+value from this; they are `TOP-RST-006`'s.
+
 **Note**: depth 1 exists because of the round trip. A pin whose far end is clocked by an `SCK`
 or `SWCLK` that Golem itself drives is not free-running against `clk`, and one stage of
 metastability filtering buys a cycle back in a loop that must contain the whole trip — 9.6 MHz
@@ -421,7 +531,11 @@ the pad carried them, across a depth change as well as away from one — cycle-e
 cycle `k` in which the synchronised value of a pin differs from its value during cycle `k-1`,
 there is a cycle `j` with `j+1 ≤ k ≤ j+2` such that the pad's value during cycle `j` differs
 from its value during cycle `j-1` and the synchronised value during cycle `k` equals the pad's
-value during cycle `j`.
+value during cycle `j`. That property is required of a cycle `k` only where neither cycle `k`
+nor cycle `k-1` is one of the first `d` cycles after an edge at which `clear = 1` was sampled,
+with `d` = 2, the depth `TOP-SYN-003` leaves selected at every edge after such an edge — the
+window `TOP-RST-006` puts out of contract. `SEQ-PIN-011` carries the property and that
+carve-out.
 
 **Note**: that property must be the general one. The pad *held at a constant value* across a
 depth change is the one case that cannot fail — both stages hold the same value, so every
@@ -436,6 +550,18 @@ selecting which stage the core reads — under any schedule of depth writes. A w
 core a pad value (depth 2 → 1 skips one cycle of history) or repeat one (depth 1 → 2 stalls for
 one cycle); what it may not do is show the core a value or an order the pad never carried, which
 is what an implementation that reloads or clears a stage on a depth write would do.
+
+**Note**: the reset carve-out above is not a relaxation this requirement chose but one
+`TOP-RST-006` already forced: it leaves `clear` free to reach the chain stages or not, and over
+the first `d` cycles after a `clear` edge a design on which it does reach them transitions out of
+the loaded value with no pad edge anywhere to witness it. A property quantified over every cycle
+`k` is therefore false of a legal design and depends on the wiring that requirement forbids every
+requirement here to depend on. It is stated over the pair `k` and `k-1`, and not over the window
+alone, because the unwitnessed transition is the one *out of* the window: its own value is the
+first the trace determined while its predecessor's is still the loaded one. `d` is fixed at 2
+rather than read per cycle so that the window has a length a depth selection changing inside it
+cannot move; at depth 1 that gives up cycle `e + 2`, which would be checkable, and `SEQ-PIN-011`'s
+Note owns that cost. `SEQ-PIN-011`'s Notes carry the counterexample and the arithmetic.
 
 **Note**: without this, "depth is selectable 1 or 2" reads as "any implementation is
 conformant" for the transition itself. A configuration write that drops a toggling pin from
@@ -518,13 +644,17 @@ the chip boundary — a test sees a synchronised value only after an output regi
 `d` where the pad-to-pad truth is `d + N + 1`.
 
 **Note**: `N` is carried as a term rather than assumed zero because no path from a synchroniser
-output to an output register exists for free. The trace outputs of `SEQ-*` are the eventual one
-and `TOP-PIN-006` puts them outside this file; a sequencer program that samples a pin and drives
-a pin spends at least one cycle doing it, so a test written against a `d + 1` count would
-measure `d + 2` and report this requirement violated when `L_in` was exactly right. Today there
-is no such path at all: `uo_out[0]` and `uo_out[1]` carry the gate's `tx` and `ready` and every
-other output bit is tied to a constant. That is why the `N`-free form is the one a designer runs
-now.
+output to an output register exists for free, and because which path a check used decides the
+count. `SEQ-PIN-013` provides one and states its `N`: `MOV pins, pins` is one instruction that
+reads and writes within its own tick, `N` = 0. A second route exists — the three instructions
+`IN pins, 1`, `MOV osr, isr`, `OUT pins, 1` — and `SEQ-PIN-013`'s Note costs it at 2 ticks, but
+in a Note, which is explanatory and never a check, and in ticks rather than cycles. That route
+therefore has no stated `N` for a check to cite under the Acceptance above, and a check wanting
+it needs the `N`-free form or a `SEQ-*` Statement that states its cost. A test that runs it
+against a `d + 1` count measures `d + 3` and reports this requirement violated when `L_in` was
+exactly right, which is why a check must name its path rather than assume one. Today there is no
+such path at all: `uo_out[0]` and `uo_out[1]` carry the gate's `tx` and `ready` and every other
+output bit is tied to a constant. That is why the `N`-free form is the one a designer runs now.
 
 ### TOP-LAT-003 — `t_co` = 1 cycle, budgeted for the far end
 
@@ -664,7 +794,7 @@ clause that waits is named below. The three buckets are disjoint and cover all 2
   of them.
 - **Not yet instantiable**, seven: `TOP-CLK-004`, `TOP-PIN-002`, `TOP-PIN-003`,
   `TOP-SYN-004`, `TOP-SYN-005`, `TOP-LAT-003` and `TOP-LAT-004`. `TOP-PIN-003`'s check constrains
-  only where `FIF-*`'s `attn` port goes, which is why it is here and not with `TOP-PIN-004` —
+  only where `HST-*`'s `attn` port goes, which is why it is here and not with `TOP-PIN-004` —
   nothing about it is falsifiable before that block exists, even though `uo_out[0]` carries the
   gate's `tx` (that is `TOP-RST-004`'s contradiction, already listed). `TOP-LAT-003` is here
   rather than met: its prohibition on constraining `t_co` holds today only because there is no

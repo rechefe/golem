@@ -1,0 +1,20 @@
+# golem_seq_array's SEQ-RST-001 minimal repro (issue #178) vs seq_model.py: a second cocotb
+# run against the shared `tb_seq.v` toplevel (see `Makefile.seq`), its own build directory,
+# folded into the combined `results.xml` the root Makefile's `sim` target checks -- see
+# `Makefile`'s default goal and `merge_junit.py`.
+#
+# RTL only: `golem_seq_array` is not yet instantiated by `tt_um_rechefe_golem` (issue
+# #9/#11/#12/#13 territory), so there is no gate-level netlist of it to simulate.
+
+SIM ?= icarus
+FST ?= -fst
+TOPLEVEL_LANG ?= verilog
+SRC_DIR = $(PWD)/../src
+
+SIM_BUILD = sim_build/seq_rst001
+VERILOG_SOURCES = $(SRC_DIR)/golem.v $(PWD)/tb_seq.v
+TOPLEVEL = tb_seq
+
+COCOTB_TEST_MODULES = test_seq_rst001_rtl
+
+include $(shell cocotb-config --makefiles)/Makefile.sim

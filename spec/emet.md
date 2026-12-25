@@ -1336,11 +1336,24 @@ Named so that no one has to guess whether they exist:
 - **No way to constrain or anchor the initial state.** There is no `assume`, and a trigger can
   only select edges a trace already reaches, so "the unit starts in reset" is not sayable. A
   property set whose triggers all require some state to have been reached is vacuously
-  satisfied by a design that never reaches it, and emet cannot rule that design out. A
-  requirement in that position must say in a **Note** where its anchor comes from and that the
-  anchor is an obligation on the harness — see `UTX-HSK-004` in `spec/uart_tx.md`, which is
-  the worked example of the hole, and `UTX-RST-002` in the same file, which is that obligation
-  written as a requirement so that it has an ID. The harnesses are the verifier's lane.
+  satisfied by a design that never reaches it, and emet cannot rule that design out.
+
+  This is a permanent division of labour and not a gap waiting for a v1 construct. The anchor is
+  a constraint on the traces a harness presents, not a property of the unit within a trace, so an
+  `initial <expr>;` would be the rejected `assume` under another name: under formal it would
+  *constrain* the engine, under simulation it could at best *check* that the testbench complied.
+  One construct, two meanings, two harnesses — exactly what "No `assume`" above is there to
+  prevent. So the anchor lives in the MAS as a prose requirement instead, in the block spec whose
+  checks need it, where it has an ID to cite and an **Acceptance** line a reviewer can hold a
+  harness against: `README.md`, "Initial-state anchor" says which specs state one, how long it
+  is, why it is never an emet block, and what does and does not catch a harness that drops it,
+  and `UTX-RST-002` in `spec/uart_tx.md` is the worked example.
+
+  A requirement in that position — one whose own check needs the anchor — **must say in a Note**
+  where its anchor comes from and that the anchor is an obligation on the harness (`README.md`,
+  "Initial-state anchor", which states that rule; `UTX-HSK-004` in `spec/uart_tx.md` is the
+  worked example of a property that needs one and of the Note). The harnesses that discharge it
+  are the verifier's lane.
 - No `$past` and no look-back operators; no `rose`/`fell`.
 - One clock per unit; no clock-domain-crossing properties.
 - No liveness: every pattern is a safety property, and "eventually" is `within` with a
@@ -1397,9 +1410,15 @@ examples of a requirement that keeps a prose Acceptance line — `UTX-FRM-002`, 
 what a harness may assume, and `UTX-RST-002`, the initial-state anchor. Read it alongside this
 file.
 
-`within` and `onehot`/`mutex` have no use in a block as small as the UART. They first appear in
-the host SPI link and the sequencer, and read like this (the IDs are invented — neither block is
-specified yet):
+`within` and `onehot`/`mutex` have no use in a block as small as the UART. The first block spec
+that will carry one is the host SPI link, and they read like this. **Both IDs below are
+invented** and neither names a requirement: `SPI-*` because that block is not specified yet, and
+`SEQ-STE-001` because `spec/seq.md` — the sequencer, which *is* specified — carries no emet block
+and no `unit` block at all (`README.md`, "Why `seq.md` is prose"), so it has no `STE` area and
+`st_fetch`, `st_wait` and `st_exec` are not signals any property there could name. The second
+example is kept because it is the clearest reading of `onehot` there is, and it stays an
+illustration under this file's house rule that where it and a block spec disagree the block spec
+wins:
 
 ```emet
 // "The chip answers a read within 8 cycles of the command byte" — a deadline.
