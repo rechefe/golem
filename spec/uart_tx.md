@@ -232,6 +232,11 @@ unmeetable; the conflict was raised as issue #84 and item 1 answers it (`README.
 property UTX-IDL-001 { invariant ready -> tx; }
 ```
 
+**Note**: an `invariant` is live from edge 2, where under formal the state is the engine's to
+choose unless something fixes it, so this check needs an anchor. UTX-RST-002 supplies it: `clear`
+at edge 1 of every presented trace puts `tx = 1` and `ready = 1` at edge 2 (UTX-RST-001). That
+anchor is an obligation on the harness; without it a correct block can fail here.
+
 ### UTX-HSK-001 — Single acceptance
 
 **Statement**: A byte is accepted only at an accept edge. `valid` while `ready = 0` has no
