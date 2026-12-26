@@ -297,9 +297,9 @@ requirement IDs.
 ```mermaid
 flowchart TD
     q{"does this change observable behaviour,<br/>a port, a timing, or a requirement's meaning?"}
-    q -->|"no — it only removes ambiguity"| clar["commit to spec-provisional"]
+    q -->|"no — it only removes ambiguity"| clar["merge main into spec-provisional, commit there"]
     q -->|"yes, or unsure"| beh["branch spec/ISSUE-slug, PR to main, label spec:behaviour"]
-    clar --> read["designer and verifier read spec from spec-provisional,<br/>so they proceed immediately"]
+    clar --> read["designer and verifier read main plus spec-provisional's<br/>unmerged changes, so they proceed immediately"]
     beh --> ownr["merges when the reviewer approves it"]
 ```
 
