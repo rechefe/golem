@@ -429,16 +429,14 @@ let%expect_test "SEQ-EXE-005: both strobes are 0 at every edge at which run = 0 
   [%expect {| rx_push/tx_pop_by_edge=00,00,00,00,10,01 pc=2 |}]
 ;;
 
-let%expect_test "SEQ-REG-005: tx_pop is still asserted at most once per edge - the autopull \
-                  carve-out holds at a PULL that strobes on an empty FIFO" =
+let%expect_test "SEQ-REG-005/SEQ-FIO-003: with an autopull due, a PULL noblock strobes tx_pop \
+                  at an empty and at a fed TX FIFO and loads the fed word" =
   let sim = create_sim () in
   reset sim;
-  (* AUTOPULL = 1, PULL_THRESH = 8. osc is 32 out of reset, so an autopull is due at the first
-     applied edge - but the applied instruction is a PULL, which SEQ-REG-005 carves out, so the
-     only tx_pop at this edge is SEQ-FIO-003's. With the FIFO empty, autopull would not fire
-     anyway; the edge after it, with the FIFO fed, is the one that proves the carve-out: osc is
-     still 32 (the noblock PULL left it alone, SEQ-FIO-003) and yet a second PULL still produces
-     exactly one strobe. *)
+  (* AUTOPULL = 1, PULL_THRESH = 8, and osc is 32 out of reset, so an autopull is due at both
+     PULLs. This checks tx_pop and the loaded word only. It does not tell whether SEQ-REG-005's
+     PULL carve-out is present: an autopull at a PULL's edge would load the same [tx_data], set
+     osc to the same 0 and drive the same one-bit tx_pop as the PULL itself. *)
   write_cfg sim (cfg_autopull ~thresh:8);
   let i : _ Seq_core.I.t = Cyclesim.inputs sim in
   i.tx_empty := Bits.vdd;
@@ -450,9 +448,6 @@ let%expect_test "SEQ-REG-005: tx_pop is still asserted at most once per edge - t
   i.instr := b 16 (fio ~dir:1 ~ifx:0 ~block:0 ());
   Cyclesim.cycle sim;
   let pop_fed = Bits.to_int !((before_of sim).tx_pop) in
-  (* OSR read back: the second PULL's own load, and only it - an autopull at the same edge would
-     have consumed a word with a single strobe too, but the carve-out means [tx_pop] counts one
-     access and the FIFO sees one. *)
   i.tx_empty := Bits.vdd;
   i.instr := b 16 (mov ~dst:0 ~mov_op:0 ~src:4 ());
   Cyclesim.cycle sim;
@@ -461,8 +456,6 @@ let%expect_test "SEQ-REG-005: tx_pop is still asserted at most once per edge - t
     pop_empty
     pop_fed
     (Bits.to_int !((before_of sim).own_data));
-  (* Each is 1, never 2: tx_pop is one bit, so "at most once per edge" is the claim that no
-     second consumer is counted behind it, which the carve-out in [autopull_due_raw] gives. *)
   [%expect {| tx_pop_at_empty_pull=1 tx_pop_at_fed_pull=1 osr_readback=0xbeef |}]
 ;;
 
@@ -701,6 +694,75 @@ let%expect_test "SEQ-RST-001/SEQ-RST-006/SEQ-EXE-001/SEQ-EXE-005: pc applies the
   done;
   printf "pc_by_edge=%s\n" (Buffer.contents hist);
   [%expect {| pc_by_edge=0,0,0,1,2,2,2,2 |}]
+;;
+
+(* One line per edge: the pc the edge commits, and the rx_push and stall it decided. With a
+   PUSH noblock at every address, rx_push is 1 exactly at an applied edge (SEQ-FIO-002). *)
+let print_edge sim e =
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  let o = before_of sim in
+  printf
+    "edge %d: clear=%d run=%d tick_en=%d -> pc=%d rx_push=%d stall=%s\n"
+    e
+    (Bits.to_int !(i.clear))
+    (Bits.to_int !(i.run))
+    (Bits.to_int !(i.tick_en))
+    (pc sim)
+    (Bits.to_int !(o.rx_push))
+    (Bits.to_string !(o.stall))
+;;
+
+let%expect_test "SEQ-RST-001/SEQ-EXE-005: nothing is applied at a clear edge with run = 1, nor \
+                  at a run = 0 edge with clear = 0" =
+  let sim = create_sim () in
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  default_inputs i;
+  (* Edges 1-3: SEQ-RST-006's anchor with run = 1, so only [clear] keeps the program from being
+     applied. Edges 4-6: clear = 0 and run = 0, so only [run] does. *)
+  for e = 1 to 8 do
+    i.clear := if e <= 3 then Bits.vdd else Bits.gnd;
+    i.run := if e >= 4 && e <= 6 then Bits.gnd else Bits.vdd;
+    i.instr := b 16 (fio ~dir:0 ~ifx:0 ~block:0 ());
+    Cyclesim.cycle sim;
+    print_edge sim e
+  done;
+  [%expect
+    {|
+    edge 1: clear=1 run=1 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 2: clear=1 run=1 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 3: clear=1 run=1 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 4: clear=0 run=0 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 5: clear=0 run=0 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 6: clear=0 run=0 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 7: clear=0 run=1 tick_en=1 -> pc=1 rx_push=1 stall=0000
+    edge 8: clear=0 run=1 tick_en=1 -> pc=2 rx_push=1 stall=0000
+    |}]
+;;
+
+let%expect_test "SEQ-EXE-001/SEQ-EXE-003: instructions and delay ticks are counted in tick \
+                  edges, and nothing is applied while tick_en = 0" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  (* Address 0 is PUSH noblock [1], every other address PUSH noblock. *)
+  let prog a = fio ~delay:(if a = 0 then 1 else 0) ~dir:0 ~ifx:0 ~block:0 () in
+  List.iteri [ 0; 1; 0; 0; 1; 0; 1; 0; 1 ] ~f:(fun n tick_en ->
+    i.tick_en := b 1 tick_en;
+    i.instr := b 16 (prog (pc sim));
+    Cyclesim.cycle sim;
+    print_edge sim (n + 1));
+  [%expect
+    {|
+    edge 1: clear=0 run=1 tick_en=0 -> pc=0 rx_push=0 stall=0001
+    edge 2: clear=0 run=1 tick_en=1 -> pc=1 rx_push=1 stall=0000
+    edge 3: clear=0 run=1 tick_en=0 -> pc=1 rx_push=0 stall=0001
+    edge 4: clear=0 run=1 tick_en=0 -> pc=1 rx_push=0 stall=0001
+    edge 5: clear=0 run=1 tick_en=1 -> pc=1 rx_push=0 stall=0010
+    edge 6: clear=0 run=1 tick_en=0 -> pc=1 rx_push=0 stall=0001
+    edge 7: clear=0 run=1 tick_en=1 -> pc=2 rx_push=1 stall=0000
+    edge 8: clear=0 run=1 tick_en=0 -> pc=2 rx_push=0 stall=0001
+    edge 9: clear=0 run=1 tick_en=1 -> pc=3 rx_push=1 stall=0000
+    |}]
 ;;
 
 (* SEQ-REG-002's Acceptance ("X and Y are 32 bits wide in the generated Verilog") is a
