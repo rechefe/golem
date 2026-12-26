@@ -410,6 +410,30 @@ async def test_hst_frm_007_truncated_transfers(dut):
 
 
 @cocotb.test()
+async def test_hst_frm_007_cut_write_at_reserved_0x1f(dut):
+    """HST-FRM-007: a write to 0x1F cut inside its second data byte strobes nothing; the cut
+    byte's address is 0x20 (HST-FRM-006), so committing it would assert `cfg_we`."""
+    b = await _bench(dut)
+    for addr, value in ((RUN, 0x05), (SRST, 0x0A), (ATTN_MASK, 0x21), (PMEM_PTR, 0x43)):
+        await b.write(addr, value)
+    regs = (RUN, SRST, ATTN_MASK, PMEM_PTR)
+    before = [await b.read1(a) for a in regs]
+    assert before == [0x05, 0x0A, 0x21, 0x43]
+
+    for cut in (0x00, 0xFF, 0xA5):
+        # 4 bits of the second byte is the Acceptance case; 1 to 7 are all cut short.
+        for k in range(1, 8):
+            x = await b.xfer([0x1F, 0xFF, cut], nbits=16 + k)
+            assert b.quiet(x.start), f"HST-FRM-007: strobe, {k} bits of {cut:#04x}"
+            assert await b.read1(0x00) == ID_VALUE
+        assert [await b.read1(a) for a in regs] == before, "HST-FRM-007: a register changed"
+
+        # Control: the whole second byte does reach 0x20.
+        x = await b.xfer([0x1F, 0xFF, cut])
+        assert b.strobes(x, "cfg") == [(x.commit(2), (0x20, cut))]
+
+
+@cocotb.test()
 async def test_hst_frm_008_mosi_ignored_during_read(dut):
     """HST-FRM-008: two read bursts of four addresses, MOSI 0 and MOSI arbitrary."""
     b = await _bench(dut)
@@ -513,6 +537,35 @@ async def test_hst_rdl_003_one_capture_per_byte(dut):
     change["at"] = b.cycle_no + 4 + 10 * 8
     assert await b.read(SLVL[1], 2) == [0x30, 0x01]
     assert await b.read1(SLVL[1]) == 0xC0
+
+
+@cocotb.test()
+async def test_hst_rdl_003_sstat_slvl_burst(dut):
+    """HST-RDL-003: a burst from SSTAT<s> captures SLVL<s> at data byte 1's own cycle E."""
+    b = await _bench(dut)
+    change = {}
+
+    def hook(c, i):
+        if c == change.get("at"):
+            i.rx_level[change["s"]] = 0xC
+
+    b.hooks.append(hook)
+    for s in range(N):
+        b.i.parked[s], b.i.tx_level[s] = 1, 0x5
+        # Cycle E of data bytes 0 and 1, counted from the transfer's first cycle.
+        e0, e1 = 4 + 7 * 8 + 1, 4 + 15 * 8 + 1
+        for offset, level in (
+            (e0 + 1, 0xC5),  # the earliest change the Acceptance allows
+            ((e0 + e1) // 2, 0xC5),
+            (e1, 0xC5),  # the latest
+            (e1 + 1, 0x35),  # control: one cycle too late
+        ):
+            b.i.rx_level[s] = 0x3
+            change["s"], change["at"] = s, b.cycle_no + offset
+            x = await b.xfer([0x80 | SSTAT[s], 0, 0])
+            assert (x.p[7] + 1, x.p[15] + 1) == (x.start + e0, x.start + e1)
+            assert x.read == [0x01, level], f"HST-RDL-003: SLVL{s}, change at +{offset}"
+        b.i.parked[s], b.i.tx_level[s], b.i.rx_level[s] = 0, 0, 0
 
 
 @cocotb.test(skip=True)
