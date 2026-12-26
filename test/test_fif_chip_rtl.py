@@ -437,32 +437,61 @@ async def test_fif_rxq_003_sta_005_bursts_return_the_words_in_order(dut):
 
 @cocotb.test()
 async def test_fif_rxq_004_a_host_that_keeps_the_rule_loses_nothing(dut):
-    chip = await start(dut, seed=4)
+    chip = await start(dut, seed=1)
     rng = chip.rng
-    top = 23
+    top = 31
     await chip.load(0, [setop(X, top), movop(MOV_ISR, 0, SRC_X), push(block=1, delay=17),
                         jmp(2, 1), halt(4)])
-    ticking = [rng.random() < 0.3 for _ in range(200_000)]
-    chip.tick = lambda e: [int(ticking[e])] * N
+    # a word every 20 ticks: faster than the host, about its pace, then far slower
+    phases = [1.0] * 1000 + [0.01] * 8000 + [0.07] * 8000
+    ticking = [rng.random() < phases[e % len(phases)] for e in range(200_000)]
+    burst: set[int] = set()  # tick edges added to put a push just after a capture
+    chip.tick = lambda e: [int(ticking[e] or e in burst)] * N
     await chip.write(RUN, 0x01)
-    got, during_reads = [], 0
+    got, reads = [], []
+    levels, empty_polls = set(), {"SLVL": 0, "RXAVAIL": 0}
     for attempt in range(400):
         if len(got) == top + 1:
             break
         await chip.idle(rng.randrange(0, 200))
         # FIF-RXQ-004: the host reads the level first, and at most that many words.
         if attempt % 3 == 0:
-            available = await chip.read1(ATTN_CAUSE) & 1  # HST-ATN-002 RXAVAIL
+            # HST-ATN-001: the bit is sticky, so clear it and read what still holds.
+            # HST-ATN-002 RXAVAIL: only sequencer 0 pushes, so it speaks for FIFO 0.
+            await chip.write(ATTN_CAUSE, 0x01)
+            available = await chip.read1(ATTN_CAUSE) & 1
+            empty_polls["RXAVAIL"] += not available
         else:
             level = await chip.read1(SLVL[0]) >> 4
+            levels.add(level)
             available = rng.randrange(1, level + 1) if level else 0
+            empty_polls["SLVL"] += not level
         if available:
-            since = chip.now
+            if len(reads) % 3 == 0:  # 24 tick edges from a random point after the capture
+                first = chip.now + 4 + 8 * 7 + rng.randrange(1, 40)
+                burst.update(range(first, first + 24))
+            reads.append((chip.now, available))
             got += await chip.read_words(0, available)
-            during_reads += len(chip.edges("rx_push", 0, since))
     assert got == list(range(top, -1, -1))
-    assert during_reads > 3, "no push landed inside a read transfer"
     assert all(chip.at(e, "fifo_err", 0) == 0 for e in range(1, chip.now))
+
+    # the run reached the cases: polls with no word, levels below full, and pushes between a
+    # word's capture E and its pop C (HST-FIO-002), which the next read must still deliver
+    dut._log.info("empty polls %s, levels %s", empty_polls, sorted(levels))
+    assert all(empty_polls.values()), empty_polls
+    assert levels >= {0, 1, 2, 3}, levels
+    pops, between = [], 0
+    for since, words in reads:
+        for j in range(words):
+            capture = since + 4 + 8 * (32 * j + 7)
+            pop = capture + 64
+            pops.append(pop)
+            assert chip.at(capture, "rx_level", 0) > 0, f"capture of an empty FIFO at {capture}"
+            between += sum(chip.at(e, "rx_push", 0) and chip.at(e, "rx_level", 0) < DEPTH
+                           for e in range(capture + 1, pop + 1))
+    assert chip.edges("host_rx_pop", 0) == pops
+    dut._log.info("pushes between a capture and its pop: %d", between)
+    assert between > 0, "no push landed between a capture and its pop"
     chip.check_levels()
 
 
@@ -598,7 +627,14 @@ async def test_fif_err_003_only_a_nonblocking_push_of_a_full_fifo_overflows(dut)
                + [push(block=1), halt(17)])       # held while full; ISR is 0 by now
     await chip.load(0, program)
     await chip.load(1, push_values([1, 2, 3, 4]) + [push(block=1), halt(13)])
-    await chip.write(RUN, 0x03)
+    # `isc` = 8 = PUSH_THRESH: sequencer 2's discarded push zeroes it, so the `iffull` PUSH
+    # after it does nothing; sequencer 3 has no discarded push, so the same PUSH blocks
+    fill_and_shift = push_values([1, 2, 3, 4]) + [inop(IN_X, 8)]
+    for s in (2, 3):
+        await chip.configure(s, PUSH_THRESH=8)
+    await chip.load(2, fill_and_shift + [push(block=0), push(ifx=1, block=1), halt(15)])
+    await chip.load(3, fill_and_shift + [push(ifx=1, block=1), halt(14)])
+    await chip.write(RUN, 0x0F)
     await chip.idle(60)
     assert await chip.read(SSTAT[0], 2) == [0x22, 0x40]
     assert await chip.read1(SERR[0]) == 0x04
@@ -606,6 +642,10 @@ async def test_fif_err_003_only_a_nonblocking_push_of_a_full_fifo_overflows(dut)
     assert await chip.read_words(0, 4) == [1, 2, 3, 4]
     assert await chip.read_words(0) == [0]
     assert await chip.read1(SERR[0]) == 0x04
+    assert (await chip.read1(SERR[2]), await chip.read1(SSTAT[2])) == (0x04, 0x00)
+    assert chip.at(chip.now - 1, "pc", 2) == 15
+    assert (await chip.read1(SERR[3]), await chip.read1(SSTAT[3])) == (0, 0x22)
+    assert chip.at(chip.now - 1, "pc", 3) == 13
     chip.check_levels()
 
 

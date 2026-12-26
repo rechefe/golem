@@ -15,6 +15,7 @@ DEPTH = 4
 
 class FifModel:
     def __init__(self):
+        # FIF-RST-003: traces begin in reset, so the model starts empty with no error.
         self.tx = [deque() for _ in range(N)]
         self.rx = [deque() for _ in range(N)]
         self.err = [0] * N

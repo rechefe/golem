@@ -4,12 +4,13 @@
 # golem_seq_array's SEQ-EXE-006 RTL comparison (issue #173), its SEQ-RST-001 minimal repro
 # (issue #178), golem_pmm's standalone RTL tests (spec/pmm.md's PMM-*, issue #191) and
 # golem_pmm wired to golem_seq_array (the same issue's PMM-PAR-*), golem_hst's standalone
-# tests (spec/hst.md's HST-*, issue #181): five more cocotb runs, each its own toplevel, defined in their own `Makefile.<name>` because their
-# TOPLEVEL/VERILOG_SOURCES/COCOTB_TEST_MODULES differ from this file's and cocotb's own
-# included rules bind those as plain variables, not per-target state a second run here could
-# override. This default goal -- "all", the first target in the file and so make's default
-# with no explicit one named -- runs all six and merges their results into the one
-# `results.xml` the root Makefile's `sim` target checks; it has to precede
+# tests (spec/hst.md's HST-*, issue #181) and golem_fif wired to the three (spec/fif.md's
+# FIF-*, issue #203): six more cocotb runs, each its own toplevel, defined in their own
+# `Makefile.<name>` because their TOPLEVEL/VERILOG_SOURCES/COCOTB_TEST_MODULES differ from this
+# file's and cocotb's own included rules bind those as plain variables, not per-target state a
+# second run here could override. This default goal -- "all", the first target in the file and
+# so make's default with no explicit one named -- runs all seven and merges their results into
+# the one `results.xml` the root Makefile's `sim` target checks; it has to precede
 # `include $(shell cocotb-config --makefiles)/Makefile.sim` below, whose own first target
 # ("all", "sim") would otherwise become the default instead.
 .PHONY: all seq-rtl seq-rst001 pmm pmm-par hst fif

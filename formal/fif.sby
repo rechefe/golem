@@ -49,6 +49,8 @@ struct: simplemap
 struct: opt_clean
 # FIF-MEM-001: 1024 bits of storage and 16 sticky bits, and less than one more 32-bit word of
 # state (levels or pointers) on top, so no FIFO holds a fifth word.
+# Not checked here: the one write and one read port per FIFO, and FIF-TXQ-002/FIF-RXQ-002's
+# "no flip-flop of its own" -- the bound has room for a registered flag per sequencer.
 struct: select -assert-min 1040 t:$_*FF*
 struct: select -assert-max 1071 t:$_*FF*
 
