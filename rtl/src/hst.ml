@@ -188,13 +188,15 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   let tx_byte0 = Variable.reg spec ~width:8 in
   let tx_byte1 = Variable.reg spec ~width:8 in
   let tx_byte2 = Variable.reg spec ~width:8 in
-  let rxd_word = List.init 4 ~f:(fun _ -> Variable.reg spec ~width:32) in
+  (* HST-WIN-001's Note: at most one window is in use per transfer, so one word serves all four
+     RXD<s>. *)
+  let rxd_word = Variable.reg spec ~width:32 in
   let attn_cause_bit = List.init 4 ~f:(fun _ -> Variable.reg spec ~width:1) in
   List.iter
     [ bitcnt, "bitcnt"; shift, "shift"; is_cmd, "is_cmd"; addr, "addr"; dir, "dir"
     ; win_idx, "win_idx"; read_byte, "read_byte"; run_reg, "run_reg"; srst_reg, "srst_reg"
     ; attn_mask_reg, "attn_mask_reg"; pmem_ptr_reg, "pmem_ptr_reg"; pmem_hi_byte, "pmem_hi_byte"
-    ; tx_byte0, "tx_byte0"; tx_byte1, "tx_byte1"; tx_byte2, "tx_byte2"
+    ; tx_byte0, "tx_byte0"; tx_byte1, "tx_byte1"; tx_byte2, "tx_byte2"; rxd_word, "rxd_word"
     ]
     ~f:(fun (v, name) -> ignore (v.value -- name : Signal.t));
   (* -- HST-FRM-003: the byte forming on this sample, MSB first; the running shift register
@@ -280,7 +282,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
      sharing this one. *)
   let live_byte = (read_value addr_cur) -- "live_byte" in
   (* -- HST-FIO-002: the RXD<s> capture condition, stated once over the unified next-state. -- *)
-  let capture s = (dir_next &: is_rxd addr_next s &: (win_next ==:. 0)) -- sprintf "capture_%d" s in
+  let capture = (dir_next &: is_rxd_any addr_next &: (win_next ==:. 0)) -- "capture" in
   (* [commit_prev]/[capture_prev] land on the byte-commit edge itself: [commit_now] (and
      [capture]) are combinational predicates valid during the sample cycle [p] of a byte's 8th
      bit, one cycle *before* the edge they describe (edge `p+1`, HST-RDL-003's cycle `E`). A
@@ -294,16 +296,24 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
      here, and the live bypass at [selected_byte] below for the one cycle (`E` itself) before
      [read_byte]/[rxd_word] catch up. *)
   let commit_prev = reg spec commit_now -- "commit_prev" in
-  (* [capture s] alone is not scoped to the commit: it reads [win_next] (and [addr_next]),
+  (* [capture] alone is not scoped to the commit: it reads [win_next] (and [addr_next]),
      which predict the state a commit *would* produce, so it is already 1 throughout a window
      byte at [win_cur] = 3 - [win_inc] (hence [win_next]) wraps to 0 for every cycle of that
-     byte, not only its 8th. The original code never saw this, since its [capture s] lived
-     inside the [when_ (capture s) [...]] nested in [if_ commit_now [...]], so the surrounding
-     [commit_now] scoped it implicitly; registering [capture s] on its own here needs that
-     same scoping spelled out. *)
-  let capture_prev =
-    List.init 4 ~f:(fun s ->
-      reg spec (capture s &: commit_now) -- sprintf "capture_prev_%d" s)
+     byte, not only its 8th - hence the [commit_now] scoping. *)
+  let capture_prev = reg spec (capture &: commit_now) -- "capture_prev" in
+  (* The RX FIFO head of the sequencer [addr_cur] names. [capture_prev] is 1 only once
+     [addr_cur] is that RXD<s>, so this is the word to capture. *)
+  let host_rx_data_sel =
+    mux2
+      (is_rxd addr_cur 0)
+      (List.nth_exn host_rx_data 0)
+      (mux2
+         (is_rxd addr_cur 1)
+         (List.nth_exn host_rx_data 1)
+         (mux2
+            (is_rxd addr_cur 2)
+            (List.nth_exn host_rx_data 2)
+            (List.nth_exn host_rx_data 3)))
   in
   (* -- Write-side classification of the byte committing *now* (HST-FRM-005/006/007): only a
      data byte (not the command byte, HST-FRM-004) in the write direction commits anything. -- *)
@@ -373,11 +383,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
          edge after [commit_now]/[capture] - see [commit_prev]'s comment above. [addr_cur] has
          already advanced to the byte that is about to be read by the time this fires. -- *)
     ; when_ commit_prev [ read_byte <-- live_byte ]
-    ; proc
-        (List.init 4 ~f:(fun s ->
-           when_
-             (List.nth_exn capture_prev s)
-             [ (List.nth_exn rxd_word s) <-- (List.nth_exn host_rx_data s) ]))
+    ; when_ capture_prev [ rxd_word <-- host_rx_data_sel ]
     ];
   (* -- Combinational strobes (the *Strobe* convention, Definitions): 1 during the sample cycle
      of the byte's 8th bit, i.e. during [commit_now]'s own cycle, so a consumer samples them at
@@ -411,22 +417,13 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
      together and both advance once per sample), so it needs no register of its own: the bit
      position for the byte [read_byte]/the RXD window holds is always [7 - bitcnt]. -- *)
   let out_bitpos = (of_int ~width:3 7 -: bitcnt.value) -- "out_bitpos" in
-  let rxd_selected_word =
-    mux2
-      (is_rxd addr_cur 0)
-      (List.nth_exn rxd_word 0).value
-      (mux2
-         (is_rxd addr_cur 1)
-         (List.nth_exn rxd_word 1).value
-         (mux2 (is_rxd addr_cur 2) (List.nth_exn rxd_word 2).value (List.nth_exn rxd_word 3).value))
-  in
   let rxd_selected_byte =
     mux
       win_cur
-      [ select rxd_selected_word 31 24
-      ; select rxd_selected_word 23 16
-      ; select rxd_selected_word 15 8
-      ; select rxd_selected_word 7 0
+      [ select rxd_word.value 31 24
+      ; select rxd_word.value 23 16
+      ; select rxd_word.value 15 8
+      ; select rxd_word.value 7 0
       ]
   in
   (* [read_byte]/[rxd_word] only carry the byte addr_cur now addresses from cycle `E + 1` (one
@@ -439,24 +436,11 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
      not-yet-updated register for that one cycle; every other bit of the byte is read after
      [read_byte]/[rxd_word] have caught up, so it always comes from the captured, held copy
      (HST-RDL-003's "one capture cycle per byte"). *)
-  let host_rx_data_sel =
-    mux2
-      (is_rxd addr_cur 0)
-      (List.nth_exn host_rx_data 0)
-      (mux2
-         (is_rxd addr_cur 1)
-         (List.nth_exn host_rx_data 1)
-         (mux2
-            (is_rxd addr_cur 2)
-            (List.nth_exn host_rx_data 2)
-            (List.nth_exn host_rx_data 3)))
-  in
   let rxd_live_byte = select host_rx_data_sel 31 24 in
-  let capture_pending = reduce ~f:( |: ) capture_prev in
   let selected_byte =
     mux2
       (is_rxd_any addr_cur)
-      (mux2 capture_pending rxd_live_byte rxd_selected_byte)
+      (mux2 capture_prev rxd_live_byte rxd_selected_byte)
       (mux2 commit_prev live_byte read_byte.value)
   in
   let selected_bit = dyn_bit8 selected_byte out_bitpos in
