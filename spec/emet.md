@@ -1350,7 +1350,7 @@ Named so that no one has to guess whether they exist:
   is, why it is never an emet block, and what does and does not catch a harness that drops it,
   and `UTX-RST-002` in `spec/uart_tx.md` is the worked example.
 
-  A requirement in that position — one whose own check needs the anchor — **must say in a Note**
+  A requirement in that position — one whose emet block needs the anchor — **must say in a Note**
   where its anchor comes from and that the anchor is an obligation on the harness (`README.md`,
   "Initial-state anchor", which states that rule; `UTX-HSK-004` in `spec/uart_tx.md` is the
   worked example of a property that needs one and of the Note). The harnesses that discharge it

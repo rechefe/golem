@@ -130,14 +130,25 @@ rather than an obligation on the block (test 2).
 `FIF-RST-003` are the same shape in a file whose checks are prose throughout, and `pmm.md`'s
 `PMM-RST-002` is the shape with a known memory rather than an asserted reset as its subject.
 
-**A requirement whose own check needs the anchor must say in a Note where its anchor comes
+**A requirement whose emet block needs the anchor must say in a Note where its anchor comes
 from, and that the anchor is an obligation on the harness.** That is on the requirement that
 needs one, not on the anchor: the anchor names the checks it serves, but a reader arriving at the
 property first has no other sign that the check is not self-contained, and a check whose trigger
-is unreachable without an anchor reads as a passing check either way. `uart_tx.md`'s
+is unreachable without an anchor reads as a passing check either way. One Note may speak for
+several requirements of its file where it says which. `uart_tx.md`'s
 `UTX-HSK-004` is the worked example of a property that needs one and of the Note that records it
 — every trigger in that file requires `ready = 1`, `UTX-RST-001` supplies such an edge only after
 a `clear` edge, and `UTX-RST-002` is what puts `clear` at edges 1 and 2 of every presented trace.
+
+**A requirement checked by an Acceptance line owes no such Note**, whether or not its check is
+read on an anchored trace. The reason above is about an emet trigger, and an Acceptance line has
+none: it names the stimulus a harness applies and what the harness then observes. What its reader
+needs is in the file's anchor requirement, which binds every harness that reads a check of that
+file and says what dropping the anchor does. `SEQ-RST-006`, `FIF-RST-003` and `PMM-RST-002` each
+say that a harness which drops it reports a correct design as failing rather than letting a wrong
+one pass. So no requirement of `fif.md` owes a Note naming `FIF-RST-003`, `PMM-MEM-002` owes none
+naming `PMM-RST-002`, and neither absence is an omission. Such a requirement may still name its
+anchor where that helps a reader, as `SEQ-EXE-006` and `PMM-RST-001` do.
 
 **Which block specs state one.** A spec that carries emet properties, for a block whose
 interface table has a reset port, always does. What decides that is the port, not the `unit`

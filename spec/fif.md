@@ -435,8 +435,9 @@ throughout the reload (`PMM-PAR-001`, `PMM-PAR-002`).
 
 **Note**: park is `run[s]` = 0 and nothing else, which is `HST-CTL-001`'s decision quoted through
 `PMM-PAR-001` and not re-made here. This file adds only that the bit is combinational, which is
-what makes the host's read-back of its own `RUN` write immediate: the host writes `RUN`, and the
-next `SSTAT<s>` read in the same burst already reports the park.
+what makes the host's read-back of its own `RUN` write immediate: the host writes `RUN`, and its
+next read transfer of `SSTAT<s>` already reports the park. That is a second transfer and not a
+later byte of the first, a transfer having one direction (`HST-FRM-004`).
 
 ### FIF-STA-002 — `stalled`
 
