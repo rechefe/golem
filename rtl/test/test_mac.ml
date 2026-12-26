@@ -237,7 +237,7 @@ let resync_trace ?(bypass_after = false) p =
     edge t;
     if high t.before.tick_en_s0 then incr seen
   done;
-  (* Let the period in progress run one edge past its tick, then move the line. *)
+  (* Move the line: the first edge after the [p]th tick is [t]. *)
   t.i.pin_in := b 16 1;
   let ticks = ref [] in
   for k = 0 to 24 do
@@ -553,7 +553,7 @@ let show_claims t =
   printf "coder:%s\n" (Sexp.to_string [%sexp (coder_owner t : int list)])
 ;;
 
-let%expect_test "MAC-CLM-001 .. MAC-CLM-005: claim, refusal and release" =
+let%expect_test "MAC-CLM-001 .. MAC-CLM-004: claim, refusal and release" =
   let t = create () in
   let both = stuff lor coder in
   let same_edge l =
@@ -593,6 +593,50 @@ let%expect_test "MAC-CLM-001 .. MAC-CLM-005: claim, refusal and release" =
     ref=0110 flag7=true own=coder:()
     ref=0110 flag7=true own=coder:(3)
     ref=0110 flag7=true own=coder:()
+    |}]
+;;
+
+(* The level of each TX bit from [s]; a stuffed bit is taken as it comes due, shown as [s<level>]. *)
+let send t s bits =
+  let level (o : _ Mac.O.t) =
+    int
+      [| o.chn_out_pins_s0; o.chn_out_pins_s1; o.chn_out_pins_s2; o.chn_out_pins_s3 |].(s)
+  and stf_we (o : _ Mac.O.t) =
+    high [| o.stf_we_s0; o.stf_we_s1; o.stf_we_s2; o.stf_we_s3 |].(s)
+  in
+  List.concat_map bits ~f:(fun v ->
+    tx t s v;
+    let sent = Int.to_string (level t.before) in
+    if stf_we t.after
+    then (
+      edge t;
+      [ sent; "s" ^ Int.to_string (level t.before) ])
+    else [ sent ])
+  |> String.concat ~sep:" "
+  |> print_endline
+;;
+
+let%expect_test "MAC-CLM-005: a new owner finds a clean unit, a re-claim keeps it" =
+  let t = create () in
+  cfg t 0x67 6 (* B = 1, IDLE = 0 *);
+  run t 0 true;
+  run t 1 true;
+  (* Sequencer 0 leaves LV = 1 and a run of three ones behind. *)
+  maccfg t 0 (reset_ lor stuff lor coder);
+  send t 0 [ false; true; true; true ];
+  maccfg t 0 0;
+  (* The new owner's ones are coded from IDLE and stall after six, not three. *)
+  maccfg t 1 (stuff lor coder);
+  send t 1 (List.init 6 ~f:(fun _ -> true));
+  (* A re-claim by the owner mid-run keeps LV and the run count. *)
+  send t 1 [ true; true; true ];
+  maccfg t 1 (stuff lor coder);
+  send t 1 [ true; true; true ];
+  [%expect {|
+    1 1 1 1
+    0 0 0 0 0 0 s1
+    1 1 1
+    1 1 1 s0
     |}]
 ;;
 
@@ -731,6 +775,15 @@ let%expect_test "MAC-CLK-005, MAC-CLK-007, MAC-CLK-008: EOP and samples in SE0" 
   line t se0 100;
   printf "EOP=%b\n" (eop t);
   [%expect {| EOP=false |}];
+  (* Nor does a longer EOP_LEN written during an SE0 that already gave its one. *)
+  line t j 20;
+  line t se0 20;
+  maccfg t 0 (reset_ lor stuff lor coder lor dir);
+  cfg t 0x6B 40;
+  line t se0 60;
+  printf "EOP=%b\n" (eop t);
+  [%expect {| EOP=false |}];
+  cfg t 0x6B 10;
   (* A sample taken in SE0 changes no CRC, and ISR takes the raw bit. *)
   line t j 20;
   crc_setup t ~refin:true ~poly:0xA001 ~init:0xFFFF ~res:0xFFFF ~bytes:2;
@@ -777,6 +830,50 @@ let%expect_test "MAC-RST-002: srst drops units, claims and the deadline" =
     pins     (2 2 2 2 2 2 1)
     claim_ref1=1 tick0=0
     claim_ref1=0 tick0=1 flags=0f crc=0000
+    traps=0
+    |}]
+;;
+
+let%expect_test "MAC-RST-001: clear mid-stall with a deadline running" =
+  let t = stuffing_setup () in
+  cfg t 0x56 200;
+  cfg t 0x59 ((3 lsl 5) lor 17);
+  maccfg t 0 (reset_ lor crc_en lor stuff lor coder);
+  run t 0 true;
+  ignore (out_program t (List.take usb_bits 6) ~edges:52 : int array);
+  maccfg t 1 (stuff lor coder);
+  let show () =
+    let o = t.before in
+    edge t;
+    printf
+      "tick=%d flags=%02x crc=%04x ref1=%d trap=%d stf_we=%d irq=%d trap_pc=%d\n"
+      (int o.tick_en_s0)
+      (flags t)
+      (int o.mac_crc)
+      (int o.claim_ref_s1)
+      (int o.trap_s0)
+      (int o.stf_we_s0)
+      (int o.irq_set)
+      (int o.trap_pc_s0)
+  in
+  show ();
+  t.i.clear := Bits.vdd;
+  edge t;
+  t.i.clear := Bits.gnd;
+  show ();
+  let traps = ref 0 in
+  for _ = 1 to 300 do
+    edge t;
+    if high t.before.trap_s0 then incr traps
+  done;
+  printf "traps=%d\n" !traps;
+  [%expect {|
+    OUT at  (0 8 16 24 32 40)
+    tick_en=0 at 48..51 (4 edges)
+    stf_we at (48)
+    pins     (2 2 2 2 2 2 1)
+    tick=0 flags=8e crc=03ff ref1=1 trap=0 stf_we=0 irq=0 trap_pc=17
+    tick=1 flags=0f crc=0000 ref1=0 trap=0 stf_we=0 irq=0 trap_pc=0
     traps=0
     |}]
 ;;
