@@ -524,14 +524,24 @@ the line is at K and not at idle, and USB counts SYNC's final 1 as the first of 
 
 **Statement**: while `DET_EN` = 1 and `EOP_LEN` ≠ 0, the raw tick of `q` at which `LC` becomes `EOP_LEN`
 with the line in **SE0** is an **end of packet**: `EOP` is set, and `SOP` and `ACT` are cleared, at that
-edge. One stretch of SE0 gives at most one.
+edge. One stretch of SE0 gives at most one. A stretch is a run of consecutive edges whose line state is
+SE0, except that an edge at which `clear` = 1 or `srst[q]` = 1 is sampled is the last edge of its
+stretch: SE0 at the edge after it begins a new one, which can give an end of packet of its own.
 
 **Acceptance**: with `B<q>` = 8 and `EOP_LEN` = 10, an SE0 of 16 raw ticks sets `EOP` once, one of 9
 raw ticks does not, and one lasting 1000 ticks sets it once, so a `reset` written during it leaves
-`EOP` = 0 to its end.
+`EOP` = 0 to its end. With the line held in SE0, `run[q]` = 1 throughout, `TDIV_INT<q>` = 4,
+`TDIV_FRAC<q>` = 0 and `EOP` already 1, `srst[q]` = 1 sampled at edge `e` alone gives `EOP` = 0 at edges
+`e+1` to `e+37` and 1 at edge `e+38`; the same `srst` of any other sequencer leaves `EOP` = 1, and after
+a `reset` has cleared it, leaves it 0.
 
 **Note**: SE0 is nominally two bit times, 16 ticks here. The host picks a length below that to
 tolerate jitter and well above the few cycles both lines are low during an ordinary transition.
+
+**Note**: a reset ends the stretch so that nothing seen before it shows after it. `LC` restarts from 0
+there (`MAC-RST-001`, `MAC-RST-002`), and a program restarted by `srst` while the line is still in SE0
+gets its `EOP` whether or not the program before it had one. A `maccfg` write, a change of `EOP_LEN`
+and `DET_EN` = 0 end no stretch.
 
 ### MAC-CLK-007 — A sample taken in SE0 is not data
 
