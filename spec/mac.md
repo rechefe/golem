@@ -204,7 +204,7 @@ after `clear`:
 
 | Unit | Bypassed while | What then holds |
 |------|----------------|-----------------|
-| Tick generator | `TDIV_INT<s>` = 0 | Every edge is a divider tick, and no resync acts. |
+| Tick generator | `TDIV_INT<s>` = 0 and no earlier period is still running: the edge before this one was not a running edge of `s`, or was a divider tick that read `TDIV_INT<s>` = 0 | This edge is a divider tick and a raw tick, and no resync acts. |
 | Deadline timer | `TMR<s>` = 0 | `trap` = 0 for `s`. |
 | CRC | `crc_en<s>` = 0 | `CRC<s>` holds through every chain bit. |
 | Stuffer | `s` does not own it | No tick of `s` is withheld for it and `stf_we` = 0 for `s`. |
@@ -217,6 +217,10 @@ and `chn_in_bit` = `chn_in_pin`.
 **Acceptance**: from `clear`, with no configuration write and no `maccfg` write, those three values
 hold at every edge for every `s`; and with one unit at a time taken out of bypass, only the outputs
 its own requirements name change.
+
+**Note**: a `TDIV_INT<s>` written to 0 on a running sequencer does not bypass the divider at once. The
+period in progress ends first, and the divider tick that ends it drops any tick still owed
+(`MAC-CLK-001`); the bypass begins at the edge after that tick.
 
 **Note**: this is what makes the chain a wire to UART, SPI, I2C and SWD.
 
@@ -343,9 +347,9 @@ is computable from the two programs.
 `maccfg` write of `s` that is granted or requests no unit clears it. `claim_ref` for `s` carries
 `REF<s>`, and `mac_flags[7]` is the OR of every `REF<s>`.
 
-**Acceptance**: `claim_ref` for `s` and `mac_flags[7]` rise at the edge after a refused write of `s`, stay
-1 through other sequencers' granted writes, and fall at the edge after `s`'s next write that is not
-refused; no other sequencer's `claim_ref` moves.
+**Acceptance**: `claim_ref` for `s` and `mac_flags[7]` rise at the edge after a refused write of
+`s`, stay 1 through other sequencers' granted writes, and fall at the edge after `s`'s next write
+that is not refused; no other sequencer's `claim_ref` moves.
 
 **Note**: flag 7 is on a bus every sequencer sees, so it answers in one direction only. A program that
 claims and then reads it 0 has its units; one that reads it 1 may be seeing another's refusal. **A
@@ -394,16 +398,20 @@ Manchester mode is a later addition to `CODCFG`'s reserved bits.
 ### MAC-CLK-001 — The fractional divider
 
 **Statement**: the divider of `s` divides `clock` by `TDIV_INT<s>` + `TDIV_FRAC<s>`/256. With
-`TDIV_INT<s>` = `I` ≥ 1 and `TDIV_FRAC<s>` = `F`, and an 8-bit accumulator `ACC<s>`: where edge `e` is a
-divider tick, the next one is at edge `e + I + c`, where `c` is the carry out of the 8-bit sum `ACC<s> +
-F`, and `ACC<s>` takes that sum modulo 256. With `I` = 0 the next one is at edge `e+1`, whatever `F` is.
-`I` and `F` are the fields' values at edge `e`, so a write to them, to or from 0 included, takes effect
-at the divider tick that ends the period in progress. Only `MAC-CLK-003` and `MAC-CLK-004` restart a
-period before it ends.
+`TDIV_INT<s>` = `I` ≥ 1 and `TDIV_FRAC<s>` = `F`, and an 8-bit accumulator `ACC<s>`: where edge `e`
+is a divider tick, the next one is at edge `e + I + c`, where `c` is the carry out of the 8-bit sum
+`ACC<s> + F`, and `ACC<s>` takes that sum modulo 256. Where edge `e` is a divider tick and `I` = 0,
+whatever `F` is: the next one is at edge `e+1`, `ACC<s>` becomes 0, and the owed count `OWE<s>`
+(`MAC-CLK-004`) becomes 0. Whether edge `e` itself is a raw tick is still read from `OWE<s>` as it
+stood at edge `e`. `I` and `F` are the fields' values at edge `e`, so a write to them, to or from 0
+included, takes effect at the divider tick that ends the period in progress. Only `MAC-CLK-003` and
+`MAC-CLK-004` restart a period before it ends.
 
 **Acceptance**: with `I` = 4 and `F` = 0 ticks are 4 edges apart; with `I` = 52 and `F` = 21 every gap
 is 52 or 53 edges, and any 256 consecutive gaps sum to 13 333 edges; with `I` = 0 every edge is a
-tick.
+tick. On a running sequencer with `F` = 128, `TDIV_INT<s>` written from 0 to 4 after any number of edges
+at 0 gives gaps of 4, 5, 4, 5, … from the first divider tick that reads 4; written back to 0, it gives a
+tick at every edge from the first divider tick that reads 0.
 
 **Note**: 52 + 21/256 is 115 200 baud at 8 ticks a bit from 48 MHz, 25 parts per million fast. The
 accumulator is what keeps the error from growing: a tick is never more than one cycle from its ideal
@@ -441,19 +449,23 @@ read at each of the two edges as it stands there. At one:
 At every edge, transitions included, the owed count shapes the raw tick; the last column holds at
 running edges, `MAC-CLK-003` giving the others:
 
-| Divider tick at this edge | `OWE<s>` | Raw tick | `OWE<s>` after, unless this edge is a line transition |
+| Divider tick at this edge | `OWE<s>` | Raw tick | `OWE<s>` after, unless this edge is a line transition or a divider tick at which `TDIV_INT<s>` = 0 |
 |---|---|---|---|
 | yes | < 0 | no | `OWE<s>` + 1 |
 | yes | ≥ 0 | yes | unchanged |
 | no | > 0 | yes | `OWE<s>` − 1 |
 | no | ≤ 0 | no | unchanged |
 
-**Acceptance**: with `I` = 4, `F` = 0, `B` = 8, resync on, and a program that samples every 8 ticks: a
-transition seen at edge `t` with `p` = 2 is followed by raw ticks at `t+1`, `t+2`, `t+4`, `t+8`,
+A divider tick at which `TDIV_INT<s>` = 0 leaves `OWE<s>` = 0 (`MAC-CLK-001`). It is never a line
+transition, which needs `TDIV_INT<s>` ≥ 1 at the same edge.
+
+**Acceptance**: with `I` = 4, `F` = 0, `B` = 8, resync on, and a program that samples every 8 ticks:
+a transition seen at edge `t` with `p` = 2 is followed by raw ticks at `t+1`, `t+2`, `t+4`, `t+8`,
 `t+12` and `t+16`, the last of which is the next sample; one with `p` = 6 is followed by its only
 two raw ticks at `t+12` and `t+16`; one with `p` = 4 by ticks at `t+4` … `t+16`. In all three the
 sample is at `t+16`, half a bit after the transition. With `p` = 8 the ticks are at `t+4`, `t+8`, …
-and none is owed.
+and none is owed. With `p` = 7, and `TDIV_INT<s>` reading 0 from edge `t+2` on, `t+4` is a divider
+tick and no raw tick, and every edge from `t+5` on is a raw tick.
 
 **Note**: the rule moves the program's *next sample* to the centre of the bit the transition opened,
 whatever the program does between samples, and the program needs no instruction for it. Restarting the
@@ -472,14 +484,14 @@ wants resync uses a divider of 2 or more.
 
 ### MAC-CLK-006 — `tick_en`
 
-**Statement**: `tick_en` for `s` is 1 at an edge exactly when all three hold: the table of `MAC-CLK-004`
-reads a raw tick for `s`, at a running edge or not; the stuffer is not withholding it (`MAC-STF-001`);
-and `trap` = 0 for `s`. It is a function of this block's registers alone and of no input of the same
-cycle.
+**Statement**: `tick_en` for `s` is 1 at an edge exactly when all three hold: the table of
+`MAC-CLK-004` reads a raw tick for `s`, at a running edge or not; the stuffer is not withholding at
+that edge, which `MAC-STF-001` also decides at a running edge or not; and `trap` = 0 for `s`. It is
+a function of this block's registers alone and of no input of the same cycle.
 
 **Acceptance**: `tick_en` equals that conjunction at every edge of a trace that exercises the
-divider, a resync, a stall and a trap; and in the generated Verilog no input port reaches `tick_en`
-combinationally.
+divider, a resync, a stall, a park during a stall and a trap; and in the generated Verilog no input
+port reaches `tick_en` combinationally.
 
 ### MAC-CLK-002 — SOP
 
@@ -624,8 +636,10 @@ meets its 240-cycle deadline with 4.75 bit times to spare only because of it.
 ### MAC-CRC-005 — The width is a build parameter
 
 **Statement**: `CRC<s>`, `CRC_POLY<s>`, `CRC_INIT<s>` and `CRC_RES<s>` are `CRC_W` bits wide, and no
-other requirement of this file changes with `CRC_W`. A build with `CRC_W` = 32 uses the addresses
-`0x61` … `0x66`, which are reserved at `CRC_W` = 16 (`MAC-MAP-001`).
+other requirement's Statement changes with `CRC_W`. The register values this file gives in the other
+requirements' Acceptance lines and Notes, and in **Observations**, are those at `CRC_W` = 16. A
+build with `CRC_W` = 32 uses the addresses `0x61` … `0x66`, which are reserved at `CRC_W` = 16
+(`MAC-MAP-001`).
 
 **Acceptance**: the design elaborates at `CRC_W` = 16 and at 32 from one source; at 32, `CRC_REFIN` = 1
 with `P` = `0xEDB88320` from `0xFFFFFFFF` over `"123456789"` gives a `mac_crc` of `0xCBF43926` with
@@ -648,16 +662,26 @@ So everything the program would have done at the `B`-th raw tick after `k` and l
 ticks later, unchanged. The program spends no instruction, no `OSR` bit and no branch on a stuffed
 bit.
 
-The stall is counted in raw ticks: while `s` is parked it neither advances nor ends. `B<s>` is read
-twice, at edge `k` for the raw ticks up to `r(B)` and at `r(B)` for the length of the stall, so a write to
-`BT<s>` at any other time changes no stall already scheduled. Where a second
-run completes before `r(B)`, the count restarts from that later edge.
+The stuffer withholds by the state of this count and not by `run[s]`: at any edge after `k`, a
+running edge of `s` or not, it withholds exactly where the next raw tick of `s` to be counted, at
+that edge or later, is one of `r(B)` … `r(2B-1)`. The stall is counted in raw ticks, so while `s` is
+parked it neither advances nor ends: `tick_en` = 0 at every parked edge that falls between `r(B-1)`
+and `r(2B-1)`, or between `k` and `r(1)` where `B` = 1. `B<s>` is read twice, at edge `k` for the
+raw ticks up to `r(B)` and at `r(B)` for the length of the stall, so a write to `BT<s>` at any other
+time changes no stall already scheduled. Where a second run completes before `r(B)`, the count
+restarts from that later edge.
 
-**Acceptance**: with `TDIV_INT` = 1, `TDIV_FRAC` = 0, `B` = 8, `STF_LEN` = 6 and an owner whose program
-applies an `OUT pins, 1` every 8 ticks, the first at edge 2 and the bits `1,1,1,1,1,1,0`: the sixth
-`OUT` is applied at edge 42, `tick_en` = 1 at edges 43 to 49 and 0 at edges 50 to 57, `stf_we` = 1 at
-edge 50 alone, and the seventh `OUT` is applied at edge 58. `OSR` has shifted seven times. With
-`TDIV_INT` = 4 the same holds with each count of edges multiplied by 4.
+**Acceptance**: with `TDIV_INT` = 1, `TDIV_FRAC` = 0, `B` = 8, `STF_LEN` = 6 and an owner whose
+program applies an `OUT pins, 1` every 8 ticks, the first at edge `e` and the bits `1,1,1,1,1,1,0`:
+the sixth `OUT` is applied at edge `e+40`, `tick_en` = 1 at edges `e+41` to `e+47` and 0 at edges
+`e+48` to `e+55`, `stf_we` = 1 at edge `e+48` alone, and the seventh `OUT` is applied at edge
+`e+56`. `OSR` has shifted seven times. With `TDIV_INT` = 4 the same holds counted in raw ticks: of
+those after the sixth `OUT`, `tick_en` = 1 at the first 7 and 0 at the next 8, `stf_we` = 1 at the
+8th alone, and the seventh `OUT` is applied at the 16th.
+
+With `TDIV_INT` = 1 again and `run[s]` = 0 sampled at edges `e+48` to `e+57`: `tick_en` = 0 and
+`stf_we` = 0 at all ten, `stf_we` = 1 at edge `e+58` alone, `tick_en` = 0 at edges `e+58` to `e+65`, and
+the seventh `OUT` is applied at edge `e+66`.
 
 **Note**: this is the one place Golem departs from a PIO-shaped machine. A stuffed bit takes a bit time
 on the wire and no bit from the `OSR`, and a cycle-exact program can skip an iteration only with a
@@ -691,8 +715,8 @@ the stall, and `chn_out_pins` carries a chain bit of 0 passed through the coder 
 `MAC-COD-001`). The write that asks for is the one an `OUT pins, 1` of that bit, applied by `s` at
 that edge, would make. The CRC does not take the bit.
 
-**Acceptance**: as `MAC-STF-001`, with `s` owning the coder too: `chn_out_pins[0]` at edge 50 is the
-complement of the level the sixth 1 drove, and `CRC<s>` is the same at edges 43 and 58.
+**Acceptance**: as `MAC-STF-001`, with `s` owning the coder too: `chn_out_pins[0]` at edge `e+48` is
+the complement of the level the sixth 1 drove, and `CRC<s>` is the same at edges `e+41` and `e+56`.
 
 ### MAC-STF-004 — Receiving a stuffed bit
 
@@ -800,9 +824,9 @@ A **trap edge** of `s` is a running edge of `s` at which `trap` = 1. At it `TMR<
 the trap edge is edge `e+L` and `PC` = `TMR_TRAP<s>` at edge `e+L+1`. With `L` = 0 the write leaves
 the timer off.
 
-**Acceptance**: with `L` = 5 loaded at edge 1, `TMR<s>` reads 5, 4, 3, 2, 1 at edges 2 to 6, `trap`
-= 1 at edge 6 alone, and `TMR<s>` = 0 from edge 7. With `L` = 1 the trap edge is the edge after the
-write. With `L` = 1 200 000 it is 1 200 000 edges after it, 25 ms at 48 MHz.
+**Acceptance**: with `L` = 5 loaded at edge `e`, `TMR<s>` reads 5, 4, 3, 2, 1 at edges `e+1` to
+`e+5`, `trap` = 1 at edge `e+5` alone, and `TMR<s>` = 0 from edge `e+6`. With `L` = 1 the trap edge
+is the edge after the write. With `L` = 1 200 000 it is 1 200 000 edges after it, 25 ms at 48 MHz.
 
 ### MAC-TMR-002 — The timer counts clock cycles and never stalls
 
