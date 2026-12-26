@@ -17,9 +17,6 @@
 //
 // Data wider than a byte is checked at one arbitrary, constant bit position (`bsel32`,
 // `bsel16`), which covers every position.
-//
-// `HST_KNOWN_258`: `miso` is left unchecked in the cycle after `csn` falls, where the block
-// carries a stale read bit (issue #258, against HST-RDL-002). #260 removes the define.
 
 `default_nettype none
 
@@ -279,13 +276,7 @@ module hst_formal (
   wire pmem_we_m = wr_commit && is_pdata && widx_now[0] && ptr[7:5] < 3'd4;
 
   wire strobes_checked = f_past_valid && !clear;
-`ifdef HST_KNOWN_258
-  reg fall_q;
-  always @(posedge clock) fall_q <= fall;
-  wire miso_checked = f_past_valid && miso_known && !fall_q;
-`else
   wire miso_checked = f_past_valid && miso_known;
-`endif
 
   always @(posedge clock) begin
     if (strobes_checked) begin

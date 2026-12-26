@@ -67,9 +67,6 @@ class Bench:
         self.clear_at: set[int] = set()
         self.hooks = []  # callables (cycle, Inputs), run before the cycle is driven
         self.after = []  # callables (cycle, Outputs), run once the cycle is sampled
-        self.strict = False  # True: no allowance for the known HST-RDL-002 glitch
-        self._fall = None
-        self._csn = 1
 
     @property
     def cycle_no(self):
@@ -118,14 +115,7 @@ class Bench:
         await Timer(10, unit="ns")
         got = self._sample()
         want = self.model.step(self.i)
-        if self._csn and not self.i.csn:
-            self._fall = c
-        self._csn = self.i.csn
-        fields = ["attn", "run", "srst"]
-        # Known design bug, #258: after a read, `miso` can carry a stale bit during
-        # the cycle after CSn falls. That one cycle is left to the skipped strict test.
-        if self.strict or self._fall is None or c != self._fall + 1:
-            fields.append("miso")
+        fields = ["miso", "attn", "run", "srst"]
         if not self.i.clear:
             fields += list(Outputs.STROBES)
         for f in fields:
@@ -568,15 +558,11 @@ async def test_hst_rdl_003_sstat_slvl_burst(dut):
         b.i.parked[s], b.i.tx_level[s], b.i.rx_level[s] = 0, 0, 0
 
 
-@cocotb.test(skip=True)
+@cocotb.test()
 async def test_hst_rdl_002_command_byte_silent_after_a_read(dut):
     """HST-RDL-002: `miso` carries 0 up to and including cycle p8+1 of every transfer,
-    whatever the transfer before it read.
-
-    `skip`: temporary, until #258 is fixed; #260 removes it and the
-    allowance in `Bench.cycle`. `expect_fail` would turn the fixing PR's run red."""
+    whatever the transfer before it read."""
     b = await _bench(dut)
-    b.strict = True
     await b.write(ATTN_MASK, 0xFF)
     # One data byte of ATTN_CAUSE leaves ATTN_MASK = 0xFF as the next byte of the burst.
     await b.read(ATTN_CAUSE, 1)
