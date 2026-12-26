@@ -212,6 +212,80 @@ let%expect_test "SEQ-RST-001/SEQ-RST-006/SEQ-EXE-001/SEQ-EXE-005: pc_s0 applies 
   [%expect {| pc_s0_by_edge=0,0,0,1,2,2,2,2 |}]
 ;;
 
+(* [PUSH] noblock, SEQ-FIO-001: opcode 3'd4, dir = 0, block = 0; rx_push is 1 exactly at an
+   applied edge (SEQ-FIO-002). *)
+let push_noblock ~delay = (4 lsl 13) lor (delay lsl 8)
+
+(* One line per edge for sequencer 0: the pc the edge commits, and the rx_push and stall it
+   decided. *)
+let print_edge_s0 sim e =
+  let i : _ Seq_array.I.t = Cyclesim.inputs sim in
+  let after : _ Seq_array.O.t = Cyclesim.outputs ~clock_edge:After sim in
+  let before : _ Seq_array.O.t = Cyclesim.outputs ~clock_edge:Before sim in
+  printf
+    "edge %d: clear=%d run=%d tick_en=%d -> pc=%d rx_push=%d stall=%s\n"
+    e
+    (Bits.to_int !(i.clear))
+    (Bits.to_int !(i.run_s0))
+    (Bits.to_int !(i.tick_en_s0))
+    (Bits.to_int !(after.pc_s0))
+    (Bits.to_int !(before.rx_push_s0))
+    (Bits.to_string !(before.stall_s0))
+;;
+
+let%expect_test "SEQ-RST-001/SEQ-EXE-005: sequencer 0 applies nothing at a clear edge with \
+                  run_s0 = 1, nor at a run_s0 = 0 edge with clear = 0" =
+  let sim = create_sim () in
+  let i : _ Seq_array.I.t = Cyclesim.inputs sim in
+  default_inputs i;
+  i.instr_s0 := b 16 (push_noblock ~delay:0);
+  for e = 1 to 8 do
+    i.clear := if e <= 3 then Bits.vdd else Bits.gnd;
+    i.run_s0 := if e >= 4 && e <= 6 then Bits.gnd else Bits.vdd;
+    Cyclesim.cycle sim;
+    print_edge_s0 sim e
+  done;
+  [%expect
+    {|
+    edge 1: clear=1 run=1 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 2: clear=1 run=1 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 3: clear=1 run=1 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 4: clear=0 run=0 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 5: clear=0 run=0 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 6: clear=0 run=0 tick_en=1 -> pc=0 rx_push=0 stall=0000
+    edge 7: clear=0 run=1 tick_en=1 -> pc=1 rx_push=1 stall=0000
+    edge 8: clear=0 run=1 tick_en=1 -> pc=2 rx_push=1 stall=0000
+    |}]
+;;
+
+let%expect_test "SEQ-EXE-001/SEQ-EXE-003: sequencer 0 counts instructions and delay ticks in \
+                  tick_en_s0 edges and applies nothing while it is 0" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_array.I.t = Cyclesim.inputs sim in
+  i.run_s0 := Bits.vdd;
+  let pc_s0 () = Bits.to_int !((Cyclesim.outputs ~clock_edge:After sim).pc_s0) in
+  (* Address 0 is PUSH noblock [1], every other address PUSH noblock. *)
+  let prog a = push_noblock ~delay:(if a = 0 then 1 else 0) in
+  List.iteri [ 0; 1; 0; 0; 1; 0; 1; 0; 1 ] ~f:(fun n tick_en ->
+    i.tick_en_s0 := b 1 tick_en;
+    i.instr_s0 := b 16 (prog (pc_s0 ()));
+    Cyclesim.cycle sim;
+    print_edge_s0 sim (n + 1));
+  [%expect
+    {|
+    edge 1: clear=0 run=1 tick_en=0 -> pc=0 rx_push=0 stall=0001
+    edge 2: clear=0 run=1 tick_en=1 -> pc=1 rx_push=1 stall=0000
+    edge 3: clear=0 run=1 tick_en=0 -> pc=1 rx_push=0 stall=0001
+    edge 4: clear=0 run=1 tick_en=0 -> pc=1 rx_push=0 stall=0001
+    edge 5: clear=0 run=1 tick_en=1 -> pc=1 rx_push=0 stall=0010
+    edge 6: clear=0 run=1 tick_en=0 -> pc=1 rx_push=0 stall=0001
+    edge 7: clear=0 run=1 tick_en=1 -> pc=2 rx_push=1 stall=0000
+    edge 8: clear=0 run=1 tick_en=0 -> pc=2 rx_push=0 stall=0001
+    edge 9: clear=0 run=1 tick_en=1 -> pc=3 rx_push=1 stall=0000
+    |}]
+;;
+
 let%expect_test "SEQ-RST-007: sequencer 0's srst leaves pin_out and irq_flags alone while \
                   sequencer 2 drives them (the cross-sequencer \"nothing else\" case)" =
   let sim = create_sim () in
