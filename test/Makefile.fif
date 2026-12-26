@@ -1,0 +1,12 @@
+# FIF-* over golem_hst + golem_fif + golem_seq_array + golem_pmm, issue #203.
+SIM ?= icarus
+FST ?= -fst
+TOPLEVEL_LANG ?= verilog
+SRC_DIR = $(PWD)/../src
+SIM_BUILD = sim_build/fif
+
+VERILOG_SOURCES = $(SRC_DIR)/golem.v $(PWD)/tb_fif_chip.v
+TOPLEVEL = tb_fif_chip
+COCOTB_TEST_MODULES = test_fif_chip_rtl
+
+include $(shell cocotb-config --makefiles)/Makefile.sim

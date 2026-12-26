@@ -12,14 +12,15 @@
 # `results.xml` the root Makefile's `sim` target checks; it has to precede
 # `include $(shell cocotb-config --makefiles)/Makefile.sim` below, whose own first target
 # ("all", "sim") would otherwise become the default instead.
-.PHONY: all seq-rtl seq-rst001 pmm pmm-par hst
+.PHONY: all seq-rtl seq-rst001 pmm pmm-par hst fif
 
-all: results.xml seq-rtl seq-rst001 pmm pmm-par hst
+all: results.xml seq-rtl seq-rst001 pmm pmm-par hst fif
 	$(PYTHON_BIN) merge_junit.py results.xml results_seq.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_seq_rst001.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_pmm.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_pmm_par.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_hst.xml
+	$(PYTHON_BIN) merge_junit.py results.xml results_fif.xml
 
 seq-rtl:
 	$(MAKE) -f Makefile.seq clean
@@ -40,6 +41,10 @@ pmm-par:
 hst:
 	$(MAKE) -f Makefile.hst clean
 	$(MAKE) -f Makefile.hst COCOTB_RESULTS_FILE=results_hst.xml
+
+fif:
+	$(MAKE) -f Makefile.fif clean
+	$(MAKE) -f Makefile.fif COCOTB_RESULTS_FILE=results_fif.xml
 
 # defaults
 SIM ?= icarus
