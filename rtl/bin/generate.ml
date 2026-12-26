@@ -94,10 +94,16 @@ let () =
   let fif_circuit =
     Fif.create_exn ~name:Golem.Fif.module_name (Golem.Fif.create scope)
   in
+  (* The MAC-assist units (issue #279) likewise: a sixth standalone circuit until chip
+     integration (issue #247) is done and spec/mac.md's Open points are applied. *)
+  let module Mac = Circuit.With_interface (Golem.Mac.I) (Golem.Mac.O) in
+  let mac_circuit =
+    Mac.create_exn ~name:Golem.Mac.module_name (Golem.Mac.create scope)
+  in
   let buffer = Buffer.create 65536 in
-  (* The sequencer, host-link, program-memory and FIFO circuits are emitted first and the chip
+  (* The standalone circuits are emitted first and the chip
      top last, so the lint pragma below - scoped to the top module's own text by finding it and
-     running to the end of the buffer - covers only the top and not the other four's own
+     running to the end of the buffer - covers only the top and not the others' own
      genuinely-unread bits (SEQ-ENC-008's don't-cares among them). *)
   Rtl.output
     ~database:(Scope.circuit_database scope)
@@ -119,6 +125,11 @@ let () =
     ~output_mode:(To_buffer buffer)
     Verilog
     fif_circuit;
+  Rtl.output
+    ~database:(Scope.circuit_database scope)
+    ~output_mode:(To_buffer buffer)
+    Verilog
+    mac_circuit;
   Rtl.output
     ~database:(Scope.circuit_database scope)
     ~output_mode:(To_buffer buffer)
