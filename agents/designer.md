@@ -12,8 +12,10 @@ and counterexample traces are yours to read.
 
 ## Steps
 
-1. Read the issue and every requirement ID it names, from the `spec-provisional` branch:
-   `git show origin/spec-provisional:spec/<file>.md`.
+1. Read the issue and every requirement ID it names from `main`, after a `git fetch origin`:
+   `git show origin/main:spec/<file>.md`. Then apply the clarifications still waiting for their
+   batch merge: `git diff origin/main...origin/spec-provisional -- spec/` prints them, or
+   nothing when there are none. Never read a whole file from `spec-provisional`: it can lag `main`.
 2. Implement in `rtl/src/`. Cite the requirement ID beside the logic that satisfies it.
 3. Add expect tests in `rtl/test/` for the behaviour you built (ASCII waveforms welcome).
 4. `make rtl` to regenerate `src/*.v`, then `make ci`.

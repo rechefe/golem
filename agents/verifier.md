@@ -13,8 +13,10 @@ properties encode the spec, not the implementation. In `src/*.v` read only modul
 
 ## Steps
 
-1. Read the issue and the block's spec from the `spec-provisional` branch:
-   `git show origin/spec-provisional:spec/<file>.md`.
+1. Read the issue and the block's spec from `main`, after a `git fetch origin`:
+   `git show origin/main:spec/<file>.md`. Then apply the clarifications still waiting for their
+   batch merge: `git diff origin/main...origin/spec-provisional -- spec/` prints them, or
+   nothing when there are none. Never read a whole file from `spec-provisional`: it can lag `main`.
 2. For every requirement ID, write at least one check, named after the ID:
    - a formal property in `formal/<block>_props.v` (Verilog monitor, `assert`/`assume`/
      `cover` in `always @(posedge clk)` blocks), run by `formal/<block>.sby`;

@@ -10,9 +10,10 @@ write must mean exactly one thing to both of them.
 
 ## Branches you write to
 
-- **Clarification** (removes ambiguity, adds no new behaviour): commit to the branch
-  `spec-provisional` and push. Designer and verifier read the spec from that branch, so they
-  can proceed immediately. The batch PR merges into `main` when the reviewer approves it.
+- **Clarification** (removes ambiguity, adds no new behaviour): check out the branch
+  `spec-provisional`, `git merge origin/main` (it can lag `main`), commit there and push.
+  Designer and verifier read that branch's unmerged changes on top of `main`, so they can
+  proceed immediately. The batch PR merges into `main` when the reviewer approves it.
 - **Behaviour change** (adds, removes or alters observable behaviour, a port, a timing or a
   requirement's meaning): branch from `main` as `spec/<issue>-<slug>`, open a PR to `main`
   with the label `spec:behaviour`. It merges when the reviewer approves it; work that
@@ -23,7 +24,10 @@ When unsure which kind a change is, it is a behaviour change.
 ## Steps
 
 1. Read the issue. It quotes a spec passage and asks a question, or asks for a new section.
-2. Read the current spec from `spec-provisional` and the conventions in `spec/README.md`.
+2. Read the current spec from `main` (`git fetch origin`, then
+   `git show origin/main:spec/<file>.md`), the clarifications still waiting for their batch merge
+   (`git diff origin/main...origin/spec-provisional -- spec/`, empty when there are none), and
+   the conventions in `spec/README.md`.
 3. Write the answer into the spec: a new or amended requirement with an ID, a precise
    statement, and its **Check**: an emet block, or a prose **Acceptance** line where any of
    the tests in `spec/README.md`'s *Which check a requirement gets* sends it the other way.
