@@ -13,15 +13,19 @@
 # the one `results.xml` the root Makefile's `sim` target checks; it has to precede
 # `include $(shell cocotb-config --makefiles)/Makefile.sim` below, whose own first target
 # ("all", "sim") would otherwise become the default instead.
-.PHONY: all seq-rtl seq-rst001 pmm pmm-par hst fif
+.PHONY: all asm seq-rtl seq-rst001 pmm pmm-par hst fif
 
-all: results.xml seq-rtl seq-rst001 pmm pmm-par hst fif
+all: asm results.xml seq-rtl seq-rst001 pmm pmm-par hst fif
 	$(PYTHON_BIN) merge_junit.py results.xml results_seq.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_seq_rst001.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_pmm.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_pmm_par.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_hst.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_fif.xml
+
+# The sequencer assembler's pytest tests (issue #244): no simulator, here so `make sim` runs them.
+asm:
+	$(PYTHON_BIN) -m pytest asm -q
 
 seq-rtl:
 	$(MAKE) -f Makefile.seq clean

@@ -52,3 +52,16 @@ surfer tb.fst
 testbench; its own tests in `test_seq_model.py` run directly with
 `python3 -m pytest test/test_seq_model.py -q`, outside `make sim`. See `seq_model.py`'s module
 docstring for why.
+
+## `asm/`
+
+`asm/` assembles the sequencer instruction set of `spec/seq.md` (`SEQ-ENC-*`) into program words
+and the host write bursts that load them; `asm/assembler.py`'s docstring gives the source syntax.
+`make sim` runs its tests; on their own, from `test/`: `python3 -m pytest asm -q`.
+
+```python
+from asm import assemble
+
+program = assemble(source, OUT_BASE=8, OUT_WIDTH=1)   # words, config, labels
+program.load_bursts(0)                                # [(address, bytes), ...] for sequencer 0
+```
