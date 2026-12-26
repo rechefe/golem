@@ -13,6 +13,7 @@ checks against it; nothing here is inferred from the RTL.
 | `hst.md`      | Host SPI link: framing, the register map, program load and `ATTN` |
 | `pmm.md`      | Program memory: the instruction memory each sequencer fetches from, its load path and park-and-reload |
 | `fif.md`      | Data path: the per-sequencer TX and RX FIFOs, backpressure, and the status the host reads |
+| `mac.md`      | MAC-assist units: tick generator, deadline timer, CRC, stuffer, line coder and SOP/EOP detector, and the chain they form |
 | `emet.md`     | emet: the property language checks are written in (not a block) |
 
 ## Conventions
@@ -165,27 +166,27 @@ harness that drops the constraint.
 A spec whose checks are prose throughout states one where a check in it can be read only on a
 trace whose initial state something outside the check established — `SEQ-RST-006` for
 `SEQ-EXE-006`'s two runs and `FIF-RST-003` for FIFO contents an unreset simulation leaves at X,
-both anchored by an asserted reset, and `PMM-RST-002` for the instruction words `clear` does not
-reach, anchored instead by what the harness or an earlier edge of the trace wrote there.
-`top.md` states none, and that is not an omission: its own reset requirements are checked **from
-any state** with `clear` sampled at a named edge (`TOP-RST-002`'s Acceptance line is the
-pattern), and the sub-block checks its other Acceptance lines read are anchored by their own
-blocks' requirements — which is why `TOP-RST-001`'s line drives two pad-low cycles,
-`UTX-RST-002`'s floor seen through the `rst_n` synchroniser. `hst.md` states none for the first
-of those reasons alone: every check in it that turns on a reset state is stated from any state
-with `clear` sampled at a named edge (`HST-RST-001`, `HST-RST-002`, `HST-CTL-001`), and the
+both anchored by an asserted reset as `mac.md`'s `MAC-RST-003` is, and `PMM-RST-002` for the
+instruction words `clear` does not reach, anchored instead by what the harness or an earlier edge
+of the trace wrote there. `top.md` states none, and that is not an omission: its own reset
+requirements are checked **from any state** with `clear` sampled at a named edge (`TOP-RST-002`'s
+Acceptance line is the pattern), and the sub-block checks its other Acceptance lines read are
+anchored by their own blocks' requirements — which is why `TOP-RST-001`'s line drives two pad-low
+cycles, `UTX-RST-002`'s floor seen through the `rst_n` synchroniser. `hst.md` states none for the
+first of those reasons alone: every check in it that turns on a reset state is stated from any
+state with `clear` sampled at a named edge (`HST-RST-001`, `HST-RST-002`, `HST-CTL-001`), and the
 transfers its framing checks read are opened inside the presented trace by a fall of `csn`
 (`HST-FRM-001`) rather than by a state a harness must establish before edge 1.
 
 **How long the anchor is, is the block's own and the requirement states it**: two edges for
-`UTX-RST-002`, three for `SEQ-RST-006`, one for `FIF-RST-003`. **A spec that carries emet
-properties may not ask for fewer than edges 1 and 2.** Two, not one, because no firing happens
-at edge 1 (`emet.md`, "The execution model"): a reset asserted at edge 1 alone triggers an
-`at 1 after <reset>` anchor property nowhere, so nothing is anchored, while edge 1 is what fixes
-the state that edge 2 — the first checked edge — reads. Edge 2 anchors the firing and edge 1
-anchors what that firing's edge sees. A spec whose checks are prose throughout has no firing to
-place and takes the length its own checks need, which its requirement says and justifies; a
-longer run than the floor is open to any spec on the same terms.
+`UTX-RST-002`, three for `SEQ-RST-006`, one for `FIF-RST-003` and `MAC-RST-003`. **A spec that
+carries emet properties may not ask for fewer than edges 1 and 2.** Two, not one, because no
+firing happens at edge 1 (`emet.md`, "The execution model"): a reset asserted at edge 1 alone
+triggers an `at 1 after <reset>` anchor property nowhere, so nothing is anchored, while edge 1 is
+what fixes the state that edge 2 — the first checked edge — reads. Edge 2 anchors the firing and
+edge 1 anchors what that firing's edge sees. A spec whose checks are prose throughout has no
+firing to place and takes the length its own checks need, which its requirement says and
+justifies; a longer run than the floor is open to any spec on the same terms.
 
 **An anchor's length is not a claim about how long the block takes to reset**, and the two
 numbers are not to be reconciled. A block may reach its reset state one edge after a single
@@ -367,6 +368,7 @@ turns away, inside one requirement instead of across two.
 | `hst.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 | `pmm.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 | `fif.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
+| `mac.md`  | Prose throughout. No emet block and no `unit` block, by decision.  |
 
 **emet is the default.** A block spec with no row here carries an emet block wherever the tests
 above allow one, so a missing row is not an open question; a row is how a **file-wide**
@@ -690,3 +692,39 @@ two of them give. A different answer needs the same change to emet `seq.md` need
 a quantifier, and a way to name a signal below a block's own ports. The first candidate if that
 ever arrives is `FIF-STA-002`, whose `stalled[s]` is the OR of four bits of one input port and
 would be an `invariant` the day emet had an index.
+
+### Why `mac.md` is prose
+
+**By decision, not because nobody has converted it yet**, and reached the same way as the five rows
+above: by applying the five tests to the *shapes* a `MAC-*` Statement takes, so that a `MAC-*`
+requirement written later is decided by the tests too.
+
+Two reasons are file-wide.
+
+**The block's interface is a function of `N`**, as in `seq.md`'s, `pmm.md`'s and `fif.md`'s first
+file-wide reason: every port but `clock`, `clear`, the three `cfg_*`, `mac_flags`, `mac_crc`, `pin_in`
+and `irq_set` exists once per sequencer, and emet has no index, no parameter and no quantifier
+(`emet.md`, "Limitations of v0"). Tests 3 and 4.
+
+**The subjects are registers that are not ports.** Who owns a unit, `CRC<s>`, `TMR<s>`, the run count,
+the owed ticks, `LV` and every configuration field are internal to the block, and the region they are
+configured through is write-only, so the values a Statement names never appear at a port. Test 3.
+
+The remaining shapes, each by its Statement:
+
+- **Netlist and elaboration checks** — no flip-flop on the chain (`MAC-CHN-004`), one instance of each
+  shared unit (`MAC-CLM-006`), one source at two widths (`MAC-CRC-005`), no input reaching `tick_en`
+  combinationally (`MAC-CLK-006`). Test 1.
+- **Counts over an unbounded stretch of a trace** — the fractional divider's average (`MAC-CLK-001`),
+  a stall measured in raw ticks and not in edges (`MAC-STF-001`), a deadline of up to 2^24 − 1 edges
+  read from a field (`MAC-TMR-001`). Each needs auxiliary state. Test 4.
+- **A difference between two runs** — that a stall changes one signal and no other (`MAC-STF-005`) and
+  that the count of a deadline does not depend on the divider or the stuffer (`MAC-TMR-002`). Test 1.
+- **A composition with another block's instruction semantics** — which instruction is blocked and
+  which edge it is applied at (`MAC-STF-006`, `MAC-TMR-003`, `MAC-TMR-004`) are `SEQ-*`'s. Tests 3 and 5.
+- **A trace anchor** — `MAC-RST-003`. Tests 1 and 2, as for `SEQ-RST-006`, `PMM-RST-002`,
+  `FIF-RST-003` and `UTX-RST-002`.
+
+So `mac.md` stays in one check language, as its five neighbours do. A different answer needs the same
+change to emet `seq.md` needs: a parameter or a quantifier, and a way to name a signal below a block's
+own ports.
