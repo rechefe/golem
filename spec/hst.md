@@ -396,17 +396,27 @@ are not undone, and they are the only two: the bits a read has already placed on
 a read of an `RXD<s>` window popped at its byte index 0 and then did not deliver in full
 (`HST-FIO-002`).
 
-**Acceptance**: a transfer ending after 4 bits of the command byte, and a write transfer ending
-after its command byte plus 12 bits, leave every register, every IRQ flag and both FIFOs of every
-sequencer unchanged, and the following transfer reads `ID` correctly; a 6-byte write burst to
-`TXD0` pushes exactly one word; a read of `RXD0` ended after two bytes has popped exactly one word,
-and the following transfer — presented with all four clauses of `HST-FRM-002` at their minimum, so
-that its command byte's byte-commit edge is the tightest the host may make it — returns the word
-after it.
+**Acceptance**: a transfer ending after 4 bits of the command byte, and a write transfer whose
+command byte addresses the reserved address `0x1F` ending after its command byte plus 12 bits,
+assert no strobe, `cfg_we` included, and leave every register, every IRQ flag and both FIFOs of
+every sequencer unchanged, and the following transfer reads `ID` correctly; a write transfer whose
+command byte addresses `ATTN_MASK` ending after its command byte plus 12 bits leaves `ATTN_MASK`
+holding its first data byte, which is complete (`HST-FRM-005`), and every other register, every IRQ
+flag and both FIFOs of every sequencer unchanged; a 6-byte write burst to `TXD0` pushes exactly one
+word; a read of `RXD0` ended after two bytes has popped exactly one word, and the following transfer
+— presented with all four clauses of `HST-FRM-002` at their minimum, so that its command byte's
+byte-commit edge is the tightest the host may make it — returns the word after it.
 
 **Note**: discarding is the only answer that keeps a transfer's effect a function of the bytes that
 completed. The alternative — committing the bits received, zero-filled — would make a host's cable
 glitch write a register it never named.
+
+**Note**: 12 bits after the command byte are one complete data byte and four bits of a second, and
+only the second is cut short. The first commits as any other does (`HST-FRM-005`), so the transfer
+as a whole changes nothing only where that byte changes nothing by itself. `0x1F` is such an
+address, being reserved (`HST-MAP-002`), and the address the cut byte would reach after it is
+`0x20`, `PMAP_OUT<0>` (`HST-FRM-006`), where a design that committed the cut byte asserts `cfg_we`
+whatever the four bits were (`HST-MAP-004`).
 
 **Note**: the last Acceptance clause is a check on `FIF-*` as much as on this block. "The following
 transfer returns the word after it" holds only if the pop at byte index 0 has advanced the FIFO's
@@ -554,10 +564,10 @@ at its own capture cycle.
 
 **Acceptance**: a read of `SLVL<s>` during which a sequencer pushes a word, so that the RX level
 changes between the byte's second and third bits, returns the level during cycle `E` in all eight
-bits, and a second read transfer of `SLVL<s>`, neither level changing again before its own cycle
-`E`, returns the later level; and a two-byte read burst from `SSTAT<s>`, whose data byte 1 is
-`SLVL<s>` (`HST-FRM-006`), with the RX level changing once, after data byte 0's cycle `E` and no
-later than data byte 1's, returns the later level in data byte 1.
+bits, and a second read transfer of `SLVL<s>`, with neither level changing again up to and including
+its own cycle `E`, returns the later level; and a two-byte read burst from `SSTAT<s>`, whose data
+byte 1 is `SLVL<s>` (`HST-FRM-006`), with the RX level changing once, after data byte 0's cycle `E`
+and no later than data byte 1's, returns the later level in data byte 1.
 
 **Note**: stated because the alternative — each bit read live out of the register as it is
 presented — would return a status byte assembled from eight different cycles, which is a value the
