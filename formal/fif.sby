@@ -1,0 +1,59 @@
+# golem_fif against spec/fif.md (FIF-*), issue #203. See fif_props.v for the monitor.
+#   prove_sN: unbounded proof (PDR) for sequencer N's two FIFOs and status
+#   cover_sN: every COVER_* is reachable for sequencer N
+#   struct:   the generated Verilog's structural clauses, checked on the netlist
+
+[tasks]
+prove_s0 prove s0
+prove_s1 prove s1
+prove_s2 prove s2
+prove_s3 prove s3
+cover_s0 cover s0
+cover_s1 cover s1
+cover_s2 cover s2
+cover_s3 cover s3
+struct
+
+[options]
+prove: mode prove
+cover: mode cover
+cover: depth 30
+struct: mode prep
+
+[engines]
+prove: abc pdr
+cover: smtbmc boolector
+struct: none
+
+[script]
+read -formal golem.v
+~struct: read -formal fif_props.v
+s0: chparam -set S 0 fif_formal
+s1: chparam -set S 1 fif_formal
+s2: chparam -set S 2 fif_formal
+s3: chparam -set S 3 fif_formal
+~struct: prep -top fif_formal
+
+struct: hierarchy -top golem_fif
+struct: proc
+struct: flatten
+# FIF-STA-001 .. -003: no flip-flop behind `parked`, `stalled` or `stall_cause`.
+struct: select -assert-count 0 o:parked_s* o:stalled_s* %u o:stall_cause_s* %u %ci* t:$*dff* %i
+# ... and the same selection does find the flip-flops behind a FIFO flag (positive control).
+struct: select -assert-min 1 o:tx_empty_s0 %ci* t:$*dff* %i
+# ... and the cone of `parked` is really walked: it reaches the four `run` inputs.
+struct: select -assert-count 4 o:parked_s* %ci* i:run_s* %i
+struct: memory_map
+struct: opt -nodffe -nosdff
+struct: simplemap
+struct: opt_clean
+# FIF-MEM-001: 1024 bits of storage and 16 sticky bits, and less than one more 32-bit word of
+# state (levels or pointers) on top, so no FIFO holds a fifth word.
+# Not checked here: the one write and one read port per FIFO, and FIF-TXQ-002/FIF-RXQ-002's
+# "no flip-flop of its own" -- the bound has room for a registered flag per sequencer.
+struct: select -assert-min 1040 t:$_*FF*
+struct: select -assert-max 1071 t:$_*FF*
+
+[files]
+../src/golem.v
+fif_props.v
