@@ -409,9 +409,12 @@ included, takes effect at the divider tick that ends the period in progress. Onl
 
 **Acceptance**: with `I` = 4 and `F` = 0 ticks are 4 edges apart; with `I` = 52 and `F` = 21 every gap
 is 52 or 53 edges, and any 256 consecutive gaps sum to 13 333 edges; with `I` = 0 every edge is a
-tick. On a running sequencer with `F` = 128, `TDIV_INT<s>` written from 0 to 4 after any number of edges
-at 0 gives gaps of 4, 5, 4, 5, … from the first divider tick that reads 4; written back to 0, it gives a
-tick at every edge from the first divider tick that reads 0.
+tick. On a running sequencer with `F` = 128 and `TDIV_INT<s>` = 0, that 0 having been read by at least
+one divider tick, the field written to 4 at that tick's edge or any later one gives gaps of 4, 5, 4, 5, …
+from the first divider tick that reads 4; written back to 0, it gives a tick at every edge from the first
+divider tick that reads 0. A field that goes from non-zero to 0 and on to 4 with no divider tick reading
+the 0 leaves `ACC<s>` uncleared: where the first divider tick that reads 4 finds `ACC<s>` = 128, the gaps
+are 5, 4, 5, 4, ….
 
 **Note**: 52 + 21/256 is 115 200 baud at 8 ticks a bit from 48 MHz, 25 parts per million fast. The
 accumulator is what keeps the error from growing: a tick is never more than one cycle from its ideal
