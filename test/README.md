@@ -69,3 +69,5 @@ program.load_bursts(0)                                # [(address, bytes), ...] 
 `asm/uart.py`, `asm/spi.py` and `asm/i2c.py` hold the UART, SPI and I2C programs, each with its
 pin assignment, host word format and a far-end model. `asm/bench.py` runs them on
 `seq_model.py`; the far ends see only pad levels, so they do not depend on the model.
+`test_programs.py` runs the same programs and far ends on the whole chip, loading them and moving
+their data over host SPI; it is part of the default bench (`test.py`'s).
