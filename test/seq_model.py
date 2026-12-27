@@ -37,8 +37,9 @@ Scope and stubs, by the Interface table's peers (spec/seq.md, "Scope" and "Inter
   Interface table names, whose architectural effect this file owns (`SEQ-EXE-005`,
   `SEQ-RST-007`, `SEQ-IRQ-004`) while `HST-CTL-002` owns the registers behind them. A
   configuration write that has to land at a known edge goes through `step`'s `cfg_write`.
-- `MAC-*` (issue #13): stubbed as the `tick_en`, `mac_flags`, `mac_crc` inputs and the
-  `maccfg_data`/`maccfg_we` outputs the Interface table names.
+- `MAC-*` (spec/mac.md): not modelled. Every MAC input of the Interface table is an input of
+  `step` (`SEQ-EXE-006`), each defaulting to its bypass value (`SEQ-MAC-001`), and every output
+  to `MAC-*` is one of its results.
 
 Every other signal, register and piece of semantics below is this file's own and is modeled
 to the Statement, cited by requirement ID in a comment at the line that encodes it.
@@ -155,16 +156,20 @@ class Effects:
     rx_data: int = 0
     maccfg_we: bool = False
     maccfg_data: int = 0
+    chn_out: bool = False
+    chn_out_bit: int = 0
+    chn_in: bool = False
 
 
 class SeqBlock:
     """N sequencers sharing one pin array and one set of IRQ flags.
 
-    `step(...)` advances the block by one clock edge and returns the nine signals
-    SEQ-EXE-006's Acceptance compares against the RTL -- `pc`, `stall`, `tx_pop`, `rx_push`,
-    `rx_data`, `pin_out`, `pin_oe`, `irq_flags`, `maccfg_we` -- plus `maccfg_data`, which that
-    Acceptance does not name, and `instr` (issue #191, `PMM-MEM-001`/`PMM-MEM-002`): the word
-    `programs[s]` holds at `pc[s]` after this edge's own write, if any, has landed.
+    `step(...)` advances the block by one clock edge and returns the signals SEQ-EXE-006's
+    Acceptance compares against the RTL -- `pc`, `stall`, `tx_pop`, `rx_push`, `rx_data`,
+    `pin_out`, `pin_oe`, `irq_flags`, `maccfg_we`, `chn_out`, `chn_out_bit`, `chn_in`, `pin_in`,
+    `chn_in_pin` -- plus `maccfg_data`, which that Acceptance does not name, and `instr` (issue
+    #191, `PMM-MEM-001`/`PMM-MEM-002`): the word `programs[s]` holds at `pc[s]` after this
+    edge's own write, if any, has landed.
     """
 
     def __init__(self) -> None:
@@ -290,7 +295,10 @@ class SeqBlock:
               tx_data: list[int], tx_empty: list[int], rx_full: list[int],
               mac_flags: int, mac_crc: int, irq_host_clr: int, cfg_write=None,
               srst: list[int] | None = None, pmem_waddr: int = 0, pmem_we: int = 0,
-              pmem_wdata: int = 0) -> dict:
+              pmem_wdata: int = 0, claim_ref: list[int] | None = None,
+              chn_out_pins: list[int] | None = None, stf_we: list[int] | None = None,
+              chn_in_bit: list[int] | None = None, trap: list[int] | None = None,
+              trap_pc: list[int] | None = None, irq_set: int = 0) -> dict:
         """Advances every sequencer and the shared pin array / IRQ flags by one clock edge.
 
         `srst` is the per-sequencer reset input of `SEQ-RST-007`, defaulting to all zeros --
@@ -317,6 +325,13 @@ class SeqBlock:
         edge `e` reads the pad's value during cycle `e-1-d` for the depth `d` that pin's
         `SDEPTH` selects -- is `SEQ-IN-003`'s Note exactly.
 
+        `claim_ref`, `stf_we`, `trap`, `trap_pc` (per sequencer) and `irq_set` are the MAC
+        inputs, all zeros by default. `chn_out_pins` and `chn_in_bit` default to `None`, their
+        bypass values `{0, chn_out_bit}` and `chn_in_pin` (`SEQ-MAC-001`). A caller that sets
+        `stf_we` must give `chn_out_pins`: the bypass value follows `chn_out_bit`, which is
+        unconstrained where `chn_out` = 0 (`SEQ-MAC-002`). A trace outside `SEQ-MAC-001`'s two
+        bounds is refused.
+
         `cfg_write`, if given, is a callable taking this block; it is invoked **after** every
         read of this edge and after the chains advance, which is how this model carries
         `SEQ-PIN-010`'s "a write to `SDEPTH` that the configuration register captures at edge
@@ -330,8 +345,9 @@ class SeqBlock:
         `maccfg_data` are *this* edge's values (what the instruction logic decided this edge);
         `pc`, `pin_out`, `pin_oe` and `irq_flags` are the *architectural state after* this edge
         -- "value at edge e+1" in `top.md`'s terms, since they are registers this call updates
-        and then reports the new contents of. `SEQ-EXE-006` compares all nine at every edge
-        from a single DUT trace, which lines both conventions up automatically; a reader
+        and then reports the new contents of. `chn_out`, `chn_out_bit`, `chn_in`, `chn_in_pin`
+        and `pin_in` are this edge's values too. `SEQ-EXE-006` compares them all from a single
+        DUT trace, which lines both conventions up automatically; a reader
         building that comparison by hand has to align this dict's two offsets itself.
 
         `instr` (issue #191) joins the second group: it is `self.programs[s][pc[s]]` read
@@ -347,6 +363,20 @@ class SeqBlock:
         assert not (clear and cfg_write is not None), (
             "a configuration write at a `clear` edge is not a case SEQ-RST-003 settles")
         srst = [0] * N if srst is None else srst
+        claim_ref = [0] * N if claim_ref is None else claim_ref
+        stf_we = [0] * N if stf_we is None else stf_we
+        trap = [0] * N if trap is None else trap
+        trap_pc = [0] * N if trap_pc is None else trap_pc
+        for s in range(N):
+            if trap[s] or stf_we[s]:
+                assert not tick_en[s], "SEQ-MAC-001: trap and stf_we come with tick_en = 0"
+            if stf_we[s]:
+                assert not clear and not srst[s] and run[s], (
+                    "SEQ-MAC-001: stf_we only at clear = 0, srst = 0, run = 1")
+                assert chn_out_pins is not None, "stf_we needs chn_out_pins driven"
+        # SEQ-MAC-004 / SEQ-MAC-003: read before the chains and configuration move.
+        pin_in = sum(self.read_value(i) << i for i in range(PINS))
+        chn_in_pin = [self.input_pin_value(s) & 1 for s in range(N)]
         new_chain0 = dict(self.chain0)
         new_chain1 = dict(self.chain1)
         for i in SYNC_INDICES:
@@ -366,7 +396,8 @@ class SeqBlock:
             self.chain0, self.chain1 = new_chain0, new_chain1
             self._apply_pmem_write(pmem_waddr, pmem_we, pmem_wdata)
             # SEQ-EXE-004: stall = 0 at every edge at which clear = 1 is sampled.
-            return self._outputs([0] * N, [0] * N, [0] * N, [0] * N, [0] * N, [0] * N, [0] * N)
+            return self._outputs([0] * N, [0] * N, [Effects() for _ in range(N)], pin_in,
+                                 chn_in_pin)
 
         stall = [0] * N
         value_writes: list[dict[int, int]] = [{} for _ in range(N)]
@@ -407,6 +438,19 @@ class SeqBlock:
                 stall[s] = 0  # SEQ-EXE-005: retires nothing, writes nothing, while run = 0.
                 continue
 
+            if stf_we[s]:
+                # SEQ-MAC-005: the stuffer's write of the OUT group, ranked as `s`'s own
+                # (SEQ-PIN-006), at any SIDE_WIDTH.
+                self._dest_write(s, 0, chn_out_pins[s] & 3, value_writes[s], dir_writes[s],
+                                 fx[s], out_group=True)
+
+            if trap[s]:
+                # SEQ-MAC-006: a trap edge (clear = 0, srst = 0, run = 1 by here). The
+                # presented instruction and its delay are dropped; nothing else moves.
+                st.pc = trap_pc[s] % WORDS
+                st.delay_left = 0
+                st.pending_first_tick = True
+
             if tick_en[s] == 0:
                 stall[s] = STALL_TICK  # SEQ-EXE-004.
                 continue
@@ -420,13 +464,15 @@ class SeqBlock:
             is_pin_macflag = self.is_jmp_pin_or_macflag(instr)
             reserved = self.is_reserved(s, instr)
             first_tick_now = st.pending_first_tick
+            # SEQ-JMP-005: flag 7 is this sequencer's claim_ref; mac_flags[7] is never read.
+            flags = (mac_flags & 0x7F) | ((claim_ref[s] & 1) << 7)
 
             if first_tick_now:
                 self._irq_wait_first_tick_set(s, instr, reserved, irq_sets)
             st.pending_first_tick = False
 
             blocked, cause = self._blocked(s, instr, reserved, is_pin_macflag,
-                                            tx_empty[s], rx_full[s], mac_flags, first_tick_now)
+                                            tx_empty[s], rx_full[s], flags, first_tick_now)
             if blocked:
                 stall[s] = cause
                 # SEQ-ENC-005: the side-set write still lands at the first tick edge even
@@ -437,8 +483,10 @@ class SeqBlock:
 
             stall[s] = 0
             self._apply(s, instr, reserved, is_pin_macflag, tx_data[s], tx_empty[s],
-                        rx_full[s], mac_flags, mac_crc, value_writes[s], dir_writes[s],
-                        irq_sets, irq_clears, fx[s])
+                        rx_full[s], flags, mac_crc, value_writes[s], dir_writes[s],
+                        irq_sets, irq_clears, fx[s],
+                        None if chn_out_pins is None else chn_out_pins[s],
+                        chn_in_pin[s] if chn_in_bit is None else chn_in_bit[s])
             # SEQ-PIN-005: side-set takes precedence over the instruction's own group write
             # to the same pin at the same edge, so it is written *after* `_apply`'s own-group
             # write lands in the same per-sequencer dict, overwriting it there.
@@ -470,9 +518,10 @@ class SeqBlock:
         # interpretive choice when this file was written and is now the spec's: issue #133,
         # closed by #137.) Where a host clear falls at the same edge as both, SEQ-IRQ-004 and
         # SEQ-IRQ-005 give the same answer, 1, so one branch covers the three-way case.
+        # `irq_set` is the sixth writer of SEQ-IRQ-004 and sets like a sequencer's set.
         new_flags = list(self.irq_flags)
         for k in range(FLAGS):
-            if k in irq_sets:
+            if k in irq_sets or (irq_set >> k) & 1:
                 new_flags[k] = 1
             elif k in irq_clears or ((irq_host_clr >> k) & 1):
                 new_flags[k] = 0
@@ -487,13 +536,7 @@ class SeqBlock:
         # the *new* value from -- "the first reader to see [it] is ... applied at edge e + 1",
         # one edge later than this call's own outputs.
         outputs = self._outputs(
-            [self.state[s].pc for s in range(N)], stall,
-            [1 if fx[s].tx_pop else 0 for s in range(N)],
-            [1 if fx[s].rx_push else 0 for s in range(N)],
-            [fx[s].rx_data for s in range(N)],
-            [fx[s].maccfg_data for s in range(N)],
-            [1 if fx[s].maccfg_we else 0 for s in range(N)],
-        )
+            [self.state[s].pc for s in range(N)], stall, fx, pin_in, chn_in_pin)
         if cfg_write is not None:
             cfg_write(self)  # SEQ-PIN-010: captured at this edge, selected from here on.
         return outputs
@@ -604,7 +647,8 @@ class SeqBlock:
     #    transfers autopull/autopush make of every applied instruction) ------
 
     def _apply(self, s, instr, reserved, is_pin_macflag, tx_data_s, tx_empty_s, rx_full_s,
-               mac_flags, mac_crc, value_writes_s, dir_writes_s, irq_sets, irq_clears, fx):
+               mac_flags, mac_crc, value_writes_s, dir_writes_s, irq_sets, irq_clears, fx,
+               chn_out_pins_s, chn_in_bit_s):
         cfg, st = self.cfg[s], self.state[s]
         opcode = self.opcode(instr)
         operand = instr & 0xFF
@@ -643,9 +687,9 @@ class SeqBlock:
         elif opcode == 1:
             st.pc = (st.pc + 1) % WORDS  # WAIT: no state effect beyond PC (condition was true).
         elif opcode == 2:
-            self._apply_in(s, operand, value_writes_s, dir_writes_s)
+            self._apply_in(s, operand, chn_in_bit_s, fx)
         elif opcode == 3:
-            self._apply_out(s, operand, value_writes_s, dir_writes_s, fx)
+            self._apply_out(s, operand, chn_out_pins_s, value_writes_s, dir_writes_s, fx)
         elif opcode == 4:
             self._apply_fio(s, instr, tx_data_s, tx_empty_s, fx)
         elif opcode == 5:
@@ -721,7 +765,7 @@ class SeqBlock:
             fx.maccfg_data = w & 0x1F
         # dst in (6, 7): unreachable here -- caught as reserved before `_apply` is entered.
 
-    def _apply_in(self, s, operand, value_writes_s, dir_writes_s):
+    def _apply_in(self, s, operand, chn_in_bit_s, fx):
         st, cfg = self.state[s], self.cfg[s]
         src = (operand >> 5) & 0x7
         n = operand & 0x1F
@@ -734,6 +778,9 @@ class SeqBlock:
             val = st.y
         else:
             val = 0  # null (src == 3)
+        if src == 0 and n == 1:  # SEQ-MAC-003: ISR takes the chain's bit.
+            fx.chn_in = True
+            val = chn_in_bit_s
         if cfg.ISR_DIR == 0:  # right: new bits enter at the top.
             st.isr = ((st.isr >> n) | ((val & ((1 << n) - 1)) << (32 - n))) & MASK32
         else:  # left: new bits enter at the bottom.
@@ -741,7 +788,7 @@ class SeqBlock:
         st.isc = min(st.isc + n, 32)
         st.pc = (st.pc + 1) % WORDS
 
-    def _apply_out(self, s, operand, value_writes_s, dir_writes_s, fx):
+    def _apply_out(self, s, operand, chn_out_pins_s, value_writes_s, dir_writes_s, fx):
         st, cfg = self.state[s], self.cfg[s]
         dst = (operand >> 5) & 0x7
         n = operand & 0x1F
@@ -753,6 +800,10 @@ class SeqBlock:
             w = (st.osr >> (32 - n)) & ((1 << n) - 1)
             st.osr = (st.osr << n) & MASK32
         st.osc = min(st.osc + n, 32)
+        if dst == 0 and n == 1:  # SEQ-MAC-002: the group takes the chain's two bits.
+            fx.chn_out = True
+            fx.chn_out_bit = w
+            w = w if chn_out_pins_s is None else chn_out_pins_s & 3
         self._dest_write(s, dst, w, value_writes_s, dir_writes_s, fx, out_group=True)
         st.pc = (st.pc + 1) % WORDS
 
@@ -813,7 +864,7 @@ class SeqBlock:
 
     # -- output composition --------------------------------------------------
 
-    def _outputs(self, pc, stall, tx_pop, rx_push, rx_data, maccfg_data, maccfg_we):
+    def _outputs(self, pc, stall, fx, pin_in, chn_in_pin):
         # PMM-MEM-001/PMM-MEM-002 (issue #191): the word each sequencer's own `pc` -- already
         # this edge's post-update value, same as the `pc` entry below -- addresses in its own
         # `programs[s]`, read after this call's `_apply_pmem_write` so a word written this
@@ -832,9 +883,14 @@ class SeqBlock:
         for idx in range(8):
             pin_oe |= self.pin_dir[idx] << idx
         return {
-            "pc": list(pc), "stall": list(stall), "tx_pop": list(tx_pop),
-            "rx_push": list(rx_push), "rx_data": list(rx_data),
+            "pc": list(pc), "stall": list(stall), "tx_pop": [int(f.tx_pop) for f in fx],
+            "rx_push": [int(f.rx_push) for f in fx], "rx_data": [f.rx_data for f in fx],
             "pin_out": pin_out, "pin_oe": pin_oe, "irq_flags": list(self.irq_flags),
-            "maccfg_data": list(maccfg_data), "maccfg_we": list(maccfg_we),
+            "maccfg_data": [f.maccfg_data for f in fx],
+            "maccfg_we": [int(f.maccfg_we) for f in fx],
+            "chn_out": [int(f.chn_out) for f in fx],
+            "chn_out_bit": [f.chn_out_bit for f in fx],
+            "chn_in": [int(f.chn_in) for f in fx],
+            "pin_in": pin_in, "chn_in_pin": list(chn_in_pin),
             "instr": instr,
         }
