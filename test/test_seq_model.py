@@ -2547,4 +2547,5 @@ def test_seq_rst_007_srst_holds_the_chain_strobes_low(word):
     b = block0([word], OUT_WIDTH=1, IN_WIDTH=1)
     o = step1(b, srst=ONLY0)
     assert (o["chn_out"][0], o["chn_in"][0]) == (0, 0)
-    assert max(step1(b)[k][0] for k in ("chn_out", "chn_in")) == 1
+    o = step1(b)
+    assert o["chn_out"][0] + o["chn_in"][0] == 1
