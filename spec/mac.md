@@ -10,11 +10,11 @@ CRC) and **which exist once** (stuffer and coder, claimable; detector); the **16
 width a build parameter; the **chain order**; and the **three tick-stall rules** (`MAC-TMR-002`,
 `MAC-STF-005`, `MAC-STF-006`).
 
-**This file changes no other block.** Some of its signals have no row in the peer's table yet; they
-are marked **†** in **Interface**, and **Open points** lists what each peer has to add before the
-unit behind the signal does anything in the chip. Every requirement here is stated over this block's
-own ports and registers; where one also says what a sequencer does in response, that half can be
-checked only once its open point is applied.
+**This file specifies no other block.** Every requirement here is stated over this block's own ports
+and registers. What a sequencer does with this block's outputs is `seq.md`'s: `SEQ-MAC-001` …
+`SEQ-MAC-006` for the chain, the stuffer's write and the trap, `SEQ-JMP-005` for the flags and
+`SEQ-IRQ-004` for `irq_set`. Where a requirement here also says what a sequencer does in response,
+that half is checked there.
 
 Checks in this file are **prose Acceptance lines throughout**, and that is a decision rather than a
 conversion still pending: `README.md`, "Which files carry emet" carries the row, and "Why `mac.md`
@@ -64,8 +64,7 @@ to a Verilog module's ports. What this table fixes is the **name and width of ev
 block's own interface**; how they are partitioned into Hardcaml modules is the designer's lane.
 
 Signals marked *per sequencer* exist once per sequencer and the **Width** column gives one
-sequencer's copy; `s` is the sequencer index, `0` to `N-1`. **†** marks a signal the peer's own
-table does not carry yet (**Open points**).
+sequencer's copy; `s` is the sequencer index, `0` to `N-1`.
 
 | Signal | Dir | Width | Peer | Description |
 |--------|-----|-------|------|-------------|
@@ -79,20 +78,20 @@ table does not carry yet (**Open points**).
 | `maccfg_data` | in | 5 | `SEQ-*` | *Per sequencer.* The value a `SET`/`OUT` to `maccfg` writes (`SEQ-OUT-003`). |
 | `maccfg_we` | in | 1 | `SEQ-*` | *Per sequencer.* 1 at the edge at which that instruction is applied. |
 | `tick_en` | out | 1 | `SEQ-*` | *Per sequencer.* 1 = this edge is a tick edge of `s` (`SEQ-EXE-001`). |
-| `mac_flags` | out | 8 | `SEQ-*` | The eight MAC flags, one bus read by every sequencer (`MAC-FLG-001`). |
+| `mac_flags` | out | 8 | `SEQ-*` | The eight MAC flags, one bus (`MAC-FLG-001`). Every sequencer reads bits 0 to 6 of it and none reads bit 7 (`SEQ-JMP-005`). |
 | `mac_crc` | out | 32 | `SEQ-*` | The selected CRC value, one bus read by every sequencer (`MAC-CRC-003`). |
-| `pin_in` † | in | 16 | `SEQ-*` | The input pin space, each entry after its synchroniser and input invert and before any `IN_BASE` rotation. Entries that are *no pin* carry 0 (`SEQ-PIN-001`). |
-| `chn_out` † | in | 1 | `SEQ-*` | *Per sequencer.* 1 at the edge at which an `OUT pins, 1` is applied. |
-| `chn_out_bit` † | in | 1 | `SEQ-*` | *Per sequencer.* The bit that `OUT` takes from `OSR`: its `V` (`SEQ-OUT-001`). |
-| `chn_out_pins` † | out | 2 | `SEQ-*` | *Per sequencer.* What `OUT` group pins 0 and 1 take in place of `W[1:0]`, for an `OUT pins, 1` and for `stf_we`. |
-| `stf_we` † | out | 1 | `SEQ-*` | *Per sequencer.* 1 at the edge at which the stuffer writes `s`'s `OUT` group (`MAC-STF-003`). |
-| `chn_in` † | in | 1 | `SEQ-*` | *Per sequencer.* 1 at the edge at which an `IN pins, 1` is applied. |
-| `chn_in_pin` † | in | 1 | `SEQ-*` | *Per sequencer.* Bit 0 of the value `IN pins` reads (`SEQ-IN-002`), at every edge, whether or not an `IN` is applied. |
-| `chn_in_bit` † | out | 1 | `SEQ-*` | *Per sequencer.* The bit `ISR` takes from an `IN pins, 1` in place of `S[0]`. |
-| `claim_ref` † | out | 1 | `SEQ-*` | *Per sequencer.* `REF<s>`: 1 = `s`'s last claim was refused (`MAC-CLM-003`). |
-| `trap` † | out | 1 | `SEQ-*` | *Per sequencer.* 1 = the deadline has expired (`MAC-TMR-001`). |
-| `trap_pc` † | out | 5 | `SEQ-*` | *Per sequencer.* `TMR_TRAP<s>`, the address `PC` takes at a trap edge. |
-| `irq_set` † | out | 8 | `SEQ-*` | 1 in bit `k` at an edge at which this block sets `irq_flags[k]` (`MAC-TMR-005`). |
+| `pin_in` | in | 16 | `SEQ-*` | The input pin space, each entry after its synchroniser and input invert and before any `IN_BASE` rotation. Entries that are *no pin* carry 0 (`SEQ-PIN-001`). |
+| `chn_out` | in | 1 | `SEQ-*` | *Per sequencer.* 1 at the edge at which an `OUT pins, 1` is applied. |
+| `chn_out_bit` | in | 1 | `SEQ-*` | *Per sequencer.* The bit that `OUT` takes from `OSR`: its `V` (`SEQ-OUT-001`). |
+| `chn_out_pins` | out | 2 | `SEQ-*` | *Per sequencer.* What `OUT` group pins 0 and 1 take in place of `W[1:0]`, for an `OUT pins, 1` and for `stf_we`. |
+| `stf_we` | out | 1 | `SEQ-*` | *Per sequencer.* 1 at the edge at which the stuffer writes `s`'s `OUT` group (`MAC-STF-003`). |
+| `chn_in` | in | 1 | `SEQ-*` | *Per sequencer.* 1 at the edge at which an `IN pins, 1` is applied. |
+| `chn_in_pin` | in | 1 | `SEQ-*` | *Per sequencer.* Bit 0 of the value `IN pins` reads (`SEQ-IN-002`), at every edge, whether or not an `IN` is applied. |
+| `chn_in_bit` | out | 1 | `SEQ-*` | *Per sequencer.* The bit `ISR` takes from an `IN pins, 1` in place of `S[0]`. |
+| `claim_ref` | out | 1 | `SEQ-*` | *Per sequencer.* `REF<s>`: 1 = `s`'s last claim was refused (`MAC-CLM-003`). Sequencer `s` reads it as MAC flag 7 (`SEQ-JMP-005`). |
+| `trap` | out | 1 | `SEQ-*` | *Per sequencer.* 1 = the deadline has expired (`MAC-TMR-001`). |
+| `trap_pc` | out | 5 | `SEQ-*` | *Per sequencer.* `TMR_TRAP<s>`, the address `PC` takes at a trap edge. |
+| `irq_set` | out | 8 | `SEQ-*` | 1 in bit `k` at an edge at which this block sets `irq_flags[k]` (`MAC-TMR-005`). |
 
 **Note**: `run` and `srst` are `N`-wide buses in `hst.md`'s table, the value of one register each;
 this table gives one sequencer's bit, the convention `seq.md`'s **Interface** states for that case.
@@ -194,7 +193,7 @@ So `dir<s>` = 1 leaves an `OUT pins, 1` with the wire: `chn_out_pins` = `{0, chn
 **Acceptance**: with each unit owned and not, both `dir` values, both `COD_DIFF` values and both bit
 values, the outputs carry the values named.
 
-**Note**: `{0, chn_out_bit}` is exactly what `SEQ-OUT-003` drives today for an `OUT pins, 1`: `W` is
+**Note**: `{0, chn_out_bit}` is exactly what `SEQ-OUT-003` gives a group write of one bit: `W` is
 the bit zero-extended, so group pin 1 takes 0.
 
 ### MAC-CHN-003 — Every unit has a bypass
@@ -351,13 +350,11 @@ is computable from the two programs.
 `s`, stay 1 through other sequencers' granted writes, and fall at the edge after `s`'s next write
 that is not refused; no other sequencer's `claim_ref` moves.
 
-**Note**: flag 7 is on a bus every sequencer sees, so it answers in one direction only. A program that
-claims and then reads it 0 has its units; one that reads it 1 may be seeing another's refusal. **A
-program must not loop on flag 7 = 1 alone**: with two programs retrying for one unit, the winner sees
-the loser's refusal and neither leaves the loop. Until a sequencer sees its own `claim_ref` as flag 7
-(**Open points**, 7), programs that share a unit order their claims with an IRQ flag
-(`MAC-CLM-004`'s Note) and read flag 7 as a check. After that, `claim: set maccfg, C` /
-`jmp macflag 7, claim` is a sound wait for a unit.
+**Note**: `JMP macflag 7` and `WAIT …, macflag 7` read the sequencer's own `claim_ref` and not
+`mac_flags[7]` (`SEQ-JMP-005`), so `claim: set maccfg, C` / `jmp macflag 7, claim` is a sound wait
+for a unit. Read from the shared bit it would not be: with two programs retrying for one unit, the
+winner would see the loser's refusal and neither would leave the loop. `mac_flags[7]` is therefore
+an output that no sequencer reads.
 
 ### MAC-CLM-004 — Release
 
@@ -629,7 +626,7 @@ narrower than `CRC_W` the complement also sets the unused bits, which the progra
 **Note**: one bus serves every sequencer because `seq.md`'s `mac_crc` is one port, so one sequencer at
 a time can read its CRC as a value. The others still have theirs through `CRCOK<s>`, which is all a
 receiver needs and is enough to send a parity bit: with `CRC_RES<s>` = 0, `CRCOK<s>` = 1 says the
-parity is 0. **Open points** has the per-sequencer bus.
+parity is 0. **Open points**, 6, has the per-sequencer bus.
 
 ### MAC-CRC-004 — The residue-match flag
 
@@ -805,7 +802,7 @@ edge.
 
 ### MAC-FLG-001 — The eight MAC flags
 
-**Statement**: `mac_flags` is one bus that every sequencer reads, and its bits are:
+**Statement**: `mac_flags` is one bus, and its bits are:
 
 | Bit | Name | Set and cleared by |
 |-----|------|--------------------|
@@ -816,10 +813,10 @@ edge.
 | 7 | claim refused | `MAC-CLM-003` |
 
 Each is a function of this block's registers, and reading a flag changes nothing. A program sees a
-change caused at edge `e` from edge `e+1`.
+change caused at edge `e` from edge `e+1`. Every sequencer reads bits 0 to 6 from this bus; as flag 7
+each reads its own `claim_ref` (`SEQ-JMP-005`).
 
-**Acceptance**: each flag is observed at its own bit and at no other, by every sequencer at the same
-edge.
+**Acceptance**: each flag is observed at its own bit of `mac_flags` and at no other.
 
 **Note**: at the edge after `clear` this bus is `0x0F` for `N` = 4, since each `CRC<s>` and each
 `CRC_RES<s>` is then 0.
@@ -1028,24 +1025,14 @@ asserted edge (`MAC-RST-001`) and the block holds no synchroniser. A harness for
 
 ## Open points
 
-Changes other blocks need before these units work in the chip. Issue #13's dispatch decision keeps
-`TOP-*`, `SEQ-*`, `HST-*`, `PMM-*` and `FIF-*` behaviour as it is until chip integration (issue #247)
-is done, so they are recorded here and **not** made. Until then the units behind a **†** signal can be
-built and checked at this block's ports, and the rest — divider, claims, timer count, `mac_flags`,
-`mac_crc` — already meet ports `seq.md` has.
+Changes to other blocks that nothing needs yet. Both are optional, and each is made when a program
+needs it. The numbers are the ones this table has always used; rows 1 to 5, 7, 9 and 10 were what the
+units need to work in the chip, and `seq.md` and `hst.md` now carry them (issue #281).
 
 | # | Block | What has to change | For |
 |---|-------|--------------------|-----|
-| 1 | `SEQ-*` | Ports `pin_in`, `chn_out`, `chn_out_bit`, `chn_out_pins`, `chn_in`, `chn_in_pin`, `chn_in_bit`. An `OUT pins, 1` writes `chn_out_pins` to group pins 0 and 1 in place of `W[1:0]` (`SEQ-OUT-003`), and an `IN pins, 1` shifts in `chn_in_bit` in place of `S[0]` (`SEQ-IN-001`). | The chain, the CRC, the resync and the detector |
-| 2 | `SEQ-*` | Port `stf_we`: at such an edge the `OUT` group is written as by an `OUT pins, 1`, at `s`'s place in `SEQ-PIN-006`'s order. `SEQ-PIN-012` says only instructions write a pin; this is a second writer. | `MAC-STF-003` |
-| 3 | `SEQ-*` | Ports `trap`, `trap_pc`: at a running edge with `trap` = 1, `PC` takes `trap_pc` and any block or delay outstanding is dropped. `SEQ-REG-001` and `SEQ-ENC-005` already name this writer; the port and the edge are missing, and `SEQ-EXE-002` and `SEQ-EXE-003`, which let `PC` move and a delay end only at tick edges, need the exception. | `MAC-TMR-001`, `MAC-TMR-003` |
-| 4 | `SEQ-*` | Port `irq_set`, a sixth writer in the closed list of `SEQ-IRQ-004` and a third write of 1 in `SEQ-IRQ-005`, with set-wins. | `MAC-TMR-005` |
-| 5 | `SEQ-*` | The reference model of `SEQ-EXE-006` takes this block's outputs as inputs, or models them. | Every program that uses a unit |
 | 6 | `SEQ-*` | Optional: `mac_crc` per sequencer in place of one bus. Until then one sequencer at a time reads its CRC as a value (`MAC-CRC-003`), and `CRC_SEL` becomes unused if it is done. | Two CRC transmitters at once |
-| 7 | `SEQ-*` | Port `claim_ref`: `JMP macflag 7` and `WAIT …, macflag 7` read the sequencer's own bit in place of `mac_flags[7]` (`SEQ-JMP-005`, `SEQ-WAI-001`). | Waiting for a unit without an IRQ flag (`MAC-CLM-003`) |
 | 8 | `HST-*` | Optional: the trap as `ATTN_CAUSE` bit 4, the candidate `HST-ATN-002`'s Note names. Until then a program's trap handler tells the host, with an `IRQ` flag or a word pushed. | Host sees a deadline without polling |
-| 9 | `HST-*` | `HST-CTL-002` says `srst` resets the sequencer's architectural state "and nothing else". This file reads `MACCFG<s>`, `CRC<s>`, `TMR<s>` and the claims as part of that state; that text should name them. | `MAC-RST-002` |
-| 10 | All five | The references to "issue #13" and to a `MAC-*` spec "that does not exist yet" become references to this file. | Text only |
 
 ## Observations
 
