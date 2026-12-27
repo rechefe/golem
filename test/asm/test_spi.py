@@ -1,4 +1,4 @@
-"""The SPI master against a mode 0 slave, on the reference model of SEQ-EXE-006."""
+"""The SPI master against a mode 0 slave, on the reference model (test/seq_model.py)."""
 
 import random
 
@@ -12,9 +12,10 @@ from .bench import Bench
 
 @pytest.mark.parametrize("divider, t_co", [(1, 0), (1, 1), (2, 0), (2, 3), (5, 4)])
 def test_full_duplex_bytes(divider, t_co):
-    """SEQ-ENC-003, SEQ-ENC-005, SEQ-PIN-004, SEQ-EXE-001, SEQ-EXE-003, SEQ-FIO-002,
-    SEQ-FIO-003, SEQ-IN-001, SEQ-JMP-003: the slave checks mode 0 edges, 8 bits per CSn frame
-    and an SCK period of exactly 6 ticks, and answers `t_co` cycles after each falling edge."""
+    """SEQ-ENC-003, SEQ-EXE-001, SEQ-EXE-003, SEQ-FIO-002, SEQ-FIO-003, SEQ-IN-001,
+    SEQ-JMP-003, SEQ-OUT-001, SEQ-PIN-004, SEQ-PIN-012, SEQ-SET-001: the slave checks mode 0
+    edges, 8 bits per CSn frame and an SCK period of exactly 6 ticks, and answers `t_co` cycles
+    after each falling edge."""
     rng = random.Random(divider * 10 + t_co)
     sent = [0x00, 0xFF, 0xA5, 0x3C] + [rng.randrange(256) for _ in range(8)]
     answered = [0xFF, 0x00, 0x5A, 0xC3] + [rng.randrange(256) for _ in range(8)]

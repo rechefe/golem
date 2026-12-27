@@ -65,3 +65,7 @@ from asm import assemble
 program = assemble(source, OUT_BASE=8, OUT_WIDTH=1)   # words, config, labels
 program.load_bursts(0)                                # [(address, bytes), ...] for sequencer 0
 ```
+
+`asm/uart.py`, `asm/spi.py` and `asm/i2c.py` hold the UART, SPI and I2C programs, each with its
+pin assignment, host word format and a far-end model. `asm/bench.py` runs them on
+`seq_model.py`; the far ends see only pad levels, so they do not depend on the model.

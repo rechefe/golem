@@ -1,10 +1,10 @@
-"""The I2C master against a slave, on the reference model of SEQ-EXE-006."""
+"""The I2C master against a slave, on the reference model (test/seq_model.py)."""
 
 import random
 
 import pytest
 
-from seq_model import STALL_WAIT
+from seq_model import STALL_FIFO, STALL_WAIT
 
 from . import i2c
 from .bench import Bench
@@ -48,8 +48,9 @@ STRETCHES = {  # cycles the slave holds SCL after each fall, per cycle of tick
 @pytest.mark.parametrize("divider", [1, 2, 12])
 @pytest.mark.parametrize("stretch", STRETCHES)
 def test_write_then_read(divider, stretch):
-    """SEQ-ENC-003, SEQ-ENC-005, SEQ-EXE-001, SEQ-FIO-002, SEQ-FIO-003, SEQ-JMP-002,
-    SEQ-JMP-003, SEQ-MOV-004, SEQ-OUT-003, SEQ-WAI-001."""
+    """SEQ-ENC-003, SEQ-ENC-005, SEQ-FIO-002, SEQ-FIO-003, SEQ-IN-001, SEQ-JMP-002,
+    SEQ-JMP-003, SEQ-MOV-004, SEQ-OUT-001, SEQ-OUT-003, SEQ-PIN-004, SEQ-SET-001, SEQ-WAI-001,
+    SEQ-WAI-002."""
     rng = random.Random(divider)
     written = [0x00, 0xFF, 0xA5, rng.randrange(256)]
     read = [0x00, 0xFF, 0x5A, rng.randrange(256)]
@@ -68,12 +69,11 @@ def test_write_then_read(divider, stretch):
     assert rx[3:] == [byte << 1 | nak for byte, nak in acked]
     assert b.irq_flags == 0
     assert (slave.stretched > 0) == (stretch != "none")
-    if stretch != "none":
-        assert b.stalls[0] & STALL_WAIT
+    assert b.stalls[0] & STALL_WAIT  # `wait ... side 0` blocked, so it released SCL blocked
 
 
 def test_fast_mode_timing_at_a_quarter_microsecond_tick():
-    """SEQ-EXE-003: with 12 cycles per tick the delays give the fast-mode minimums."""
+    """SEQ-EXE-001, SEQ-EXE-003: with 12 cycles per tick the delays give the fast-mode minimums."""
     slave = i2c.I2cSlave(ADDRESS, read_data=[0x96, 0x69])
     b = bench(slave, 12)
     transfer(b, slave, write_words([0x0F, 0xF0]))
@@ -90,7 +90,7 @@ def test_the_host_may_be_late_with_the_next_byte():
     for word in write_words([0x12, 0x34, 0x56])[:-1]:
         b.tx[0].append(word)
         b.cycle_for(1000)
-        assert slave.scl == 0
+        assert slave.scl == 0 and b.stalls[0] & STALL_FIFO
     transfer(b, slave, write_words([0x12, 0x34, 0x56])[-1:])
     assert slave.written == [0x12, 0x34, 0x56]
 

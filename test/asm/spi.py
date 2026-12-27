@@ -20,7 +20,7 @@ word:
     set pins, 0         side 0  [1]     ; CSn low
 bit:
     out pins, 1         side 0  [2]     ; MOSI changes as SCK falls         SEQ-PIN-004
-    nop                 side 1          ;                                   SEQ-ENC-005
+    nop                 side 1
     in pins, 1          side 1          ;                                   SEQ-IN-001
     jmp x--, bit        side 1          ;                                   SEQ-JMP-003
     push block          side 0          ;                                   SEQ-FIO-002

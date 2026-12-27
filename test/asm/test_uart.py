@@ -1,4 +1,4 @@
-"""The UART programs against a far end, on the reference model of SEQ-EXE-006."""
+"""The UART programs against a far end, on the reference model (test/seq_model.py)."""
 
 import random
 
@@ -21,8 +21,9 @@ def bench(divider):
 
 @pytest.mark.parametrize("divider", DIVIDERS)
 def test_tx_sends_every_byte_in_exact_bit_times(divider):
-    """SEQ-EXE-001, SEQ-EXE-003, SEQ-FIO-003, SEQ-JMP-003, SEQ-OUT-001, SEQ-PIN-012: the far
-    end fails a bit that does not last exactly 8 ticks, and the host is late for some bytes."""
+    """SEQ-EXE-001, SEQ-EXE-003, SEQ-FIO-003, SEQ-JMP-003, SEQ-OUT-001, SEQ-PIN-012,
+    SEQ-SET-001: the far end fails a bit that does not last exactly 8 ticks, and the host is
+    late for some bytes."""
     b, far = bench(divider)
     b.cycle_for(50 * divider)
     assert b.stalls[0] & STALL_FIFO and far.received == []
@@ -37,7 +38,7 @@ def test_tx_sends_every_byte_in_exact_bit_times(divider):
 
 @pytest.mark.parametrize("divider", DIVIDERS)
 def test_rx_receives_back_to_back_and_spaced_frames(divider):
-    """SEQ-IN-001, SEQ-WAI-001, SEQ-FIO-002."""
+    """SEQ-FIO-002, SEQ-IN-001, SEQ-WAI-001, SEQ-WAI-002."""
     rng = random.Random(divider)
     b, far = bench(divider)
     data = BYTES + [rng.randrange(256) for _ in range(8)]
@@ -62,7 +63,7 @@ def test_rx_tolerates_a_sender_two_percent_off(percent):
 
 @pytest.mark.parametrize("divider", DIVIDERS)
 def test_rx_flags_a_low_stop_bit_and_recovers(divider):
-    """SEQ-JMP-004, SEQ-IRQ-002."""
+    """SEQ-IRQ-002, SEQ-JMP-004, SEQ-MOV-003: the dropped byte must not leak into the next."""
     b, far = bench(divider)
     far.send(0x5A, gap=20 * divider)
     b.run_until(lambda: not far.line)
