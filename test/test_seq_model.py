@@ -2376,11 +2376,13 @@ def test_seq_mac_003_blocked_in_and_bypass():
     assert (o["chn_in"][0], o["rx_data"][0]) == (1, 1)
 
 
-@pytest.mark.parametrize("word", [ins(0, 2), ins(2, 1), mov(2, 0, 0)])
-def test_seq_mac_003_other_reads_bypass_the_chain(word):
-    """SEQ-MAC-003: IN pins with n != 1, IN from a register and MOV from pins leave chn_in at
-    0 and ignore chn_in_bit."""
-    b = block0([word], IN_WIDTH=2, ISR_DIR=1)
+@pytest.mark.parametrize("word,cfg", [
+    (ins(0, 2), {}), (ins(2, 1), {}), (mov(2, 0, 0), {}), (ins(0, 1), {"SIDE_WIDTH": 6}),
+])
+def test_seq_mac_003_other_reads_bypass_the_chain(word, cfg):
+    """SEQ-MAC-003/SEQ-ENC-007: IN pins with n != 1, IN from a register, MOV from pins and a
+    reserved instruction leave chn_in at 0 and ignore chn_in_bit."""
+    b = block0([word], IN_WIDTH=2, ISR_DIR=1, **cfg)
     b.state[0].y = 0
     steady_pin0(b, 0)
     o = step1(b, chn_in_bit=per_seq(1))
@@ -2537,3 +2539,12 @@ def test_seq_irq_004_005_irq_set_is_a_writer_that_sets(k):
     assert (o["irq_flags"][k], o["pc"][0]) == (1, 1)
     o = b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, irq_set=1 << k, **IDLE)
     assert o["irq_flags"] == [0] * FLAGS
+
+
+@pytest.mark.parametrize("word", [out(0, 1), ins(0, 1)])
+def test_seq_rst_007_srst_holds_the_chain_strobes_low(word):
+    """SEQ-RST-007: chn_out and chn_in are 0 while srst = 1."""
+    b = block0([word], OUT_WIDTH=1, IN_WIDTH=1)
+    o = step1(b, srst=ONLY0)
+    assert (o["chn_out"][0], o["chn_in"][0]) == (0, 0)
+    assert max(step1(b)[k][0] for k in ("chn_out", "chn_in")) == 1
