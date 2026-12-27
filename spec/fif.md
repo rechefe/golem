@@ -44,7 +44,7 @@ It does **not** own, and names only across an interface:
 | `SEQ-*` | `seq.md`     | `PUSH`, `PULL`, autopush and autopull — which instruction asserts which strobe at which edge (`SEQ-FIO-002`, `SEQ-FIO-003`, `SEQ-FIO-004`, `SEQ-REG-005`, `SEQ-REG-006`, `SEQ-OUT-004`) — and the four stall causes and their bit order (`SEQ-EXE-004`). |
 | `HST-*` | `hst.md`     | The register map this block's status is read through and its sticky bits cleared through (`HST-STA-001` … `HST-STA-003`), the two FIFO data windows (`HST-FIO-001`, `HST-FIO-002`), the `RUN` register behind `run` (`HST-CTL-001`), and the whole of `ATTN` — the cause register, the mask and the pin (`HST-ATN-001` … `HST-ATN-003`). |
 | `PMM-*` | `pmm.md`     | Park-and-reload, which leaves every FIFO standing (`PMM-PAR-004`). |
-| `MAC-*` | issue #13    | The tick generator behind `tick_en` and the deadline timer, which is the one writer of `PC` that is not an instruction. |
+| `MAC-*` | `mac.md`     | The tick generator behind `tick_en` and the deadline timer, which is the one writer of `PC` that is not an instruction. |
 
 ## Parameters and named constants
 
@@ -68,8 +68,7 @@ no requirement in either file reads the other's.
 
 **Module name: not fixed by this file**, for the reason `seq.md`'s, `hst.md`'s and `pmm.md`'s
 **Interface** sections give: this file declares no `unit` block (`README.md`, "Which files carry
-emet"), so no requirement here binds to a Verilog module's ports, and one of the five interfaces
-above belongs to a block spec that does not exist yet (`MAC-*`). What this table fixes is the
+emet"), so no requirement here binds to a Verilog module's ports. What this table fixes is the
 **name and width of every signal of this block's own interface**. `FIF-*` Statements and Acceptance
 lines also name peers' ports and registers — `tick_en`, `pc` and every architectural register in
 `seq.md`'s tables, `SSTAT<s>`, `SLVL<s>`, `SERR<s>`, `RUN` and the two windows in `hst.md`'s map —
@@ -765,13 +764,13 @@ Named so that no reader has to infer it from silence:
   `fifo_err[s]` for `FERR` — with the meanings above, and nothing about when the pin fires.
   Splitting one pin's value across two blocks would have meant one of them reading the other's
   flip-flops; the mask is a host register, so the composition sits with the host link.
-- **What the deadline timer does to a blocked `PUSH` or `PULL`** — `MAC-TMR-001`, issue #13, which
-  `PLAN.md`'s Focus cuts until a working chip exists. Nothing here will have to change when it
-  arrives: a blocked access is **not applied** (`SEQ-FIO-002`, `SEQ-FIO-003`) and so asserts no
-  strobe, which means no FIFO's contents and no sticky bit turn on how long it was blocked. A timer
-  that breaks the stall writes `PC` and `stall`, which are `SEQ-*`'s ports, and the FIFO it was
-  waiting on is in the state it was in before the instruction — so the trap needs no behaviour of
-  this block that `FIF-TXQ-001` and `FIF-RXQ-001` do not already give it.
+- **What the deadline timer does to a blocked `PUSH` or `PULL`** — `SEQ-MAC-006`, with the
+  timer itself in `MAC-TMR-001`. Nothing here depends on it: a blocked access is **not applied**
+  (`SEQ-FIO-002`, `SEQ-FIO-003`) and so asserts no strobe, which means no FIFO's contents and no
+  sticky bit turn on how long it was blocked. A trap that breaks the stall writes `PC`, which is
+  `SEQ-*`'s, and the FIFO it was waiting on is in the state it was in before the instruction — so
+  the trap needs no behaviour of this block that `FIF-TXQ-001` and `FIF-RXQ-001` do not already give
+  it.
 - **Read-back of a word already pushed** — there is no path by which the host reads a word it wrote
   to `TXD<s>` (`HST-MAP-004`) and none by which a sequencer reads one it pushed. The SDK holds its
   own copy, as it does for every WO register.

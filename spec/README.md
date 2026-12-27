@@ -503,7 +503,7 @@ The remaining shapes, each by its Statement:
   value-triggered `stable` that re-arms while it holds. What stops them is the same thing that
   stops it there — the releases are causes no port names. The releases for `pin_out` and
   `pin_oe` are a pin write by one of `N` sequencers and a host write to a pin's `OINV`, and the
-  release for `irq_flags` is an `IRQ set i` by one of them. Test 3.
+  release for `irq_flags` is an `IRQ set i` by one of them or a deadline. Test 3.
 - **A check whose normative home is another file** — `SEQ-RST-004`'s pad-side half is
   `TOP-RST-002`, `TOP-RST-003` and `TOP-RST-007`, and `SEQ-PIN-009`'s placement of the input
   invert is `TOP-SYN-005`. Test 5, and the reason both Acceptance lines name where the check
@@ -514,7 +514,8 @@ The remaining shapes, each by its Statement:
   throughout: the check *is* the constraint, emet has no `assume`, and a Statement quantified over
   the traces a harness presents is not visible from inside any one of them. PLAN.md's definition
   of done gives the shape its coverage rule — such a requirement has no property of its own and is
-  covered by the harness assumption or stimulus that discharges it.
+  covered by the harness assumption or stimulus that discharges it. `SEQ-MAC-001`, which bounds
+  what a harness may drive on the MAC inputs, is the same shape.
 - **Determinism stated as a relation between two runs** — `SEQ-EXE-006`: two runs that agree on
   the named inputs agree on the pins. Test 1, the same reason `top.md` gives for a latency stated
   as a difference between two designs — it compares two traces and so is a property of neither.

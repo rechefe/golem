@@ -114,6 +114,12 @@ not have.
 | SEQ-PIN-013 | — (`seq.md`) | (none — prose Acceptance) | n/a |
 | SEQ-PIN-014 | — (`seq.md`) | (none — prose Acceptance) | n/a |
 | SEQ-PIN-015 | — (`seq.md`) | (none — prose Acceptance) | n/a |
+| SEQ-MAC-001 | — (`seq.md`) | (none — prose Acceptance) | n/a |
+| SEQ-MAC-002 | — (`seq.md`) | (none — prose Acceptance) | n/a |
+| SEQ-MAC-003 | — (`seq.md`) | (none — prose Acceptance) | n/a |
+| SEQ-MAC-004 | — (`seq.md`) | (none — prose Acceptance) | n/a |
+| SEQ-MAC-005 | — (`seq.md`) | (none — prose Acceptance) | n/a |
+| SEQ-MAC-006 | — (`seq.md`) | (none — prose Acceptance) | n/a |
 | SEQ-RST-001 | — (`seq.md`) | (none — prose Acceptance) | n/a |
 | SEQ-RST-002 | — (`seq.md`) | (none — prose Acceptance) | n/a |
 | SEQ-RST-003 | — (`seq.md`) | (none — prose Acceptance) | n/a |

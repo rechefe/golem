@@ -41,7 +41,7 @@ It does **not** own, and names only across an interface:
 | `SEQ-*` | `seq.md`     | `PC` and the instruction word's encoding, which instruction is applied at which edge, and every register, pin and flag that survives a reload. |
 | `HST-*` | `hst.md`     | The program-load window at the link — `PMEM_PTR`, `PMEM_DATA`, the byte order and the pointer's advance (`HST-PGM-001`, `HST-PGM-002`) — and the `RUN` and `SRST` registers a park is written through (`HST-CTL-001`, `HST-CTL-002`). |
 | `FIF-*` | `fif.md`     | The FIFOs a reload leaves standing, and the `parked` status bit that reports `run`. |
-| `MAC-*` | issue #13    | The tick generator behind `tick_en` and the deadline timer's trap, which is the one writer of `PC` that is not an instruction. |
+| `MAC-*` | `mac.md`     | The tick generator behind `tick_en` and the deadline timer's trap, which is the one writer of `PC` that is not an instruction. |
 
 ## Parameters and named constants
 
@@ -66,14 +66,14 @@ off the generated Verilog. At `N` = 8 it is 4096 and nothing else in this file c
 
 **Module name: not fixed by this file**, for the reason `seq.md`'s and `hst.md`'s **Interface**
 sections give: this file declares no `unit` block (`README.md`, "Which files carry emet"), so no
-requirement here binds to a Verilog module's ports, and one of the five interfaces above belongs to
-a block spec that does not exist yet. What this table fixes is the **name and width of every signal of
-this block's own interface**. `PMM-*` Statements and Acceptance lines also name peers' ports, which
-are listed in the peers' tables and not here — `run`, `srst`, `tick_en`, `stall`, `pin_out` and
-`pin_oe` in `seq.md`'s, `attn` in `hst.md`'s — and peers' registers and architectural state, such as
-`parked[s]`, `irq_flags`, `osc` and `isc`. Those are all named only across an interface (**Scope**).
-How the signals below are partitioned into Hardcaml modules — whether this block is a module of its
-own or the memories sit inside the sequencer array — is the designer's lane.
+requirement here binds to a Verilog module's ports. What this table fixes is the **name and width of
+every signal of this block's own interface**. `PMM-*` Statements and Acceptance lines also name
+peers' ports, which are listed in the peers' tables and not here — `run`, `srst`, `tick_en`,
+`stall`, `pin_out` and `pin_oe` in `seq.md`'s, `attn` in `hst.md`'s — and peers' registers and
+architectural state, such as `parked[s]`, `irq_flags`, `osc` and `isc`. Those are all named only
+across an interface (**Scope**). How the signals below are partitioned into Hardcaml modules —
+whether this block is a module of its own or the memories sit inside the sequencer array — is the
+designer's lane.
 
 Signals marked *per sequencer* exist once per sequencer and the **Width** column gives one
 sequencer's copy; `s` is the sequencer index, `0` to `N-1`.
@@ -464,7 +464,7 @@ parked. `SEQ-EXE-005` holds `PC` at every edge at which `run[s]` = 0 is sampled,
 this block writes no `PC` (`PMM-PAR-004`), and `SEQ-REG-001`'s writers of `PC` are an applied
 instruction, reset and the deadline timer's trap — so the first instruction sequencer `s` applies
 after its `run[s]` rises again is word (`s`, `PC`) of the reloaded program, for the `PC` it carried
-through the park, that trap aside (`MAC-TMR-001`, issue #13). A sequencer parked and then reset
+through the park, that trap aside (`SEQ-MAC-006`). A sequencer parked and then reset
 with `srst[s]` = 1 instead resumes at **word 0**, `SEQ-RST-007` putting its `PC` at `5'd0`; the
 host's four-write sequence of `HST-CTL-002`'s second Note — `SRST[s]` = 1, the load, `SRST[s]` = 0,
 `RUN[s]` = 1 — is the one that always starts a phase at address 0.
@@ -490,7 +490,7 @@ in the chip. It writes no `PC`, `X`, `Y`, `OSR`, `ISR`, `osc` or `isc` of any se
 (`SEQ-REG-001` … `SEQ-REG-004`), no field of either **Configuration registers** table of `seq.md`
 (`SEQ-RST-003`), no pin value and no pin direction (`SEQ-PIN-012`), no bit of `irq_flags`
 (`SEQ-IRQ-004`), no FIFO word and no FIFO level (`FIF-*`, issue #12) and no MAC state (`MAC-*`,
-issue #13). This block's only output is `instr` (**Interface**), so it is a writer of none of them,
+`mac.md`). This block's only output is `instr` (**Interface**), so it is a writer of none of them,
 and the closed writer lists of `SEQ-REG-001`, `SEQ-IRQ-004` and `SEQ-PIN-012` are unchanged by this
 file. Everything a phase leaves behind therefore survives the reload of the next one: both scratch
 registers, both shift registers and their counters, every configuration field, every pin, every IRQ

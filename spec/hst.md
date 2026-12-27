@@ -46,7 +46,7 @@ It does **not** own, and names only across an interface:
 | `SEQ-*` | `seq.md`     | The configuration fields this map carries — name, width, encoding and reset value — the architectural state `srst` resets, and the IRQ flags this map clears. |
 | `PMM-*` | `pmm.md`     | Instruction memory behind the program-load window, and what a running sequencer does when the word at its `PC` is rewritten (park-and-reload). |
 | `FIF-*` | `fif.md`     | The FIFOs behind the data windows, the levels, the `parked` and `stalled` status bits, the stall causes it reports and the sticky error bits, and which event sets each of them. |
-| `MAC-*` | issue #13    | The fields inside the MAC configuration region, and any cause it adds to `ATTN_CAUSE`'s reserved bits. |
+| `MAC-*` | `mac.md`     | The fields inside the MAC configuration region, and any cause it adds to `ATTN_CAUSE`'s reserved bits. |
 
 ## Parameters and named constants
 
@@ -61,8 +61,7 @@ It does **not** own, and names only across an interface:
 ## Interface
 
 **Module name: not fixed by this file**, for the reason `seq.md`'s **Interface** gives: no `unit`
-block binds a requirement here to a Verilog module's ports, and one of the five interfaces below
-belongs to a block spec that does not exist yet (`MAC-*`). What this table fixes is
+block binds a requirement here to a Verilog module's ports. What this table fixes is
 the **name and width of every signal an `HST-*` requirement mentions**. How those signals are
 partitioned into Hardcaml modules is the designer's lane.
 
@@ -199,7 +198,7 @@ read-write, **W1C** read, and write 1 to clear, **WO** write-only (a read return
 | `0x45` | `SDEPTH0` | WO | Bit `n` = `SDEPTH` of input pin index `n`, `n` = 0 … 7. | `HST-MAP-004` |
 | `0x46` | `SDEPTH1` | WO | Bit `n` = `SDEPTH` of input pin index `8+n`, `n` = 0 … 4; `[7:5]` reserved. | `HST-MAP-004` |
 | `0x47` … `0x4F` | — | reserved | Reads `0x00`. | `HST-MAP-002` |
-| `0x50` … `0x6F` | MAC configuration | WO | 32 bytes whose fields `MAC-*` assigns (issue #13). | `HST-MAP-004` |
+| `0x50` … `0x6F` | MAC configuration | WO | 32 bytes whose fields `MAC-MAP-001` assigns. | `HST-MAP-004` |
 | `0x70` | `PMEM_PTR` | RW | `[4:0]` instruction word index, `[7:5]` sequencer index. | `HST-PGM-001` |
 | `0x71` | `PMEM_DATA` | WO, window | Instruction words, high byte first, 2 bytes per word. | `HST-PGM-002` |
 | `0x72`, `0x73` | — | reserved | Reads `0x00`. | `HST-MAP-002` |
@@ -665,7 +664,7 @@ sequencer's block leaves reserved, `0x20 + 8s + 6` and `+ 7`, are **not** among 
 `0x47` … `0x4F` are not among the pin block's: they are `HST-MAP-002`'s, and a write to one asserts
 no strobe, `cfg_we` included. This block holds none of those registers: they are `SEQ-*`'s and
 `MAC-*`'s flip-flops (`seq.md`, **Interface**, `cfg_*`), and their reset values are
-`SEQ-RST-003`'s and `MAC-*`'s.
+`SEQ-RST-003`'s and `MAC-RST-001`'s.
 
 **Acceptance**: a write of `0x21` to `0x20` puts `cfg_we` = 1, `cfg_addr` = `7'h20` and
 `cfg_wdata` = `8'h21` at exactly the byte-commit edge and at no other edge, and sequencer 0's `OUT`
@@ -717,15 +716,18 @@ there. While it is 1, sequencer `s` applies no instruction and is held in the re
 `SEQ-RST-001` and `SEQ-RST-002` define, each over its own edge range and the two ranges are not the
 same one: the Note below states both exactly. That effect is an obligation this register places on
 `SEQ-*` and its check lives there, as `run`'s does. It resets that sequencer's architectural state
-and nothing else: no configuration register (`SEQ-RST-003`), no pin (`SEQ-RST-004`), no IRQ flag
+and nothing else. That state is in two blocks: what `SEQ-RST-007` resets, and what `MAC-RST-002`
+resets in the MAC units: that sequencer's `MACCFG<s>`, `CRC<s>`, `TMR<s>`, `REF<s>`, divider phase
+and claims, and the stuffer's and the detector's state where that requirement gives it to that
+sequencer. No configuration register (`SEQ-RST-003`, `MAC-RST-002`), no pin (`SEQ-RST-004`), no IRQ flag
 (`SEQ-RST-005`) and no FIFO changes because of it. At every edge after an edge at which
 `clear = 1` was sampled, `SRST` = `0x00`.
 
 **Acceptance**: a write of `0x02` with byte-commit edge `E` puts `srst[1]` = 1 during cycle `E` and
 leaves the other three at 0, a read of `0x11` then returns `0x02`, and a write of `0x00` returns
 `srst` to 0; from any state with `clear` = 1 sampled at edge `e`, `SRST` = `0x00` and `srst` = 0 at
-edge `e+1`. What sequencer 1 does while `srst[1]` = 1 is `SEQ-*`'s check and lives there, since the
-state it resets is that block's.
+edge `e+1`. What sequencer 1 does while `srst[1]` = 1 is checked by `SEQ-RST-007` and `MAC-RST-002`,
+since the state it resets is those blocks'.
 
 **Note**: the obligation, stated here so that the `SEQ-*` requirement it asks for is mechanical. It
 has two halves and they have **different edge ranges**, on purpose. The **value** half is one window
@@ -766,9 +768,10 @@ mid-stream.
 **Statement**: `IRQ` (`0x12`) is W1C over the eight IRQ flags and holds no state of its own: a read
 returns `irq_flags` (`SEQ-IRQ-001`) as `HST-RDL-003` captures it, and a write asserts
 `irq_host_clr[k]` = 1 at the byte-commit edge for every bit `k` the byte sets and 0 for every bit
-it does not. Where a sequencer's `IRQ set k` falls at that same edge the flag stays 1 — the
-sequencer's set wins (`SEQ-IRQ-004`) — so a host that has to know a flag is clear reads it back. A
-read clears nothing (`HST-MAP-003`). The flags' reset value is `SEQ-RST-005`'s.
+it does not. Where a sequencer's `IRQ set k` or the deadline timer's `irq_set[k]` = 1 falls at that
+same edge the flag stays 1 — the set wins (`SEQ-IRQ-004`) — so a host that has to know a flag is
+clear reads it back. A read clears nothing (`HST-MAP-003`). The flags' reset value is
+`SEQ-RST-005`'s.
 
 **Acceptance**: with `irq_flags` = `8'h05`, a read of `0x12` returns `0x05`; a write of `0x01`
 puts `irq_host_clr` = `8'h01` at exactly the byte-commit edge and `8'h00` at every other edge of
@@ -1092,7 +1095,7 @@ edge in question and each over every sequencer `s` below `N`:
 | 0 | `RXAVAIL` | `rx_level[s]` ≠ 0 for some `s` — the host has a word to read. |
 | 1 | `TXSTARVE` | `run[s]` = 1 and `tx_level[s]` = 0 for some `s` — a running program is out of data. |
 | 2 | `FERR` | some bit of `fifo_err[s]` is 1 for some `s` — a sticky FIFO error is standing. |
-| 3 | `IRQSET` | `irq_flags` ≠ `8'h00` — a sequencer has raised a flag. |
+| 3 | `IRQSET` | `irq_flags` ≠ `8'h00` — a sequencer or its deadline timer has raised a flag. |
 
 Bits 7 down to 4 are reserved (`HST-MAP-002`) and read 0. A requirement of another block may assign
 one, under `HST-ATN-001`'s rule and with no change to it.
@@ -1112,9 +1115,9 @@ ungated cause would stand from reset for every sequencer the host never started 
 is always up is an attention that tells the host nothing. The other three need no gate: a word in an
 RX FIFO, a sticky error and a raised flag are each actionable whatever `run` carries.
 
-**Note**: the first candidate for a reserved bit is `MAC-TMR-001`'s deadline trap (issue #13), which
-is the one event in the chip that is momentary by nature and that this register's latch was shaped
-to carry.
+**Note**: the first candidate for a reserved bit is `MAC-TMR-001`'s deadline trap (`mac.md`, **Open
+points**, 8), which is the one event in the chip that is momentary by nature and that this
+register's latch was shaped to carry.
 
 ### HST-ATN-003 — `ATTN_MASK` and the `attn` pin
 
@@ -1258,9 +1261,9 @@ Named so that no reader has to infer it from silence:
   levels and the cycle on which a pushed word becomes visible. `FIF-*`, issue #12. This file owns
   their addresses, bit positions and host-side clears.
 - **The fields inside the MAC configuration region** — every field of `0x50` … `0x6F`, including
-  the tick generator's divider and the deadline timer. `MAC-*`, issue #13. A natural split is
-  8 bytes per sequencer, but this file fixes only the region.
+  the tick generator's divider and the deadline timer. `MAC-MAP-001`, `mac.md`. This file fixes
+  only the region.
 - **The effect of `srst` on sequencer state** — stated here as an obligation (`HST-CTL-002`) and
-  checked in `seq.md` as `SEQ-RST-007`.
+  checked in `seq.md` as `SEQ-RST-007` and in `mac.md` as `MAC-RST-002`.
 - **The host SDK** — `PLAN.md` co-simulates it against the RTL; it is not part of MAS v1 and not
   this file (issue #9, **Explicitly out of scope**).
