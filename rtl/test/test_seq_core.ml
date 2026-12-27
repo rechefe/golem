@@ -70,7 +70,15 @@ let default_inputs (i : _ Seq_core.I.t) =
   i.rx_full := Bits.gnd;
   i.irq_flags := b 8 0;
   i.mac_flags := b 8 0;
-  i.mac_crc := b 32 0
+  i.mac_crc := b 32 0;
+  (* SEQ-MAC-001: all zero is within its bounds, and is its bypass values except where an
+     [OUT pins, 1] or [IN pins, 1] runs; a test that runs one drives the chain itself. *)
+  i.claim_ref := Bits.gnd;
+  i.chn_out_pins := b 2 0;
+  i.stf_we := Bits.gnd;
+  i.chn_in_bit := Bits.gnd;
+  i.trap := Bits.gnd;
+  i.trap_pc := b 5 0
 ;;
 
 (* SEQ-RST-006s anchor: [clear] sampled at edges 1, 2 and 3. *)

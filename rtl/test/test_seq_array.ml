@@ -56,6 +56,33 @@ let default_inputs (i : _ Seq_array.I.t) =
   i.irq_host_clr := b 8 0;
   i.mac_flags := b 8 0;
   i.mac_crc := b 32 0;
+  (* SEQ-MAC-001: all zero is within its bounds, and is its bypass values except where an
+     [OUT pins, 1] or [IN pins, 1] runs; a test that runs one drives the chain itself. *)
+  i.claim_ref_s0 := Bits.gnd;
+  i.claim_ref_s1 := Bits.gnd;
+  i.claim_ref_s2 := Bits.gnd;
+  i.claim_ref_s3 := Bits.gnd;
+  i.chn_out_pins_s0 := b 2 0;
+  i.chn_out_pins_s1 := b 2 0;
+  i.chn_out_pins_s2 := b 2 0;
+  i.chn_out_pins_s3 := b 2 0;
+  i.stf_we_s0 := Bits.gnd;
+  i.stf_we_s1 := Bits.gnd;
+  i.stf_we_s2 := Bits.gnd;
+  i.stf_we_s3 := Bits.gnd;
+  i.chn_in_bit_s0 := Bits.gnd;
+  i.chn_in_bit_s1 := Bits.gnd;
+  i.chn_in_bit_s2 := Bits.gnd;
+  i.chn_in_bit_s3 := Bits.gnd;
+  i.trap_s0 := Bits.gnd;
+  i.trap_s1 := Bits.gnd;
+  i.trap_s2 := Bits.gnd;
+  i.trap_s3 := Bits.gnd;
+  i.trap_pc_s0 := b 5 0;
+  i.trap_pc_s1 := b 5 0;
+  i.trap_pc_s2 := b 5 0;
+  i.trap_pc_s3 := b 5 0;
+  i.irq_set := b 8 0;
   i.pin_cfg_we := Bits.gnd;
   i.pin_cfg_wdata := b 48 0
 ;;
@@ -301,7 +328,7 @@ let%expect_test "SEQ-RST-007: sequencer 0's srst leaves pin_out and irq_flags al
   Cyclesim.cycle sim;
   (* Sequencer 0's srst rises; sequencer 2 sets an irq flag at the same edge. Neither pin_out
      (SEQ-PIN-012: held until another write reaches it, and srst is a writer of no pin) nor
-     irq_flags (SEQ-RST-005, SEQ-IRQ-004: srst is not one of the five writers) owes anything to
+     irq_flags (SEQ-RST-005, SEQ-IRQ-004: srst is not one of the six writers) owes anything to
      sequencer 0's reset. *)
   i.srst_s0 := Bits.vdd;
   i.run_s2 := Bits.vdd;
