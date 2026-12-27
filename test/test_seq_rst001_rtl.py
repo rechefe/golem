@@ -95,6 +95,13 @@ async def run_minimal_repro(dut, tick_en_during_anchor: int):
     dut.prot_in.value = 0
     dut.pin_cfg_we.value = 0
     dut.pin_cfg_wdata.value = 0
+    # MAC inputs at their bypass values (SEQ-MAC-001).
+    dut.irq_set.value = 0
+    for s in range(4):
+        for name in ("claim_ref", "stf_we", "trap", "trap_pc", "chn_out_pins_drv",
+                     "chn_in_bit_drv"):
+            getattr(dut, f"{name}_s{s}").value = 0
+        getattr(dut, f"chn_bypass_s{s}").value = 1
 
     rtl_trace, model_trace = [], []
     pc = 0  # pre-edge-1 pc is X; SEQ-RST-006 excludes edge 1 from comparison either way.

@@ -36,6 +36,10 @@ non-default configuration, by `test_seq_exe_006_rtl_matches_model_randomised_con
 issue #175/PR #177 documents `cfg_wdata`'s and `pin_cfg_wdata`'s bit layout in `src/golem.v`'s
 module header comments, this file has a spec-adjacent encoding to drive them with
 (`encode_cfg_wdata`, `encode_pin_cfg_wdata`).
+
+The MAC inputs are inputs of both sides (`SEQ-EXE-006`), driven within `SEQ-MAC-001`'s two
+bounds; the directed `test_seq_mac_*`, `test_seq_jmp_005_*` and `test_seq_irq_004_*` tests at
+the end each assert, from the model's own trace, that they reached the case they are named for.
 """
 
 from __future__ import annotations
@@ -122,7 +126,17 @@ IDLE_STIM = {
     "tx_data": [0] * N, "tx_empty": [1] * N, "rx_full": [0] * N,
     "mac_flags": 0, "mac_crc": 0, "irq_host_clr": 0, "prot_bits": 0,
     "cfg_we": [0] * N, "cfg_wdata": [0] * N, "pin_cfg_we": 0, "pin_cfg_wdata": 0,
+    # The MAC inputs at their bypass values (SEQ-MAC-001): `chn_bypass` makes tb_seq.v drive
+    # chn_out_pins = {0, chn_out_bit} and chn_in_bit = chn_in_pin.
+    "claim_ref": [0] * N, "chn_bypass": [1] * N, "chn_out_pins": [0] * N, "chn_in_bit": [0] * N,
+    "stf_we": [0] * N, "trap": [0] * N, "trap_pc": [0] * N, "irq_set": 0,
 }
+
+MAC_PER_SEQ = (
+    ("claim_ref", "claim_ref"), ("chn_bypass", "chn_bypass"),
+    ("chn_out_pins", "chn_out_pins_drv"), ("chn_in_bit", "chn_in_bit_drv"), ("stf_we", "stf_we"),
+    ("trap", "trap"), ("trap_pc", "trap_pc"),
+)
 
 
 def encode_cfg_wdata(cfg: dict) -> int:
@@ -209,6 +223,9 @@ def drive_edge(dut, programs, instr, stim):
         getattr(dut, f"rx_full_s{s}").value = stim["rx_full"][s]
         getattr(dut, f"cfg_we_s{s}").value = cfg_we[s]
         getattr(dut, f"cfg_wdata_s{s}").value = cfg_wdata[s]
+        for key, port in MAC_PER_SEQ:
+            getattr(dut, f"{port}_s{s}").value = stim[key][s]
+    dut.irq_set.value = stim["irq_set"]
     dut.clear.value = stim["clear"]
     dut.mac_flags.value = stim["mac_flags"]
     dut.mac_crc.value = stim["mac_crc"]
@@ -257,7 +274,18 @@ def read_this_edge_outputs(dut):
         "rx_data": [int(getattr(dut, f"rx_data_s{s}").value) for s in range(N)],
         "maccfg_we": [int(getattr(dut, f"maccfg_we_s{s}").value) for s in range(N)],
         "maccfg_data": [int(getattr(dut, f"maccfg_data_s{s}").value) for s in range(N)],
+        "chn_out": [int(getattr(dut, f"chn_out_s{s}").value) for s in range(N)],
+        "chn_in": [int(getattr(dut, f"chn_in_s{s}").value) for s in range(N)],
+        # These three carry OSR or the synchroniser chains, X until reset has reached them.
+        "chn_out_bit": [resolved(getattr(dut, f"chn_out_bit_s{s}")) for s in range(N)],
+        "chn_in_pin": [resolved(getattr(dut, f"chn_in_pin_s{s}")) for s in range(N)],
+        "pin_in": resolved(dut.pin_in),
     }
+
+
+def resolved(signal):
+    v = signal.value
+    return int(v) if v.is_resolvable else None
 
 
 def read_after_edge_outputs(dut):
@@ -276,18 +304,25 @@ def irq_flags_int(flags):
     return sum((bit & 1) << i for i, bit in enumerate(flags))
 
 
-def compare(edge, model_out, rtl_out):
-    """The nine signals `SEQ-EXE-006`'s Acceptance names, at `edge` (>= 2, `SEQ-RST-006`).
+def compare(edge, model_out, rtl_out, chain_settled):
+    """The signals `SEQ-EXE-006`'s Acceptance names, at `edge` (>= 2, `SEQ-RST-006`).
     `rx_data` is compared only where `rx_push` = 1 (the Acceptance's own Note); `maccfg_data`
     is not in the Acceptance's list at all, but is cheap to check where `maccfg_we` = 1 and is
-    checked anyway as a bonus, not a requirement this file discharges."""
-    for key in ("pc", "stall", "tx_pop", "rx_push", "maccfg_we"):
+    checked anyway as a bonus, not a requirement this file discharges. `chn_out_bit` is compared
+    only where `chn_out` = 1, and `pin_in`/`chn_in_pin` not in the two edges after a `clear`
+    edge (`chain_settled`), as that Acceptance has it."""
+    for key in ("pc", "stall", "tx_pop", "rx_push", "maccfg_we", "chn_out", "chn_in"):
         assert rtl_out[key] == model_out[key], (edge, key, rtl_out[key], model_out[key])
     for s in range(N):
         if model_out["rx_push"][s]:
             assert rtl_out["rx_data"][s] == model_out["rx_data"][s], (edge, "rx_data", s)
         if model_out["maccfg_we"][s]:
             assert rtl_out["maccfg_data"][s] == model_out["maccfg_data"][s], (edge, "maccfg_data", s)
+        if model_out["chn_out"][s]:
+            assert rtl_out["chn_out_bit"][s] == model_out["chn_out_bit"][s], (edge, "chn_out_bit", s)
+    if chain_settled:
+        for key in ("pin_in", "chn_in_pin"):
+            assert rtl_out[key] == model_out[key], (edge, key, rtl_out[key], model_out[key])
     assert rtl_out["pin_out"] == model_out["pin_out"], (edge, "pin_out")
     assert rtl_out["pin_oe"] == model_out["pin_oe"], (edge, "pin_oe")
     assert rtl_out["irq_flags"] == irq_flags_int(model_out["irq_flags"]), (edge, "irq_flags")
@@ -296,7 +331,8 @@ def compare(edge, model_out, rtl_out):
 async def run_trace(dut, programs, stims):
     """Drives `programs` (one 32-word list per sequencer) into a freshly reset model and into
     `dut` in lockstep over `stims` (one dict per edge, `IDLE_STIM`'s keys), and compares every
-    edge from edge 2 on. Edges 1 to 3 of `stims` must hold `clear` = 1 (`SEQ-RST-006`).
+    edge from edge 2 on. Edges 1 to 3 of `stims` must hold `clear` = 1 (`SEQ-RST-006`). A stim
+    may omit any key of `IDLE_STIM`. Returns the model's outputs, one dict per edge.
 
     Each edge's `pc` -- fed back as the next edge's `instr` -- and the "architectural state
     after this edge" signals `compare` checks are sampled only after `await FallingEdge`, once
@@ -317,7 +353,13 @@ async def run_trace(dut, programs, stims):
     drive_edge(dut, programs, [0] * N, IDLE_STIM)
 
     pcs = [0] * N
+    clear_edges = set()
+    model_outs = []
     for edge, stim in enumerate(stims, start=1):
+        stim = {**IDLE_STIM, **stim}
+        if stim["clear"]:
+            clear_edges.add(edge)
+        bypass = stim["chn_bypass"]
         instr = [programs[s][pcs[s]] for s in range(N)]
         drive_edge(dut, programs, instr, stim)
         await ReadOnly()
@@ -329,12 +371,19 @@ async def run_trace(dut, programs, stims):
             mac_flags=stim["mac_flags"], mac_crc=stim["mac_crc"],
             irq_host_clr=stim["irq_host_clr"], srst=stim["srst"],
             cfg_write=None if stim["clear"] else cfg_write_for(stim),
+            claim_ref=stim["claim_ref"], stf_we=stim["stf_we"], trap=stim["trap"],
+            trap_pc=stim["trap_pc"], irq_set=stim["irq_set"],
+            chn_out_pins=[None if bypass[s] else stim["chn_out_pins"][s] for s in range(N)],
+            chn_in_bit=[None if bypass[s] else stim["chn_in_bit"][s] for s in range(N)],
         )
+        model_outs.append(model_out)
         await RisingEdge(dut.clock)
         await FallingEdge(dut.clock)
         pcs = get_pc(dut)
         if edge >= 2:
-            compare(edge, model_out, {**this_edge_out, **read_after_edge_outputs(dut)})
+            compare(edge, model_out, {**this_edge_out, **read_after_edge_outputs(dut)},
+                    chain_settled=not clear_edges & {edge - 1, edge - 2})
+    return model_outs
 
 
 def reset_stims(n=3):
@@ -347,11 +396,33 @@ def random_program(rnd):
     technique `test_seq_model.py`'s `test_seq_exe_004_one_hot_over_a_randomised_run` uses)."""
     prog = [rnd.randrange(1 << 16) for _ in range(WORDS)]
     prog[0], prog[1] = push(block=1), pull(block=1)
+    prog[2], prog[3] = outop(0, 1), inop(0, 1)  # SEQ-MAC-002/003: through the chain.
     return prog
 
 
-def random_stim(rnd, clear_prob=0.0, srst_prob=0.05):
+def with_mac_inputs(rnd, stim, trap_prob=0.04, stf_prob=0.08):
+    """`stim` with random MAC inputs, over every value `SEQ-MAC-001` admits: `trap` and
+    `stf_we` come with `tick_en` = 0, and `stf_we` only at `clear` = 0, `srst` = 0, `run` = 1.
+    Where `stf_we` is set, `chn_out_pins` is driven rather than bypassed (the bypass value
+    follows `chn_out_bit`, unconstrained there)."""
+    trap = [int(rnd.random() < trap_prob) for _ in range(N)]
+    stf_we = [int(rnd.random() < stf_prob and not stim["clear"] and not stim["srst"][s]
+                  and stim["run"][s]) for s in range(N)]
     return {
+        **stim,
+        "tick_en": [0 if trap[s] or stf_we[s] else stim["tick_en"][s] for s in range(N)],
+        "trap": trap, "stf_we": stf_we,
+        "trap_pc": [rnd.randrange(WORDS) for _ in range(N)],
+        "claim_ref": [rnd.randrange(2) for _ in range(N)],
+        "chn_bypass": [int(not stf_we[s] and rnd.random() < 0.3) for s in range(N)],
+        "chn_out_pins": [rnd.randrange(4) for _ in range(N)],
+        "chn_in_bit": [rnd.randrange(2) for _ in range(N)],
+        "irq_set": rnd.randrange(1 << 8) if rnd.random() < 0.2 else 0,
+    }
+
+
+def random_stim(rnd, clear_prob=0.0, srst_prob=0.05):
+    return with_mac_inputs(rnd, {
         "clear": 1 if rnd.random() < clear_prob else 0,
         "run": [1 if rnd.random() < 0.9 else 0 for _ in range(N)],
         "tick_en": [1 if rnd.random() < 0.9 else 0 for _ in range(N)],
@@ -363,7 +434,7 @@ def random_stim(rnd, clear_prob=0.0, srst_prob=0.05):
         "mac_crc": rnd.randrange(1 << 32),
         "irq_host_clr": rnd.randrange(1 << 8),
         "prot_bits": rnd.randrange(1 << 13),
-    }
+    })
 
 
 def random_cfg(rnd):
@@ -560,3 +631,123 @@ async def test_seq_rst_001_first_tick_after_run_rises(dut):
     programs = {s: ([setop(2, 5), setop(3, 9), jmp(0, 2)] + [jmp(0, 2)] * (WORDS - 3)) for s in range(N)}
     stims = reset_stims(3) + [{**IDLE_STIM, "run": [1] * N, "tick_en": [1] * N} for _ in range(5)]
     await run_trace(dut, programs, stims)
+
+
+# -- SEQ-MAC-*: directed traces through the MAC ports -----------------------------------
+
+
+def fill(words):
+    """One program per sequencer from `words`, the rest of each a self-loop at its own end."""
+    prog = words + [jmp(0, len(words))] * (WORDS - len(words))
+    return {s: list(prog) for s in range(N)}
+
+
+def running(**stim):
+    return {"run": [1] * N, "tick_en": [1] * N, **stim}
+
+
+def config_edge(cfg, pin_cfg=None):
+    """The configuration write that follows the reset anchor, the same for every sequencer."""
+    zero = dict.fromkeys(random_cfg(random.Random(0)), 0)
+    stim = {"cfg_we": [1] * N, "cfg_wdata": [encode_cfg_wdata({**zero, **cfg})] * N}
+    if pin_cfg is not None:
+        stim.update(pin_cfg_we=1, pin_cfg_wdata=encode_pin_cfg_wdata(pin_cfg))
+    return stim
+
+
+@cocotb.test()
+async def test_seq_mac_002_to_005_chain_pins_and_stuffer(dut):
+    """`SEQ-MAC-002`..`SEQ-MAC-005`, `SEQ-PIN-006`, `SEQ-PIN-012`: a program that mixes the two
+    chain instructions with their near misses (`n` = 2, `SET`, `MOV`, `IN x`), all sequencers
+    on one `OUT` group, with random pads, chain inputs and stuffer writes."""
+    programs = fill([
+        outop(0, 1), inop(0, 1), outop(0, 2), inop(0, 2), setop(0, 5), movop(0, 0, 2),
+        inop(1, 1), outop(2, 1), outop(0, 1, delay=2), inop(0, 1, delay=1), jmp(0, 0),
+    ])
+    cfg = {"OUT_WIDTH": 3, "SET_WIDTH": 3, "IN_BASE": 2, "IN_WIDTH": 2, "AUTOPULL": 1,
+           "AUTOPUSH": 1, "PULL_THRESH": 4, "PUSH_THRESH": 3}
+    for seed, width in enumerate((3, 1, 0, 3)):
+        rnd = random.Random(2026_0297 + seed)
+        stims = reset_stims(3) + [config_edge({**cfg, "OUT_WIDTH": width}, random_pin_cfg(rnd))]
+        for _ in range(200):
+            stim = random_stim(rnd, srst_prob=0.01)
+            stims.append(with_mac_inputs(rnd, {**stim, **running(
+                srst=stim["srst"], tx_empty=[int(rnd.random() < 0.2) for _ in range(N)],
+                rx_full=[int(rnd.random() < 0.2) for _ in range(N)])}, trap_prob=0.0,
+                stf_prob=0.15))
+        outs = await run_trace(dut, programs, stims)
+        for s in range(N):
+            assert {o["chn_out_bit"][s] for o in outs if o["chn_out"][s]} == {0, 1}, s
+            assert any(o["chn_in"][s] for o in outs), s
+            assert any(st.get("stf_we", [0] * N)[s] for st in stims), s
+            assert {o["chn_in_pin"][s] for o in outs} == {0, 1}, s
+        assert any(sum(st.get("stf_we", [0] * N)) >= 2 for st in stims)  # SEQ-PIN-006.
+
+
+@cocotb.test()
+async def test_seq_mac_006_trap_from_every_blocked_state(dut):
+    """`SEQ-MAC-006`: each sequencer is trapped out of a blocked `WAIT`, `PUSH`, `PULL` and
+    `irq set k wait` (to its own address and on), out of a delay and between two ticks; then
+    with `run` = 0 and with `srst` = 1."""
+    programs = fill([
+        wait_(1, 0, 0), push(block=1), pull(block=1), irqop(0, 1, 3),
+        setop(2, 1, delay=20), setop(3, 2), inop(2, 8),
+    ])
+    blocked = running(rx_full=[1] * N, tx_empty=[1] * N)
+
+    def trap(to, **kw):
+        return {**blocked, "tick_en": [0] * N, "trap": [1] * N, "trap_pc": [to] * N, **kw}
+
+    stims = reset_stims(3)
+    trap_edges = []
+    # (address trapped to, the stall the sequencers show before it, extra inputs at the trap)
+    for to, stall, extra in ((1, 4, {}), (2, 8, {}), (3, 8, {}), (3, 4, {"irq_host_clr": 8}),
+                             (4, 4, {}), (5, 2, {}), (6, None, {}), (0, 0, {})):
+        if stall is None:
+            stims.append({**blocked, "tick_en": [0] * N})  # between ticks, nothing applied.
+        else:
+            stims += [blocked] * 3
+        trap_edges.append((len(stims), stall))
+        stims.append(trap(to, **extra))
+    stims += [blocked] * 2
+    stims += [trap(5, run=[0] * N)] * 3 + [trap(5)]
+    stims += [blocked] * 2
+    stims += [trap(5, srst=[1] * N)] + [blocked] * 3
+    outs = await run_trace(dut, programs, stims)
+    for edge, stall in trap_edges:
+        before = outs[edge - 1]["stall"][0]
+        assert before == (1 if stall is None else stall), (edge, before)
+        assert outs[edge]["pc"] == [stims[edge]["trap_pc"][0]] * N, edge
+
+
+@cocotb.test()
+async def test_seq_jmp_005_wai_001_macflag_7_is_claim_ref(dut):
+    """`SEQ-JMP-005`, `SEQ-WAI-001`: `mac_flags[7]` held at 1 releases nobody, and each
+    sequencer's own `claim_ref` releases its `WAIT` and takes its `JMP` alone."""
+    programs = fill([wait_(1, 2, 7), jmp_macflag(1, 7, addr=4), jmp(0, 2), jmp(0, 3),
+                     wait_(1, 2, 6)])
+    for s in range(N):
+        mine = [int(k == s) for k in range(N)]
+        stims = reset_stims(3) + [running(mac_flags=0x80)] * 4
+        stims += [running(mac_flags=0x80, claim_ref=mine)] * 3 + [running(mac_flags=0x40)] * 2
+        outs = await run_trace(dut, programs, stims)
+        assert outs[6]["stall"] == [4] * N, s
+        assert outs[7]["stall"][s] == 0 and outs[7]["stall"].count(4) == N - 1, s
+        assert outs[8]["pc"][s] == 4, s
+        assert outs[10]["pc"][s] == 5, s
+
+
+@cocotb.test()
+async def test_seq_irq_004_005_irq_set(dut):
+    """`SEQ-IRQ-004`, `SEQ-IRQ-005`: `irq_set` sets each flag against a host clear and against
+    an `irq clear k` applied at the same edge, releases a `WAIT` on it, and loses to reset."""
+    programs = fill([irqop(1, 0, k) for k in range(8)] + [wait_(1, 1, 5), jmp(0, 0)])
+    stims = reset_stims(3)
+    stims += [running(irq_set=1 << k, irq_host_clr=0xFF) for k in range(8)]
+    stims += [running()] * 3 + [running(irq_set=1 << 5)] + [running()] * 2
+    stims += [running(irq_set=0xFF, clear=1)] + [running()] * 2
+    outs = await run_trace(dut, programs, stims)
+    for k in range(8):
+        assert outs[3 + k]["pc"][0] == k + 1 and outs[3 + k]["irq_flags"][k] == 1, k
+    assert outs[11]["stall"][0] == 4 and outs[15]["stall"][0] == 0
+    assert outs[17]["irq_flags"] == [0] * 8

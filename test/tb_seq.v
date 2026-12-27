@@ -49,6 +49,31 @@ module tb_seq ();
   wire [7:0] pin_oe;
   wire [7:0] irq_flags;
 
+  // MAC inputs (SEQ-MAC-001). `chn_bypass_sN` = 1 puts `chn_out_pins`/`chn_in_bit` at their
+  // bypass values, which follow this block's outputs within the cycle.
+  reg claim_ref_s0, claim_ref_s1, claim_ref_s2, claim_ref_s3;
+  reg stf_we_s0, stf_we_s1, stf_we_s2, stf_we_s3;
+  reg trap_s0, trap_s1, trap_s2, trap_s3;
+  reg [4:0] trap_pc_s0, trap_pc_s1, trap_pc_s2, trap_pc_s3;
+  reg chn_bypass_s0, chn_bypass_s1, chn_bypass_s2, chn_bypass_s3;
+  reg [1:0] chn_out_pins_drv_s0, chn_out_pins_drv_s1, chn_out_pins_drv_s2, chn_out_pins_drv_s3;
+  reg chn_in_bit_drv_s0, chn_in_bit_drv_s1, chn_in_bit_drv_s2, chn_in_bit_drv_s3;
+  reg [7:0] irq_set;
+
+  wire [15:0] pin_in;
+  wire chn_out_s0, chn_out_s1, chn_out_s2, chn_out_s3;
+  wire chn_out_bit_s0, chn_out_bit_s1, chn_out_bit_s2, chn_out_bit_s3;
+  wire chn_in_s0, chn_in_s1, chn_in_s2, chn_in_s3;
+  wire chn_in_pin_s0, chn_in_pin_s1, chn_in_pin_s2, chn_in_pin_s3;
+  wire [1:0] chn_out_pins_s0 = chn_bypass_s0 ? {1'b0, chn_out_bit_s0} : chn_out_pins_drv_s0;
+  wire chn_in_bit_s0 = chn_bypass_s0 ? chn_in_pin_s0 : chn_in_bit_drv_s0;
+  wire [1:0] chn_out_pins_s1 = chn_bypass_s1 ? {1'b0, chn_out_bit_s1} : chn_out_pins_drv_s1;
+  wire chn_in_bit_s1 = chn_bypass_s1 ? chn_in_pin_s1 : chn_in_bit_drv_s1;
+  wire [1:0] chn_out_pins_s2 = chn_bypass_s2 ? {1'b0, chn_out_bit_s2} : chn_out_pins_drv_s2;
+  wire chn_in_bit_s2 = chn_bypass_s2 ? chn_in_pin_s2 : chn_in_bit_drv_s2;
+  wire [1:0] chn_out_pins_s3 = chn_bypass_s3 ? {1'b0, chn_out_bit_s3} : chn_out_pins_drv_s3;
+  wire chn_in_bit_s3 = chn_bypass_s3 ? chn_in_pin_s3 : chn_in_bit_drv_s3;
+
   golem_seq_array dut (
       .irq_host_clr(irq_host_clr),
       .rx_full_s3(rx_full_s3),
@@ -124,6 +149,48 @@ module tb_seq ();
       .maccfg_we_s3(maccfg_we_s3),
       .pin_out(pin_out),
       .pin_oe(pin_oe),
+      .claim_ref_s0(claim_ref_s0),
+      .claim_ref_s1(claim_ref_s1),
+      .claim_ref_s2(claim_ref_s2),
+      .claim_ref_s3(claim_ref_s3),
+      .stf_we_s0(stf_we_s0),
+      .stf_we_s1(stf_we_s1),
+      .stf_we_s2(stf_we_s2),
+      .stf_we_s3(stf_we_s3),
+      .trap_s0(trap_s0),
+      .trap_s1(trap_s1),
+      .trap_s2(trap_s2),
+      .trap_s3(trap_s3),
+      .trap_pc_s0(trap_pc_s0),
+      .trap_pc_s1(trap_pc_s1),
+      .trap_pc_s2(trap_pc_s2),
+      .trap_pc_s3(trap_pc_s3),
+      .chn_out_pins_s0(chn_out_pins_s0),
+      .chn_out_pins_s1(chn_out_pins_s1),
+      .chn_out_pins_s2(chn_out_pins_s2),
+      .chn_out_pins_s3(chn_out_pins_s3),
+      .chn_in_bit_s0(chn_in_bit_s0),
+      .chn_in_bit_s1(chn_in_bit_s1),
+      .chn_in_bit_s2(chn_in_bit_s2),
+      .chn_in_bit_s3(chn_in_bit_s3),
+      .chn_out_s0(chn_out_s0),
+      .chn_out_s1(chn_out_s1),
+      .chn_out_s2(chn_out_s2),
+      .chn_out_s3(chn_out_s3),
+      .chn_out_bit_s0(chn_out_bit_s0),
+      .chn_out_bit_s1(chn_out_bit_s1),
+      .chn_out_bit_s2(chn_out_bit_s2),
+      .chn_out_bit_s3(chn_out_bit_s3),
+      .chn_in_s0(chn_in_s0),
+      .chn_in_s1(chn_in_s1),
+      .chn_in_s2(chn_in_s2),
+      .chn_in_s3(chn_in_s3),
+      .chn_in_pin_s0(chn_in_pin_s0),
+      .chn_in_pin_s1(chn_in_pin_s1),
+      .chn_in_pin_s2(chn_in_pin_s2),
+      .chn_in_pin_s3(chn_in_pin_s3),
+      .irq_set(irq_set),
+      .pin_in(pin_in),
       .irq_flags(irq_flags)
   );
 

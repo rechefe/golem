@@ -373,7 +373,8 @@ class SeqBlock:
             if stf_we[s]:
                 assert not clear and not srst[s] and run[s], (
                     "SEQ-MAC-001: stf_we only at clear = 0, srst = 0, run = 1")
-                assert chn_out_pins is not None, "stf_we needs chn_out_pins driven"
+                assert chn_out_pins is not None and chn_out_pins[s] is not None, (
+                    "stf_we needs chn_out_pins driven")
         # SEQ-MAC-004 / SEQ-MAC-003: read before the chains and configuration move.
         pin_in = sum(self.read_value(i) << i for i in range(PINS))
         chn_in_pin = [self.input_pin_value(s) & 1 for s in range(N)]
@@ -486,7 +487,7 @@ class SeqBlock:
                         rx_full[s], flags, mac_crc, value_writes[s], dir_writes[s],
                         irq_sets, irq_clears, fx[s],
                         None if chn_out_pins is None else chn_out_pins[s],
-                        chn_in_pin[s] if chn_in_bit is None else chn_in_bit[s])
+                        chn_in_pin[s] if chn_in_bit is None or chn_in_bit[s] is None else chn_in_bit[s])
             # SEQ-PIN-005: side-set takes precedence over the instruction's own group write
             # to the same pin at the same edge, so it is written *after* `_apply`'s own-group
             # write lands in the same per-sequencer dict, overwriting it there.
