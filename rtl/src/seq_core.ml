@@ -104,6 +104,9 @@ module O = struct
     ; side_base : 'a [@bits 4]
     ; side_width : 'a [@bits 3]
     ; side_data : 'a [@bits 16]
+    ; cfg_q : 'a [@bits 46]
+      (* The configuration register's current value, so the chip top can merge a host byte
+         write into it (HST-MAP-004, cfg_decode.ml). *)
     }
   [@@deriving hardcaml]
 end
@@ -581,6 +584,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   ; side_base
   ; side_width = side_width_reg
   ; side_data = uresize split_side5 16
+  ; cfg_q = cfg
   }
 ;;
 

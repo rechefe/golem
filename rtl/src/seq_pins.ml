@@ -44,6 +44,7 @@ type t =
   { input_space : Signal.t (* 16 bits: SEQ-PIN-003's source, after sync + input invert. *)
   ; pin_out : Signal.t (* 14 bits: TOP-LAT-001's register. *)
   ; pin_oe : Signal.t (* 8 bits: TOP-LAT-001's register. *)
+  ; pin_cfg_q : Signal.t (* 48 bits: the configuration register, for cfg_decode.ml. *)
   }
 
 let create
@@ -67,9 +68,10 @@ let create
   (* -- Synchroniser chains (SEQ-PIN-010, TOP-SYN-001): two flip-flops per protocol input bit,
      the first taking [prot_in] directly, clocked at every edge regardless of [SDEPTH]. SDEPTH
      selects which stage the readers see; neither stage is reset by a write to SDEPTH. The
-     chains themselves take the block's ordinary [clear]: SEQ-RST-003's second Note and
-     TOP-RST-006 both leave that choice open, and clearing them keeps the post-reset state
-     defined within SEQ-RST-006's three-edge anchor. -- *)
+     stages take no [clear] either (TOP-RST-006 leaves that choice open): the library has no
+     synchronous-clear flip-flop, so a clear would synthesise to a gate between the pad and the
+     first stage's data pin, which TOP-SYN-001 forbids. -- *)
+  let chain_spec = Reg_spec.create ~clock () in
   (* SEQ-PIN-011: neither stage is loaded, cleared or held by a write to SDEPTH - [sdepth]
      reaches only the output mux below, never a stage's data, enable, set or reset. Its
      excluded window is [clear]'s alone (TOP-RST-006): SEQ-RST-007's srst is a writer of no
@@ -78,8 +80,8 @@ let create
      here, so no second excluded window arises from it. *)
   let read_bits =
     List.init 13 ~f:(fun idx ->
-      let stage1 = reg spec (bit prot_in idx) -- sprintf "sync1_%d" idx in
-      let stage2 = reg spec stage1 -- sprintf "sync2_%d" idx in
+      let stage1 = reg chain_spec (bit prot_in idx) -- sprintf "sync1_%d" idx in
+      let stage2 = reg chain_spec stage1 -- sprintf "sync2_%d" idx in
       let synchronised = mux2 (bit sdepth idx) stage1 stage2 in
       synchronised ^: bit iinv idx)
   in
@@ -143,5 +145,5 @@ let create
      SEQ-PIN-015: this is the only driver of [pin_out]; no other signal reaches it. *)
   let pin_out = reg spec (concat_msb (List.rev after_oinv)) -- "pin_out" in
   let pin_oe = reg spec (concat_msb (List.rev next_dir_raw)) -- "pin_oe" in
-  { input_space; pin_out; pin_oe }
+  { input_space; pin_out; pin_oe; pin_cfg_q = cfg }
 ;;

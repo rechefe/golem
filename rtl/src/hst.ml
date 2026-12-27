@@ -14,13 +14,9 @@
    HST-MAP-004's Note assigns decoding that bus into a peer's own register shape ("which
    block's Verilog decodes it") to the peer, not to this file: golem_seq_core's [cfg_*] and
    golem_seq_pins's [cfg_*] (seq_core.ml, seq_pins.ml) already have their own packed-word
-   encoding, chosen before HST-* existed and pending this issue's own choice to leave in place
-   rather than revisit (recorded in the PR). Wiring this bus into that shape is therefore future
-   work for whichever issue first wires golem_hst and golem_seq_array into one chip (PMM-*/FIF-*
-   have to exist first for that chip to do anything) - test_hst.ml's "wired to the real module"
-   test exercises [run]/[srst]/[irq_flags]/[irq_host_clr] against the real golem_seq_array
-   directly (no decode needed, HST-CTL-001/002 and SEQ-IRQ-004 agree on shape already) and
-   leaves [cfg_*] checked against this module's own ports only. *)
+   encoding, and cfg_decode.ml translates this bus into them at the chip top (top.ml).
+   test_hst.ml's "wired to the real module" test exercises [run]/[srst]/[irq_flags]/
+   [irq_host_clr] against golem_seq_array directly; test_top.ml covers [cfg_*] end to end. *)
 
 open! Core
 open! Hardcaml

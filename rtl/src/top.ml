@@ -1,4 +1,15 @@
-(* Tiny Tapeout top level. Spec: spec/top.md requirements TOP-xxx. *)
+(* Tiny Tapeout top level. Spec: spec/top.md requirements TOP-xxx.
+
+   The chip is golem_hst (the host's SPI link), golem_pmm (program memory), golem_seq_array
+   (the sequencers and the protocol pin array) and golem_fif (the FIFOs), wired by the signal
+   names of their Interface tables. What lives here is the pin map (TOP-PIN-002..006), the
+   [rst_n] and host-link synchronisers (TOP-SYN-002) and the decode of the host's configuration
+   byte bus (cfg_decode.ml). The protocol pins' synchronisers and the pin output registers are
+   golem_seq_array's, and MISO's and ATTN's registers are golem_hst's, so this module adds no
+   flip-flop between a block and a pad (TOP-LAT-001).
+
+   The MAC units (golem_mac, MAC-* ) are not wired: [tick_en] is 1, so a tick is a cycle
+   (spec/seq.md, "Definitions"), the MAC flags and CRC read 0 and [maccfg] writes go nowhere. *)
 
 open! Core
 open! Hardcaml
@@ -26,106 +37,217 @@ module O = struct
   [@@deriving hardcaml]
 end
 
-(* 115200 baud at 48 MHz: divisor 417, so T = 418 cycles per bit. TOP-PIN-001 (Withdrawn
-   2026-12-13) for the wiring, TOP-CLK-002 for the frequency. *)
+(* Read by .github/workflows/gds.yaml's "Expected divisor" step and by nothing in this design
+   (#289). *)
 let gate_divisor = 417
 
-(* Synchroniser depth fixed at 2: the depth TOP-SYN-002 requires of the host link and [rst_n],
-   and the depth TOP-SYN-003 requires of every protocol pin before any configuration write.
-   TOP-SYN-003's reset default holds here for the six of the thirteen protocol input bits the
-   gate wiring reads - [ui_in[7:3]], read as data bits, and [uio_in.:(0)], read as valid - and
-   not for the other seven: nothing reads [uio_in[7:1]], and a chain on an input nothing reads
-   is dead logic synthesis removes. Those seven get their chains with the pin array
-   (TOP-PIN-004) and the pins it configures, outside this issue's L_out/L_in scope (#52);
-   the selectable depth-1 leg is SEQ-* configuration state that does not exist yet. *)
+(* TOP-SYN-002: [CSn], [SCK], [MOSI] and [rst_n] synchronise at a fixed depth of 2. *)
 let sync_depth = 2
-
-(* How far TOP-LAT-001's flip-flop clause reaches on this wiring. Its Acceptance is stated
-   against the generated Verilog, and there all 24 output bits are flip-flop outputs (the
-   expect test in rtl/test/test_top.ml checks exactly that). In the *synthesised netlist* only
-   the two bits that carry a value the core computes survive as flip-flops: [uo_out[7:2]],
-   [uio_out] and [uio_oe] are tied to a constant that is also their reset value
-   (TOP-RST-002, TOP-RST-003), so every one of those flip-flops has D = Q-at-reset and any
-   optimiser folds it to a tie - `yosys -p "synth"` leaves `assign uio_oe = 8'h00`. An RTL
-   `keep` attribute does not change that: yosys 0.72's `opt_dff` rewires the constant through
-   and `opt_clean` drops the dead flip-flop, keep or no keep (measured on this design and on a
-   six-line test case). So L_out = 1 is confirmed in the netlist for the bits that have a
-   latency to measure, and the remaining 22 bits get theirs when the pin array (TOP-PIN-004)
-   drives them from real logic. Area cost of the registers on the tied ports: zero. *)
-
-(* L_out and L_in at the 48 MHz retarget (TOP-LAT-001, TOP-LAT-002, TOP-CLK-002; #80):
-   unchanged - still L_out = 1 and L_in = 2 cycles. Both constants are re-measured against this
-   design at 48 MHz by the two expect tests in rtl/test/test_top.ml, green under `make unit`:
-   the port-register test for TOP-LAT-001's netlist clause, and the N-free shift-of-3 test
-   that gives TOP-LAT-002's L_in = 2. What those tests cannot see is whether closing timing at
-   the new period forced a pipeline stage in somewhere, which would raise the constants. It
-   did not, and the evidence is:
-
-   - The retarget's entire netlist delta is one constant. src/golem.v at c634a04 (48 MHz)
-     differs from 504989b (50 MHz) in exactly one line - the gate_divisor literal above - and
-     a flattened `yosys synth` of the two netlists has the same 53 flip-flops either way (and
-     one combinational cell fewer at 48 MHz). No register was added anywhere, in the pin path
-     or outside it.
-   - That netlist already closes against the *tighter* of the two constraints. The gds
-     workflow's post-PnR STA at CLOCK_PERIOD = 20 ns (run 50479472818, commit 504989b) reports
-     0 setup, 0 hold, 0 max-cap and 0 max-slew violations in all three PVT corners
-     (nom_fast_1p32V_m40C, nom_slow_1p08V_125C, nom_typ_1p20V_25C), worst setup slack
-     15.1061 ns - a worst path near 4.9 ns, under a quarter of the period. Growing the period
-     to 20.833 ns relaxes setup on identical logic, and hold does not depend on the period at
-     all, so no closure fix is due at 48 MHz. A post-PnR STA constrained at 20.833 ns will
-     confirm this rather than decide it; none exists yet, because gds runs nightly and did not
-     fire on c634a04's push.
-
-   The pads themselves guarantee something narrower, worth keeping separate from the above:
-   there is no combinational logic between a pad and the first flip-flop (the sync_depth
-   chains, TOP-SYN-001/TOP-SYN-002) nor between the last flip-flop and a pad (uo_out_spec,
-   TOP-LAT-001). So a closure fix, if one were ever needed, would have to land inside a core
-   block - golem_uart_tx's 16-bit compare-and-increment is the deep path there - and not at
-   the pins. That says where a fix would go, not that none is needed; only STA says that. *)
 
 let create scope (i : _ I.t) : _ O.t =
   let ( -- ) = Scope.naming scope in
-  (* TOP-SYN-002: [rst_n] synchronises at depth 2. TOP-RST-006: this chain's two stages take
-     no reset at all - they are the source of [clear], so a chain cleared by its own output
-     would never leave reset - and an external input may not be an asynchronous reset
-     (TOP-CLK-003) either. No set, reset or clock-enable pin is connected on either stage. *)
-  let rst_spec = Reg_spec.create ~clock:i.clk () in
-  let rst_n_sync =
-    Fn.apply_n_times ~n:sync_depth (fun d -> reg rst_spec d) i.rst_n -- "rst_n_sync"
+  (* TOP-SYN-001: the first flip-flop takes the port directly. TOP-RST-006: the [rst_n] chain is
+     the source of [clear] and takes no reset. The host chains take none either, so [clear]
+     never invents an edge on [CSn] or [SCK] (HST-RST-001). No external input reaches a clock,
+     enable or reset pin (TOP-CLK-003). *)
+  let chain_spec = Reg_spec.create ~clock:i.clk () in
+  let synchronise name d =
+    Fn.apply_n_times ~n:sync_depth (fun d -> reg chain_spec d) d -- name
   in
-  let clear = (~:rst_n_sync -- "clear") in
-  (* TOP-RST-001: [clear] is the synchronised [rst_n], inverted. *)
-  let spec = Reg_spec.create ~clock:i.clk ~clear () in
-  (* TOP-SYN-001, TOP-SYN-002: every external input the gate reads is synchronised at depth 2,
-     first stage on the port directly, before the core (the gate) uses it. *)
-  let synchronise x = Fn.apply_n_times ~n:sync_depth (fun d -> reg spec d) x in
-  let data = synchronise i.ui_in -- "data_sync" in
-  let valid = synchronise i.uio_in.:(0) -- "valid_sync" in
-  let uart =
-    Uart_tx.hierarchical
+  (* TOP-RST-001: [clear] is the synchronised [rst_n], inverted, and is every block's reset. *)
+  let clear = ~:(synchronise "rst_n_sync" i.rst_n) -- "clear" in
+  (* TOP-PIN-002: the host link is [ui_in[2:0]] and [uo_out[3]]. *)
+  let csn = synchronise "csn_sync" i.ui_in.:(0) in
+  let sck = synchronise "sck_sync" i.ui_in.:(1) in
+  let mosi = synchronise "mosi_sync" i.ui_in.:(2) in
+  (* Signals that come back from a block instantiated later. *)
+  let fif = Fif.O.Of_signal.wires () in
+  let irq_flags = wire 8 in
+  let instr = List.init 4 ~f:(fun _ -> wire 16) in
+  let cfg_q = List.init 4 ~f:(fun _ -> wire Seq_core.Cfg.width) in
+  let pin_cfg_q = wire Seq_pins.Pin_cfg.width in
+  let hst =
+    Hst.hierarchical
       scope
-      { Uart_tx.I.clock = i.clk (* TOP-CLK-001 *)
+      { Hst.I.clock = i.clk (* TOP-CLK-001 *)
       ; clear
-      ; data
-      ; valid
-      ; divisor = of_int ~width:16 gate_divisor
+      ; csn
+      ; sck
+      ; mosi
+      ; irq_flags
+      ; parked_s0 = fif.parked_s0
+      ; parked_s1 = fif.parked_s1
+      ; parked_s2 = fif.parked_s2
+      ; parked_s3 = fif.parked_s3
+      ; stalled_s0 = fif.stalled_s0
+      ; stalled_s1 = fif.stalled_s1
+      ; stalled_s2 = fif.stalled_s2
+      ; stalled_s3 = fif.stalled_s3
+      ; stall_cause_s0 = fif.stall_cause_s0
+      ; stall_cause_s1 = fif.stall_cause_s1
+      ; stall_cause_s2 = fif.stall_cause_s2
+      ; stall_cause_s3 = fif.stall_cause_s3
+      ; tx_level_s0 = fif.tx_level_s0
+      ; tx_level_s1 = fif.tx_level_s1
+      ; tx_level_s2 = fif.tx_level_s2
+      ; tx_level_s3 = fif.tx_level_s3
+      ; rx_level_s0 = fif.rx_level_s0
+      ; rx_level_s1 = fif.rx_level_s1
+      ; rx_level_s2 = fif.rx_level_s2
+      ; rx_level_s3 = fif.rx_level_s3
+      ; fifo_err_s0 = fif.fifo_err_s0
+      ; fifo_err_s1 = fif.fifo_err_s1
+      ; fifo_err_s2 = fif.fifo_err_s2
+      ; fifo_err_s3 = fif.fifo_err_s3
+      ; host_rx_data_s0 = fif.host_rx_data_s0
+      ; host_rx_data_s1 = fif.host_rx_data_s1
+      ; host_rx_data_s2 = fif.host_rx_data_s2
+      ; host_rx_data_s3 = fif.host_rx_data_s3
       }
   in
-  (* TOP-LAT-001: every [uo_out]/[uio_out]/[uio_oe] bit is a flip-flop output, L_out = 1
-     cycle - the value the core computes during cycle [c] is captured at edge [c+1] and
-     carried on the pad during cycle [c+1]. *)
-  (* [uo_out]'s register must clear to the gate's own idle value (ready = 1, tx = 1 -
-     UTX-RST-001), not to 0: otherwise the extra register this requirement adds would hold
-     the pad low for one cycle after reset even though the core it latches from is already
-     idle, regressing TOP-RST-001 / UTX-RST-001's "idles high immediately" behaviour. *)
-  let uo_out_spec = Reg_spec.override spec ~clear_to:(of_int ~width:8 0b11) in
-  let uo_out_d = (zero 6 @: uart.ready @: uart.tx) -- "uo_out_d" in
-  (* [ena] (always 1 while powered) and uio_in[7:1] are unused in the gate wiring. *)
-  (* TOP-RST-002, TOP-RST-003: both clear to 8'h00 and the gate wiring never changes them, so
-     every bidirectional pin is an input out of reset and Golem drives nothing it was not told
-     to drive. These two registers are the ones synthesis folds (see above). *)
-  { O.uo_out = reg uo_out_spec uo_out_d -- "uo_out"
-  ; uio_out = reg spec (zero 8)
-  ; uio_oe = reg spec (zero 8)
+  let run s = bit hst.run s in
+  let srst s = bit hst.srst s in
+  (* HST-MAP-004 *)
+  let seq_cfg =
+    List.mapi cfg_q ~f:(fun s current ->
+      Cfg_decode.seq_write
+        ~s
+        ~cfg_we:hst.cfg_we
+        ~cfg_addr:hst.cfg_addr
+        ~cfg_wdata:hst.cfg_wdata
+        ~current)
+  in
+  let pin_cfg_we, pin_cfg_wdata =
+    Cfg_decode.pin_write
+      ~cfg_we:hst.cfg_we
+      ~cfg_addr:hst.cfg_addr
+      ~cfg_wdata:hst.cfg_wdata
+      ~current:pin_cfg_q
+  in
+  let cfg_we s = fst (List.nth_exn seq_cfg s) in
+  let cfg_wdata s = snd (List.nth_exn seq_cfg s) in
+  let seq =
+    Seq_array.hierarchical
+      scope
+      { Seq_array.I.clock = i.clk
+      ; clear
+      ; instr_s0 = List.nth_exn instr 0
+      ; instr_s1 = List.nth_exn instr 1
+      ; instr_s2 = List.nth_exn instr 2
+      ; instr_s3 = List.nth_exn instr 3
+      ; run_s0 = run 0
+      ; run_s1 = run 1
+      ; run_s2 = run 2
+      ; run_s3 = run 3
+      ; srst_s0 = srst 0
+      ; srst_s1 = srst 1
+      ; srst_s2 = srst 2
+      ; srst_s3 = srst 3
+      ; tick_en_s0 = vdd
+      ; tick_en_s1 = vdd
+      ; tick_en_s2 = vdd
+      ; tick_en_s3 = vdd
+      ; cfg_we_s0 = cfg_we 0
+      ; cfg_we_s1 = cfg_we 1
+      ; cfg_we_s2 = cfg_we 2
+      ; cfg_we_s3 = cfg_we 3
+      ; cfg_wdata_s0 = cfg_wdata 0
+      ; cfg_wdata_s1 = cfg_wdata 1
+      ; cfg_wdata_s2 = cfg_wdata 2
+      ; cfg_wdata_s3 = cfg_wdata 3
+      ; tx_data_s0 = fif.tx_data_s0
+      ; tx_data_s1 = fif.tx_data_s1
+      ; tx_data_s2 = fif.tx_data_s2
+      ; tx_data_s3 = fif.tx_data_s3
+      ; tx_empty_s0 = fif.tx_empty_s0
+      ; tx_empty_s1 = fif.tx_empty_s1
+      ; tx_empty_s2 = fif.tx_empty_s2
+      ; tx_empty_s3 = fif.tx_empty_s3
+      ; rx_full_s0 = fif.rx_full_s0
+      ; rx_full_s1 = fif.rx_full_s1
+      ; rx_full_s2 = fif.rx_full_s2
+      ; rx_full_s3 = fif.rx_full_s3
+      (* TOP-SYN-001: raw ports, the chains are inside (seq.md "Interface"). TOP-PIN-005. *)
+      ; prot_in = select i.ui_in 7 3 @: i.uio_in
+      ; irq_host_clr = hst.irq_host_clr
+      ; mac_flags = zero 8
+      ; mac_crc = zero 32
+      ; pin_cfg_we
+      ; pin_cfg_wdata
+      }
+  in
+  irq_flags <== seq.irq_flags;
+  List.iter2_exn
+    cfg_q
+    [ seq.cfg_q_s0; seq.cfg_q_s1; seq.cfg_q_s2; seq.cfg_q_s3 ]
+    ~f:( <== );
+  pin_cfg_q <== seq.pin_cfg_q;
+  let pmm =
+    Pmm.hierarchical
+      scope
+      { Pmm.I.clock = i.clk
+      ; clear
+      ; pc_s0 = seq.pc_s0
+      ; pc_s1 = seq.pc_s1
+      ; pc_s2 = seq.pc_s2
+      ; pc_s3 = seq.pc_s3
+      ; pmem_waddr = hst.pmem_waddr
+      ; pmem_wdata = hst.pmem_wdata
+      ; pmem_we = hst.pmem_we
+      }
+  in
+  List.iter2_exn
+    instr
+    [ pmm.instr_s0; pmm.instr_s1; pmm.instr_s2; pmm.instr_s3 ]
+    ~f:( <== );
+  Fif.O.Of_signal.assign
+    fif
+    (Fif.hierarchical
+       scope
+       { Fif.I.clock = i.clk
+       ; clear
+       ; run_s0 = run 0
+       ; run_s1 = run 1
+       ; run_s2 = run 2
+       ; run_s3 = run 3
+       ; stall_s0 = seq.stall_s0
+       ; stall_s1 = seq.stall_s1
+       ; stall_s2 = seq.stall_s2
+       ; stall_s3 = seq.stall_s3
+       ; tx_pop_s0 = seq.tx_pop_s0
+       ; tx_pop_s1 = seq.tx_pop_s1
+       ; tx_pop_s2 = seq.tx_pop_s2
+       ; tx_pop_s3 = seq.tx_pop_s3
+       ; rx_data_s0 = seq.rx_data_s0
+       ; rx_data_s1 = seq.rx_data_s1
+       ; rx_data_s2 = seq.rx_data_s2
+       ; rx_data_s3 = seq.rx_data_s3
+       ; rx_push_s0 = seq.rx_push_s0
+       ; rx_push_s1 = seq.rx_push_s1
+       ; rx_push_s2 = seq.rx_push_s2
+       ; rx_push_s3 = seq.rx_push_s3
+       ; fifo_err_clr_s0 = hst.fifo_err_clr_s0
+       ; fifo_err_clr_s1 = hst.fifo_err_clr_s1
+       ; fifo_err_clr_s2 = hst.fifo_err_clr_s2
+       ; fifo_err_clr_s3 = hst.fifo_err_clr_s3
+       ; host_tx_data = hst.host_tx_data
+       ; host_tx_push_s0 = hst.host_tx_push_s0
+       ; host_tx_push_s1 = hst.host_tx_push_s1
+       ; host_tx_push_s2 = hst.host_tx_push_s2
+       ; host_tx_push_s3 = hst.host_tx_push_s3
+       ; host_rx_pop_s0 = hst.host_rx_pop_s0
+       ; host_rx_pop_s1 = hst.host_rx_pop_s1
+       ; host_rx_pop_s2 = hst.host_rx_pop_s2
+       ; host_rx_pop_s3 = hst.host_rx_pop_s3
+       });
+  (* TOP-PIN-002, TOP-PIN-003, TOP-PIN-006: [uo_out] is ATTN on bit 0, MISO on bit 3 and the
+     output pin space's indices 8..13 on bits 1, 2, 4..7 (SEQ-PIN-001). TOP-PIN-004: [uio] is
+     the pin array's alone. Every bit is a block's flip-flop, wired through (TOP-LAT-001), and
+     each clears to 0 (TOP-RST-002..005, TOP-RST-007). [ena] is unused (TOP-ENA-001). *)
+  { O.uo_out =
+      concat_msb
+        [ select seq.pin_out 13 10; hst.miso; select seq.pin_out 9 8; hst.attn ] -- "uo_out"
+  ; uio_out = select seq.pin_out 7 0
+  ; uio_oe = seq.pin_oe
   }
 ;;

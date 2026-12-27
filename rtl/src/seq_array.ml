@@ -1,10 +1,7 @@
 (* The PHY sequencer block: [N] = 4 sequencers (SEQ-* "Parameters and named constants"), the
    shared protocol pin array (seq_pins.ml) and the shared IRQ flags (SEQ-IRQ-001..005). Spec:
-   spec/seq.md. Not yet wired into the chip top (top.ml): PMM-* (issue #11), FIF-* (issue #12),
-   HST-* (issue #9) and MAC-* (issue #13) do not exist, so this module's [instr]/[run]/[srst]/
-   [tick_en]/FIFO/MAC ports are exactly the Interface table's per-sequencer signals, left for
-   those issues to drive once they land. It is generated to src/golem.v (rtl/bin/generate.ml)
-   as its own top-level circuit, standing alongside [tt_um_rechefe_golem] rather than inside it.
+   spec/seq.md. top.ml instantiates it between golem_pmm, golem_fif and golem_hst; MAC-* is not
+   wired yet, so the top ties [tick_en] to 1 and the MAC inputs to 0.
 
    [N] is a build parameter (SEQ "Parameters and named constants"); this module hard-codes 4
    rather than threading it through the generator, since Hardcaml's generated Verilog is not
@@ -104,6 +101,13 @@ module O = struct
     ; pin_out : 'a [@bits 14] (* TOP-LAT-001 *)
     ; pin_oe : 'a [@bits 8] (* TOP-LAT-001 *)
     ; irq_flags : 'a [@bits 8] (* SEQ-IRQ-001 *)
+    ; cfg_q_s0 : 'a [@bits 46]
+      (* The configuration registers' current values (SEQ-RST-003), from which the chip top
+         builds [cfg_wdata]/[pin_cfg_wdata] for a host byte write (cfg_decode.ml). *)
+    ; cfg_q_s1 : 'a [@bits 46]
+    ; cfg_q_s2 : 'a [@bits 46]
+    ; cfg_q_s3 : 'a [@bits 46]
+    ; pin_cfg_q : 'a [@bits 48]
     }
   [@@deriving hardcaml]
 end
@@ -264,5 +268,15 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   ; pin_out = pins.pin_out
   ; pin_oe = pins.pin_oe
   ; irq_flags
+  ; cfg_q_s0 = s0.cfg_q
+  ; cfg_q_s1 = s1.cfg_q
+  ; cfg_q_s2 = s2.cfg_q
+  ; cfg_q_s3 = s3.cfg_q
+  ; pin_cfg_q = pins.pin_cfg_q
   }
+;;
+
+let hierarchical ?instance scope i =
+  let module H = Hierarchy.In_scope (I) (O) in
+  H.hierarchical ?instance ~scope ~name:module_name create i
 ;;

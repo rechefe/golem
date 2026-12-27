@@ -81,7 +81,4 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   { O.tx = ~:(tx_n.value); ready = ~:(busy.value) }
 ;;
 
-let hierarchical scope i =
-  let module H = Hierarchy.In_scope (I) (O) in
-  H.hierarchical ~scope ~name:"golem_uart_tx" create i
-;;
+let module_name = "golem_uart_tx"
