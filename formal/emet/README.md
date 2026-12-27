@@ -21,30 +21,18 @@ properties — not the zero-unit placeholder this file described while those PRs
 compiler against real content; it stays as a pinned regression fixture for the compiler's own
 pytest suite, independent of whatever `spec/uart_tx.md` does next.
 
-## 1. Reaching a unit that is not the top module
+## 1. Binding a monitor to a unit that is not the top module
 
-`test/tb.v` reaches a block's ports through a hierarchical reference `user_project.<module>.
-<port>` (`user_project` is `tb.v`'s existing instance of `tt_um_rechefe_golem`), generated into
-`formal/emet/generated/tb_emet.vh` and `` `include``d from `tb.v`. This relies on a convention
-that holds today but isn't enforced anywhere: a Hardcaml-generated top level instantiates a
-block using the block's own module name as the instance name (`rtl/`: `golem_uart_tx
-golem_uart_tx (...)` inside `tt_um_rechefe_golem`). Some of a unit's ports (e.g. UTX's
-`divisor`, tied to a constant inside the top level) aren't top-level pins at all, so watching
-the top-level unit instead was not an option, and Icarus's lack of a usable `bind` rules that
-mechanism out too (`emet.md` already says as much).
+A sim monitor binds to a unit's own ports. `test/tb_uart_tx.v` instantiates `golem_uart_tx` and
+`emet_utx` side by side on the same nets and `test/Makefile.uart_tx` compiles them (RTL only).
 
-If a future block's instance name ever diverges from its module name, `make sim` fails loudly
-(`` `include``d hierarchical path unresolved) rather than silently watching the wrong signals;
-the fix is a one-line rename in `rtl/`, not a change here. Verified against the real
-Hardcaml-generated `src/golem.v` and the merged `spec/uart_tx.md`: the full cocotb suite passes
-4/4 with the monitor live (`emet_any_fail` never rises across six frames) and, mutation-tested
-by hand (invert the `tx` net the monitor is wired to),
-`UTX-IDL-001` fails at the first checkable edge, `UTX-FRM-001` inside the first frame, and the
-cocotb test fails with it.
+The chip-level binding was retired with #246, ahead of the chip-top integration (#247):
+`formal/emet/generated/tb_emet.vh`, which reaches units as `user_project.<module>.<port>`, is
+still generated but no testbench includes it, so a new unit's monitor is not bound into any
+simulation until a testbench instantiates it.
 
-Formal does not have this problem: `formal/emet/generated/emet_<unit>_formal.v` instantiates
-the block module directly, the same way the hand-written `formal/uart_tx.sby` does, never going
-through the pin-mapped top.
+Formal likewise instantiates the block module directly, in
+`formal/emet/generated/emet_<unit>_formal.v`, as the hand-written `formal/uart_tx.sby` does.
 
 ## 2. Build integration
 
@@ -86,15 +74,14 @@ CI's artifact globs include the generated jobs' run directories under
 ## 3. What the two harnesses do with the monitor
 
 - **Simulation**: `emet_fail` is checked once, at the end of each cocotb test
-  (`test/test.py`'s `assert_emet_ok`), not at the edge it rises. It's sticky, so this still
-  catches a failure anywhere earlier in the test; checking at the rising edge would only add a
-  slightly more precise failure message cocotb's own assertion traceback already gives (the
-  test that was running, roughly where in it). Not present under `GATES=yes`: a gate-level
-  netlist doesn't preserve the block-level instance names p.1's hierarchical references need,
-  so `test/Makefile` only defines `EMET_SIM` and compiles the generated monitors in for RTL sim.
+  (`test/test_uart_tx_rtl.py`'s `assert_emet_ok`), not at the edge it rises. It's sticky, so this
+  still catches a failure anywhere earlier in the test; checking at the rising edge would only add
+  a slightly more precise failure message cocotb's own assertion traceback already gives (the
+  test that was running, roughly where in it). RTL only: the gate-level run has no unit boundary
+  to bind to.
 - The `<LABEL>_cover_<tag>_hit` flags (and every `__fired`) are reported by a dedicated
-  `test_emet_coverage_report` cocotb test, defined last in `test/test.py` so it runs after
-  (and therefore sees the accumulated hits of) every test above it in the same continuing
+  `test_emet_coverage_report` cocotb test, defined last in `test/test_uart_tx_rtl.py` so it runs
+  after (and therefore sees the accumulated hits of) every test above it in the same continuing
   simulation. It reads `formal/emet/generated/covers.py` (generated: the label list, scraped
   from the compiled Verilog rather than plumbed a second time through `compile_unit.py`'s
   return value) and logs hit/missed for each. Informational only (it still fails via

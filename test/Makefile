@@ -5,23 +5,24 @@
 # (issue #178), golem_pmm's standalone RTL tests (spec/pmm.md's PMM-*, issue #191) and
 # golem_pmm wired to golem_seq_array (the same issue's PMM-PAR-*), golem_hst's standalone
 # tests (spec/hst.md's HST-*, issue #181) and golem_fif wired to the three (spec/fif.md's
-# FIF-*, issue #203): six more cocotb runs, each its own toplevel, defined in their own
-# `Makefile.<name>` because their TOPLEVEL/VERILOG_SOURCES/COCOTB_TEST_MODULES differ from this
-# file's and cocotb's own included rules bind those as plain variables, not per-target state a
-# second run here could override. This default goal -- "all", the first target in the file and
-# so make's default with no explicit one named -- runs all seven and merges their results into
-# the one `results.xml` the root Makefile's `sim` target checks; it has to precede
-# `include $(shell cocotb-config --makefiles)/Makefile.sim` below, whose own first target
-# ("all", "sim") would otherwise become the default instead.
-.PHONY: all asm seq-rtl seq-rst001 pmm pmm-par hst fif
+# FIF-*, issue #203) and golem_uart_tx with its emet monitor (issue #246): seven more cocotb
+# runs, each its own toplevel, defined in their own `Makefile.<name>` because their
+# TOPLEVEL/VERILOG_SOURCES/COCOTB_TEST_MODULES differ from this file's and cocotb's own included
+# rules bind those as plain variables, not per-target state a second run here could override. This
+# default goal -- "all", the first target in the file and so make's default with no explicit one
+# named -- runs all eight and merges their results into the one `results.xml` the root Makefile's
+# `sim` target checks; it has to precede `include $(shell cocotb-config --makefiles)/Makefile.sim`
+# below, whose own first target ("all", "sim") would otherwise become the default instead.
+.PHONY: all asm seq-rtl seq-rst001 pmm pmm-par hst fif uart-tx
 
-all: asm results.xml seq-rtl seq-rst001 pmm pmm-par hst fif
+all: asm results.xml seq-rtl seq-rst001 pmm pmm-par hst fif uart-tx
 	$(PYTHON_BIN) merge_junit.py results.xml results_seq.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_seq_rst001.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_pmm.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_pmm_par.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_hst.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_fif.xml
+	$(PYTHON_BIN) merge_junit.py results.xml results_uart_tx.xml
 
 # The sequencer assembler's pytest tests (issue #244): no simulator, here so `make sim` runs them.
 asm:
@@ -51,6 +52,10 @@ fif:
 	$(MAKE) -f Makefile.fif clean
 	$(MAKE) -f Makefile.fif COCOTB_RESULTS_FILE=results_fif.xml
 
+uart-tx:
+	$(MAKE) -f Makefile.uart_tx clean
+	$(MAKE) -f Makefile.uart_tx COCOTB_RESULTS_FILE=results_uart_tx.xml
+
 # defaults
 SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
@@ -64,12 +69,6 @@ ifneq ($(GATES),yes)
 # RTL simulation:
 SIM_BUILD				= sim_build/rtl
 VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(PROJECT_SOURCES))
-
-# emet monitors (issue #19): RTL only, see tb.v -- a gate-level netlist doesn't
-# preserve the block-level instance names the monitors are wired to.
-COMPILE_ARGS += -DEMET_SIM
--include ../formal/emet/generated/sim_sources.mk
-VERILOG_SOURCES += $(EMET_GENERATED_SOURCES)
 
 else
 
