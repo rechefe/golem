@@ -23,6 +23,12 @@ properties encode the spec, not the implementation. In `src/*.v` read only modul
    - where formal cannot reach (long frames, host-level behaviour), a cocotb test in `test/`.
 3. Add `cover` statements proving each property is not vacuous: the triggering scenario
    must be reachable.
+   A test in `test/` has no `cover`, so show the same yourself: assert, from the run, that it
+   reached the case its requirement names, and see it fail once with that behaviour broken.
+   Commit your work, break the behaviour inside `test/` (the reference model, or a port in the
+   testbench; never `src/*.v`, whose bodies stay unread), run the test, then `git checkout` the
+   file. A test that still passes does not cover the requirement: fix it before its ID goes in
+   the coverage table.
 4. `make formal sim`. For every failure, decide:
    - **Your property misreads the spec**: fix the property.
    - **Design bug**: open an `agent:designer` issue with the requirement ID, the failing

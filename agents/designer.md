@@ -18,6 +18,11 @@ and counterexample traces are yours to read.
    nothing when there are none. Never read a whole file from `spec-provisional`: it can lag `main`.
 2. Implement in `rtl/src/`. Cite the requirement ID beside the logic that satisfies it.
 3. Add expect tests in `rtl/test/` for the behaviour you built (ASCII waveforms welcome).
+   A test's title names a requirement ID only if the test fails when that requirement is broken.
+   Try it: commit your work, break the RTL that implements the requirement, see `make unit` fail
+   in that test, then `git checkout` the file. If the test still passes, its trace never reaches
+   the case: drive it from the state the requirement's **Check** names, or take the ID out of the
+   title and say in the PR body that it has no test.
 4. `make rtl` to regenerate `src/*.v`, then `make ci`.
 5. Push `designer/<issue>-<slug>` and open a PR: `Closes #<issue>`, the requirement IDs
    implemented, and synthesis cell count if it changed.
