@@ -683,6 +683,16 @@ async def test_seq_mac_002_to_005_chain_pins_and_stuffer(dut):
             assert {o["chn_in_pin"][s] for o in outs} == {0, 1}, s
         assert any(sum(st.get("stf_we", [0] * N)) >= 2 for st in stims)  # SEQ-PIN-006.
 
+    # SEQ-MAC-005 under a reserved SIDE_WIDTH: no instruction drives the chain, the stuffer
+    # still writes its pins.
+    stims = reset_stims(3) + [config_edge({**cfg, "SIDE_WIDTH": 6})]
+    stims += [running(tick_en=[0] * N, stf_we=[1, 0, 0, 0], chn_bypass=[0] * N,
+                      chn_out_pins=[v, 0, 0, 0]) for v in (3, 0, 2)]
+    stims += [running()] * 4
+    outs = await run_trace(dut, programs, stims)
+    assert not any(sum(o["chn_out"]) + sum(o["chn_in"]) for o in outs)
+    assert [o["pin_out"] & 3 for o in outs[4:7]] == [3, 0, 2]
+
 
 @cocotb.test()
 async def test_seq_mac_006_trap_from_every_blocked_state(dut):

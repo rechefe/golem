@@ -2,7 +2,8 @@
 #   prove: unbounded proof of every assertion (PDR, no depth limit)
 #   cover: every COVER_* is reachable, so no assertion holds vacuously
 #
-# Scope (issue #134, extended by #232 and #235): the reset family (SEQ-RST-001, SEQ-RST-002's
+# Scope (issue #134, extended by #232, #235 and #297 -- the last adds the MAC interface,
+# SEQ-MAC-001..006, SEQ-IRQ-004's irq_set and the macflag source of SEQ-JMP-005/SEQ-WAI-001): the reset family (SEQ-RST-001, SEQ-RST-002's
 # stall[1] clause, SEQ-RST-004, SEQ-RST-005, SEQ-RST-006's anchor, SEQ-RST-007's srst window
 # and same-edge clause), SEQ-EXE-002's non-JMP advance-by-one clause, SEQ-EXE-004's clear-edge
 # clause and its one-hot-or-zero domain (SEQ-ENC-001's "no fifth cause"), the opcode map's

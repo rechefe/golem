@@ -51,7 +51,37 @@ module seq_formal (
     input wire [45:0] cfg_wdata_s3,
     input wire [31:0] tx_data_s3,
     input wire        tx_empty_s3,
-    input wire        rx_full_s3
+    input wire        rx_full_s3,
+
+    // The MAC ports (spec/seq.md, "Interface"), free within SEQ-MAC-001's bounds.
+    input wire [ 7:0] irq_set,
+    input wire        claim_ref_s0,
+    input wire        stf_we_s0,
+    input wire        trap_s0,
+    input wire [ 4:0] trap_pc_s0,
+    input wire [ 1:0] chn_out_pins_s0,
+    input wire        chn_in_bit_s0,
+
+    input wire        claim_ref_s1,
+    input wire        stf_we_s1,
+    input wire        trap_s1,
+    input wire [ 4:0] trap_pc_s1,
+    input wire [ 1:0] chn_out_pins_s1,
+    input wire        chn_in_bit_s1,
+
+    input wire        claim_ref_s2,
+    input wire        stf_we_s2,
+    input wire        trap_s2,
+    input wire [ 4:0] trap_pc_s2,
+    input wire [ 1:0] chn_out_pins_s2,
+    input wire        chn_in_bit_s2,
+
+    input wire        claim_ref_s3,
+    input wire        stf_we_s3,
+    input wire        trap_s3,
+    input wire [ 4:0] trap_pc_s3,
+    input wire [ 1:0] chn_out_pins_s3,
+    input wire        chn_in_bit_s3
 );
   wire [4:0] pc_s0, pc_s1, pc_s2, pc_s3;
   wire [3:0] stall_s0, stall_s1, stall_s2, stall_s3;
@@ -63,6 +93,12 @@ module seq_formal (
   wire [13:0] pin_out;
   wire [7:0] pin_oe;
   wire [7:0] irq_flags;
+
+  wire [15:0] pin_in;
+  wire chn_out_s0, chn_out_s1, chn_out_s2, chn_out_s3;
+  wire chn_out_bit_s0, chn_out_bit_s1, chn_out_bit_s2, chn_out_bit_s3;
+  wire chn_in_s0, chn_in_s1, chn_in_s2, chn_in_s3;
+  wire chn_in_pin_s0, chn_in_pin_s1, chn_in_pin_s2, chn_in_pin_s3;
 
   golem_seq_array dut (
       .irq_host_clr(irq_host_clr),
@@ -139,6 +175,48 @@ module seq_formal (
       .maccfg_we_s3(maccfg_we_s3),
       .pin_out(pin_out),
       .pin_oe(pin_oe),
+      .claim_ref_s0(claim_ref_s0),
+      .stf_we_s0(stf_we_s0),
+      .trap_s0(trap_s0),
+      .trap_pc_s0(trap_pc_s0),
+      .chn_out_pins_s0(chn_out_pins_s0),
+      .chn_in_bit_s0(chn_in_bit_s0),
+      .chn_out_s0(chn_out_s0),
+      .chn_out_bit_s0(chn_out_bit_s0),
+      .chn_in_s0(chn_in_s0),
+      .chn_in_pin_s0(chn_in_pin_s0),
+      .claim_ref_s1(claim_ref_s1),
+      .stf_we_s1(stf_we_s1),
+      .trap_s1(trap_s1),
+      .trap_pc_s1(trap_pc_s1),
+      .chn_out_pins_s1(chn_out_pins_s1),
+      .chn_in_bit_s1(chn_in_bit_s1),
+      .chn_out_s1(chn_out_s1),
+      .chn_out_bit_s1(chn_out_bit_s1),
+      .chn_in_s1(chn_in_s1),
+      .chn_in_pin_s1(chn_in_pin_s1),
+      .claim_ref_s2(claim_ref_s2),
+      .stf_we_s2(stf_we_s2),
+      .trap_s2(trap_s2),
+      .trap_pc_s2(trap_pc_s2),
+      .chn_out_pins_s2(chn_out_pins_s2),
+      .chn_in_bit_s2(chn_in_bit_s2),
+      .chn_out_s2(chn_out_s2),
+      .chn_out_bit_s2(chn_out_bit_s2),
+      .chn_in_s2(chn_in_s2),
+      .chn_in_pin_s2(chn_in_pin_s2),
+      .claim_ref_s3(claim_ref_s3),
+      .stf_we_s3(stf_we_s3),
+      .trap_s3(trap_s3),
+      .trap_pc_s3(trap_pc_s3),
+      .chn_out_pins_s3(chn_out_pins_s3),
+      .chn_in_bit_s3(chn_in_bit_s3),
+      .chn_out_s3(chn_out_s3),
+      .chn_out_bit_s3(chn_out_bit_s3),
+      .chn_in_s3(chn_in_s3),
+      .chn_in_pin_s3(chn_in_pin_s3),
+      .irq_set(irq_set),
+      .pin_in(pin_in),
       .irq_flags(irq_flags)
   );
 
@@ -369,10 +447,8 @@ module seq_formal (
     // PC holds, a next-edge clause read against pc_sX_d the same way SEQ-EXE-002 reads it, so
     // it needs past_valid. This is decode-independent, like SEQ-ENC-001's domain check: it
     // holds whichever of the two causes set the bit, with no need to read src/idx/pol or which
-    // flag. SEQ-WAI-001 itself -- its own field decode (which bit pol/src/idx select) and
-    // timing (applied at the first tick edge the bit matches) -- is not checked by this PR at
-    // all; it stays with the cocotb comparison (test_seq_exe_006_rtl_matches_model_randomised),
-    // which drives real WAIT programs.
+    // flag. Of SEQ-WAI-001's field decode only the macflag source is checked here
+    // (seq_mac_props); pin and irq stay with the cocotb comparison.
     if (stall_s0[2]) begin
       SEQ_WAI_002_tx_pop_s0:   assert (!tx_pop_s0);
       SEQ_WAI_002_rx_push_s0:  assert (!rx_push_s0);
@@ -406,13 +482,9 @@ module seq_formal (
     // (instr[15:13] = 3'd0) alone. This is also the opcode map's only port-visible boundary
     // between JMP and the other seven mnemonics (SEQ-ENC-002). JMP's own branch-or-hold choice
     // (SEQ-JMP-001, below) stays with the cocotb comparison for six of SEQ-JMP-002's eight
-    // conditions (!x, x--, !y, x!=y, !osre, pin), which read X, Y, osc or prot_in -- internal
-    // state or synchroniser latency this lane's black-box ports cannot drive directly. The
-    // other two do not: always (3'd0) reads no state at all, and macflag (3'd7) reads only
-    // mac_flags, a port. always is checked below (SEQ_JMP_002_always_taken_sX); macflag is
-    // left to the cocotb comparison too, since proving it needs instr[10:8] (i) and
-    // instr[12] (pol) decoded against mac_flags, no smaller a slice than the whole eight-way
-    // correspondence this lane still leaves there.
+    // conditions (!x, x--, !y, x!=y, !osre, pin), which read X, Y, osc or a synchronised pin.
+    // The other two read only ports: always (3'd0) is checked below
+    // (SEQ_JMP_002_always_taken_sX) and macflag (3'd7) in seq_mac_props.
     if (past_valid && past_applied_s0 && past_opcode_s0 != 3'd0)
       SEQ_EXE_002_pc_advance_s0: assert (pc_s0 == pc_s0_d + 5'd1);
     if (past_valid && past_applied_s1 && past_opcode_s1 != 3'd0)
@@ -516,6 +588,299 @@ module seq_formal (
     COVER_SEQ_JMP_002_always_taken_s0: cover (past_valid && past_applied_s0 &&
       past_opcode_s0 == 3'd0 && past_cond_s0 == 3'd0 && !past_side_width_reserved_s0 &&
       pc_s0 == past_addr_s0 && past_addr_s0 != pc_s0_d + 5'd1);
+  end
+
+
+  // ---------------------------------------------------------------------------
+  // The MAC interface (SEQ-MAC-*)
+  // ---------------------------------------------------------------------------
+  reg past2_clear = 1'b0;
+  reg past_pin_cfg_we = 1'b0, past2_pin_cfg_we = 1'b0;
+  // Shadows of the per-pin configuration (SEQ-RST-003: reset on clear only).
+  reg [7:0] od = 8'd0;
+  reg [13:0] oinv = 14'd0;
+  reg [12:0] iinv = 13'd0, sdepth = 13'd0;
+  reg [12:0] prot_in_d1, prot_in_d2;
+  reg [7:0] past_irq_set, past_irq_host_clr;
+  always @(posedge clock) begin
+    past2_clear <= past_clear;
+    past_pin_cfg_we <= pin_cfg_we;
+    past2_pin_cfg_we <= past_pin_cfg_we;
+    if (clear) begin
+      od <= 8'd0;
+      oinv <= 14'd0;
+      iinv <= 13'd0;
+      sdepth <= 13'd0;
+    end else if (pin_cfg_we) begin
+      od <= pin_cfg_wdata[7:0];
+      oinv <= pin_cfg_wdata[21:8];
+      iinv <= pin_cfg_wdata[34:22];
+      sdepth <= pin_cfg_wdata[47:35];
+    end
+    prot_in_d1 <= prot_in;
+    prot_in_d2 <= prot_in_d1;
+    past_irq_set <= irq_set;
+    past_irq_host_clr <= irq_host_clr;
+  end
+  // SEQ-EXE-006's Acceptance leaves pin_in out for two edges after each clear = 1 edge.
+  wire chain_settled = past_valid3 && !past_clear && !past2_clear;
+  wire [12:0] synced = (sdepth & prot_in_d1) | (~sdepth & prot_in_d2);
+
+  always @(posedge clock) begin
+    // SEQ-MAC-004: each pin after its synchroniser and input invert; no pin above index 12.
+    if (past_valid) SEQ_MAC_004_unmapped: assert (pin_in[15:13] == 3'd0);
+    if (chain_settled) SEQ_MAC_004_pin_in: assert (pin_in[12:0] == (synced ^ iinv));
+    COVER_SEQ_MAC_004_both_depths_inverted: cover (chain_settled && sdepth[0] && !sdepth[1] &&
+      iinv[0] && iinv[1] && pin_in[0] && !pin_in[1] && prot_in_d1[0] != prot_in_d2[0]);
+
+    // SEQ-IRQ-004/SEQ-IRQ-005: irq_set sets its flag whatever else writes it; only reset beats it.
+    if (past_valid && !past_clear)
+      SEQ_IRQ_004_irq_set: assert ((irq_flags & past_irq_set) == past_irq_set);
+    COVER_SEQ_IRQ_004_set_beats_host_clear: cover (past_valid && !past_clear &&
+      past_irq_set[3] && past_irq_host_clr[3] && irq_flags[3]);
+  end
+
+  seq_mac_props mac_s0 (
+      .clock(clock), .clear(clear), .past_valid(past_valid), .past_clear(past_clear),
+      .past2_clear(past2_clear), .chain_settled(chain_settled),
+      .srst(srst_s0), .run(run_s0), .tick_en(tick_en_s0), .instr(instr_s0),
+      .cfg_we(cfg_we_s0), .cfg_wdata(cfg_wdata_s0), .mac_flags(mac_flags),
+      .claim_ref(claim_ref_s0), .stf_we(stf_we_s0), .trap(trap_s0), .trap_pc(trap_pc_s0),
+      .chn_out_pins(chn_out_pins_s0), .pc(pc_s0), .stall(stall_s0), .tx_pop(tx_pop_s0),
+      .rx_push(rx_push_s0), .maccfg_we(maccfg_we_s0), .chn_out(chn_out_s0), .chn_in(chn_in_s0),
+      .chn_in_pin(chn_in_pin_s0), .pin_in(pin_in), .pin_out(pin_out), .od(od), .oinv(oinv),
+      .past_pin_cfg_we(past_pin_cfg_we), .past2_pin_cfg_we(past2_pin_cfg_we),
+      .lower_quiet(1'b1)
+  );
+
+  seq_mac_props mac_s1 (
+      .clock(clock), .clear(clear), .past_valid(past_valid), .past_clear(past_clear),
+      .past2_clear(past2_clear), .chain_settled(chain_settled),
+      .srst(srst_s1), .run(run_s1), .tick_en(tick_en_s1), .instr(instr_s1),
+      .cfg_we(cfg_we_s1), .cfg_wdata(cfg_wdata_s1), .mac_flags(mac_flags),
+      .claim_ref(claim_ref_s1), .stf_we(stf_we_s1), .trap(trap_s1), .trap_pc(trap_pc_s1),
+      .chn_out_pins(chn_out_pins_s1), .pc(pc_s1), .stall(stall_s1), .tx_pop(tx_pop_s1),
+      .rx_push(rx_push_s1), .maccfg_we(maccfg_we_s1), .chn_out(chn_out_s1), .chn_in(chn_in_s1),
+      .chn_in_pin(chn_in_pin_s1), .pin_in(pin_in), .pin_out(pin_out), .od(od), .oinv(oinv),
+      .past_pin_cfg_we(past_pin_cfg_we), .past2_pin_cfg_we(past2_pin_cfg_we),
+      .lower_quiet(!tick_en_s0 && !stf_we_s0)
+  );
+
+  seq_mac_props mac_s2 (
+      .clock(clock), .clear(clear), .past_valid(past_valid), .past_clear(past_clear),
+      .past2_clear(past2_clear), .chain_settled(chain_settled),
+      .srst(srst_s2), .run(run_s2), .tick_en(tick_en_s2), .instr(instr_s2),
+      .cfg_we(cfg_we_s2), .cfg_wdata(cfg_wdata_s2), .mac_flags(mac_flags),
+      .claim_ref(claim_ref_s2), .stf_we(stf_we_s2), .trap(trap_s2), .trap_pc(trap_pc_s2),
+      .chn_out_pins(chn_out_pins_s2), .pc(pc_s2), .stall(stall_s2), .tx_pop(tx_pop_s2),
+      .rx_push(rx_push_s2), .maccfg_we(maccfg_we_s2), .chn_out(chn_out_s2), .chn_in(chn_in_s2),
+      .chn_in_pin(chn_in_pin_s2), .pin_in(pin_in), .pin_out(pin_out), .od(od), .oinv(oinv),
+      .past_pin_cfg_we(past_pin_cfg_we), .past2_pin_cfg_we(past2_pin_cfg_we),
+      .lower_quiet(!tick_en_s0 && !stf_we_s0 && !tick_en_s1 && !stf_we_s1)
+  );
+
+  seq_mac_props mac_s3 (
+      .clock(clock), .clear(clear), .past_valid(past_valid), .past_clear(past_clear),
+      .past2_clear(past2_clear), .chain_settled(chain_settled),
+      .srst(srst_s3), .run(run_s3), .tick_en(tick_en_s3), .instr(instr_s3),
+      .cfg_we(cfg_we_s3), .cfg_wdata(cfg_wdata_s3), .mac_flags(mac_flags),
+      .claim_ref(claim_ref_s3), .stf_we(stf_we_s3), .trap(trap_s3), .trap_pc(trap_pc_s3),
+      .chn_out_pins(chn_out_pins_s3), .pc(pc_s3), .stall(stall_s3), .tx_pop(tx_pop_s3),
+      .rx_push(rx_push_s3), .maccfg_we(maccfg_we_s3), .chn_out(chn_out_s3), .chn_in(chn_in_s3),
+      .chn_in_pin(chn_in_pin_s3), .pin_in(pin_in), .pin_out(pin_out), .od(od), .oinv(oinv),
+      .past_pin_cfg_we(past_pin_cfg_we), .past2_pin_cfg_we(past2_pin_cfg_we),
+      .lower_quiet(!tick_en_s0 && !stf_we_s0 && !tick_en_s1 && !stf_we_s1 && !tick_en_s2 && !stf_we_s2)
+  );
+
+endmodule
+
+// One sequencer's share of the MAC interface, instantiated per sequencer by `seq_formal`.
+module seq_mac_props (
+    input wire        clock,
+    input wire        clear,
+    input wire        past_valid,
+    input wire        past_clear,
+    input wire        past2_clear,
+    input wire        chain_settled,
+    input wire        srst,
+    input wire        run,
+    input wire        tick_en,
+    input wire [15:0] instr,
+    input wire        cfg_we,
+    input wire [45:0] cfg_wdata,
+    input wire [ 7:0] mac_flags,
+    input wire        claim_ref,
+    input wire        stf_we,
+    input wire        trap,
+    input wire [ 4:0] trap_pc,
+    input wire [ 1:0] chn_out_pins,
+    input wire [ 4:0] pc,
+    input wire [ 3:0] stall,
+    input wire        tx_pop,
+    input wire        rx_push,
+    input wire        maccfg_we,
+    input wire        chn_out,
+    input wire        chn_in,
+    input wire        chn_in_pin,
+    input wire [15:0] pin_in,
+    input wire [13:0] pin_out,
+    input wire [ 7:0] od,
+    input wire [13:0] oinv,
+    input wire        past_pin_cfg_we,
+    input wire        past2_pin_cfg_we,
+    // No lower-numbered sequencer can write a pin at this edge (SEQ-PIN-006).
+    input wire        lower_quiet
+);
+  // SEQ-MAC-001: the two bounds the chain and stuffer keep to.
+  always @(*) begin
+    assume (!(trap || stf_we) || !tick_en);
+    assume (!stf_we || (!clear && !srst && run));
+  end
+
+  // Shadows of this sequencer's configuration (SEQ-RST-003).
+  reg [3:0] out_base = 4'd0, out_width = 4'd0, in_base = 4'd0, in_width = 4'd0;
+  reg [2:0] side_width = 3'd0;
+  always @(posedge clock) begin
+    if (clear) begin
+      out_base <= 4'd0;
+      out_width <= 4'd0;
+      in_base <= 4'd0;
+      in_width <= 4'd0;
+      side_width <= 3'd0;
+    end else if (cfg_we) begin
+      out_base <= cfg_wdata[3:0];
+      out_width <= cfg_wdata[7:4];
+      in_base <= cfg_wdata[19:16];
+      in_width <= cfg_wdata[23:20];
+      side_width <= cfg_wdata[30:28];
+    end
+  end
+  wire reserved_width = side_width >= 3'd6;
+
+  wire live = !clear && !srst && run;
+  wire applied = live && stall == 4'b0000;
+  wire trapping = live && trap;
+  wire out_pins_1 = instr[15:13] == 3'd3 && instr[7:5] == 3'd0 && instr[4:0] == 5'd1;
+  wire in_pins_1 = instr[15:13] == 3'd2 && instr[7:5] == 3'd0 && instr[4:0] == 5'd1;
+  // SEQ-JMP-005: flag 7 is this sequencer's claim_ref; mac_flags[7] is never read.
+  wire [7:0] flags = {claim_ref, mac_flags[6:0]};
+  wire jmp_macflag = instr[15:13] == 3'd0 && instr[7:5] == 3'd7;
+  wire jmp_taken = flags[instr[10:8]] == instr[12];
+  wire wait_macflag = instr[15:13] == 3'd1 && instr[6:5] == 2'd2;
+  wire irq_wait = instr[15:13] == 3'd6 && !instr[7] && instr[6];
+
+  // The OUT group of the edge being sampled, as a mask and the value the chain gives each pin.
+  reg [13:0] group, group_value;
+  integer p;
+  reg [3:0] offset;
+  always @(*) begin
+    for (p = 0; p < 14; p = p + 1) begin
+      offset = p[3:0] - out_base;
+      group[p] = offset < out_width;
+      group_value[p] = offset == 4'd0 ? chn_out_pins[0] : offset == 4'd1 ? chn_out_pins[1] : 1'b0;
+      if (p < 8 && od[p]) group_value[p] = 1'b0;  // SEQ-PIN-007
+      group_value[p] = group_value[p] ^ oinv[p];  // SEQ-PIN-008
+    end
+  end
+
+  reg past_stf_we = 1'b0, past_chn_write = 1'b0, past_trapping = 1'b0, past_halted_trap = 1'b0;
+  reg past_jmp_macflag = 1'b0, past_jmp_taken, past_claim_ref, past_flag7, past_jmp_i7;
+  reg past_stuffed_alone = 1'b0;
+  reg [13:0] past_group, past_group_value, past_pin_out;
+  reg [4:0] past_pc, past_addr, past_trap_pc;
+  reg [3:0] past_stall;
+  // Set by a trap, cleared at this sequencer's next tick edge (SEQ-MAC-006).
+  reg fresh = 1'b0;
+  always @(posedge clock) begin
+    past_stf_we <= stf_we && lower_quiet;
+    past_chn_write <= chn_out && side_width == 3'd0 && lower_quiet;
+    past_trapping <= trapping;
+    past_halted_trap <= !clear && !srst && !run && trap;
+    past_jmp_macflag <= applied && jmp_macflag && !reserved_width;
+    past_jmp_taken <= jmp_taken;
+    past_jmp_i7 <= instr[10:8] == 3'd7;
+    past_claim_ref <= claim_ref;
+    past_flag7 <= mac_flags[7];
+    past_group <= group;
+    past_group_value <= group_value;
+    past_pin_out <= pin_out;
+    past_pc <= pc;
+    past_addr <= instr[4:0];
+    past_trap_pc <= trap_pc;
+    past_stall <= stall;
+    if (clear || srst) fresh <= 1'b0;
+    else if (trapping) fresh <= 1'b1;
+    else if (run && tick_en) fresh <= 1'b0;
+  end
+
+  // A pin write is compared only where no pin configuration write moved the value under it.
+  wire pins_comparable = past_valid && !past_clear && !past2_clear && !past_pin_cfg_we &&
+    !past2_pin_cfg_we;
+
+  always @(posedge clock) begin
+    // SEQ-MAC-002/SEQ-MAC-003: the chain strobes mark exactly the applied OUT pins, 1 and IN
+    // pins, 1 -- none while blocked, delayed, between ticks, reset or under a reserved SIDE_WIDTH.
+    if (past_valid) begin
+      SEQ_MAC_002_chn_out: assert (chn_out == (applied && out_pins_1 && !reserved_width));
+      SEQ_MAC_003_chn_in: assert (chn_in == (applied && in_pins_1 && !reserved_width));
+    end
+    // SEQ-MAC-003: chn_in_pin is bit 0 of the IN-pins value at every edge.
+    if (chain_settled)
+      SEQ_MAC_003_chn_in_pin: assert (chn_in_pin == (in_width != 4'd0 && pin_in[in_base]));
+
+    // SEQ-MAC-002/SEQ-MAC-005: the OUT group takes chn_out_pins, at pins 0 and 1, 0 above.
+    if (pins_comparable && past_chn_write)
+      SEQ_MAC_002_out_group: assert ((pin_out & past_group) == (past_group_value & past_group));
+    if (pins_comparable && past_stf_we)
+      SEQ_MAC_005_out_group: assert ((pin_out & past_group) == (past_group_value & past_group));
+    // SEQ-MAC-005: the stuffer's write moves no PC.
+    if (past_valid && past_stf_we && !past_clear && !past_trapping)
+      SEQ_MAC_005_pc_hold: assert (pc == past_pc);
+
+    // SEQ-MAC-006: the trap edge applies nothing; PC is trap_pc; the next tick is a first tick.
+    if (trapping) begin
+      SEQ_MAC_006_stall: assert (stall == 4'b0001);
+      SEQ_MAC_006_no_effect: assert (!tx_pop && !rx_push && !maccfg_we && !chn_out && !chn_in);
+    end
+    if (past_valid && past_trapping) SEQ_MAC_006_pc: assert (pc == past_trap_pc);
+    if (past_valid && past_halted_trap) SEQ_MAC_006_needs_run: assert (pc == past_pc);
+    if (fresh && live && tick_en) begin
+      SEQ_MAC_006_delay_dropped: assert (!stall[1]);
+      if (irq_wait && !reserved_width) SEQ_MAC_006_first_tick: assert (stall == 4'b0100);
+    end
+
+    // SEQ-JMP-005: JMP macflag i branches on flag i, claim_ref at 7.
+    if (past_valid && past_jmp_macflag)
+      SEQ_JMP_005_macflag: assert (pc == (past_jmp_taken ? past_addr : past_pc + 5'd1));
+    // SEQ-WAI-001: WAIT macflag blocks exactly while that flag differs from pol.
+    if (past_valid && live && tick_en && !stall[1] && wait_macflag && !reserved_width)
+      SEQ_WAI_001_macflag: assert (stall[2] == (flags[instr[2:0]] != instr[7]));
+  end
+
+  always @(posedge clock) begin
+    COVER_SEQ_MAC_002_chn_out: cover (past_valid && chn_out);
+    COVER_SEQ_MAC_002_blocked: cover (past_valid && live && out_pins_1 && stall[3]);
+    COVER_SEQ_MAC_002_out_group: cover (pins_comparable && past_chn_write &&
+      (pin_out & past_group) != (past_pin_out & past_group));
+    COVER_SEQ_MAC_003_chn_in: cover (past_valid && chn_in);
+    COVER_SEQ_MAC_003_chn_in_pin: cover (chain_settled && chn_in_pin && in_base != 4'd0);
+    COVER_SEQ_MAC_005_out_group: cover (pins_comparable && past_stf_we &&
+      (pin_out & past_group) != (past_pin_out & past_group) && out_width >= 4'd2);
+    COVER_SEQ_MAC_005_reserved_width: cover (pins_comparable && past_stf_we && reserved_width &&
+      (pin_out & past_group) != (past_pin_out & past_group));
+    COVER_SEQ_MAC_006_from_wait: cover (past_valid && past_trapping && past_stall[0] &&
+      past_pc != 5'd0 && pc != past_pc);
+    COVER_SEQ_MAC_006_needs_run: cover (past_valid && past_halted_trap && past_trap_pc != past_pc);
+    COVER_SEQ_MAC_006_first_tick: cover (fresh && live && tick_en && irq_wait && !reserved_width);
+    COVER_SEQ_JMP_005_taken_by_claim_ref: cover (past_valid && past_jmp_macflag && past_jmp_i7 &&
+      past_claim_ref && !past_flag7 && past_jmp_taken && pc != past_pc + 5'd1);
+    COVER_SEQ_JMP_005_flag7_ignored: cover (past_valid && past_jmp_macflag && past_jmp_i7 &&
+      !past_claim_ref && past_flag7 && !past_jmp_taken && past_addr != past_pc + 5'd1 &&
+      pc == past_pc + 5'd1);
+    COVER_SEQ_WAI_001_claim_ref_releases: cover (past_valid && applied && wait_macflag &&
+      instr[2:0] == 3'd7 && instr[7] && claim_ref && !mac_flags[7]);
+    COVER_SEQ_WAI_001_flag7_blocks: cover (past_valid && live && wait_macflag && stall[2] &&
+      instr[2:0] == 3'd7 && instr[7] && !claim_ref && mac_flags[7]);
   end
 
 endmodule
