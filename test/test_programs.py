@@ -1,0 +1,313 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Whole chip (PLAN.md Focus item 6): each UART, SPI and I2C program is loaded over the host SPI
+link into `tt_um_rechefe_golem`, run, and checked on the protocol pins against a far end, with
+the data moved through the host FIFO windows. Only the top's ports are used, so this also runs on
+the gate-level netlist (GATES=yes).
+
+The chip has no tick generator yet: every clock is a tick, so a bit lasts `TICKS_PER_BIT` clocks.
+"""
+
+import random
+
+import cocotb
+from cocotb.clock import Clock
+from cocotb.triggers import FallingEdge
+
+from asm import i2c, spi, uart
+
+CLOCK_NS = 20
+DEPTH = 4  # words per FIFO (fif.md)
+
+# The host register map (spec/hst.md).
+ID, SSTAT, SLVL, RUN, IRQ, ATTN_CAUSE, ATTN_MASK = 0x00, 0x08, 0x09, 0x10, 0x12, 0x13, 0x14
+SERR, OD, TXD, RXD = 0x18, 0x40, 0x74, 0x78
+
+UO_BITS = (1, 2, 4, 5, 6, 7)  # uo_out bit of output pin indices 8..13 (seq.md)
+UO_PROTOCOL = sum(1 << b for b in UO_BITS)
+
+
+class Chip:
+    """The host on `ui_in[2:0]`/`uo_out[3]` and a far end on the pads, one `cycle` per clock."""
+
+    def __init__(self, dut):
+        self.dut = dut
+        self.csn, self.sck, self.mosi = 1, 0, 0
+        self.far = None
+        self.uio_used = self.uo_used = 0
+        self.uo = 0
+
+    def _drive(self, driven, pulls):
+        uio = 0
+        for i in range(8):
+            level = driven.get(i)
+            if level is None:
+                level = pulls.get(i, 1)  # pull-up
+            else:
+                assert pulls.get(i, level) == level, f"contention on uio[{i}]"
+            uio |= level << i
+        inputs = sum(pulls.get(8 + k, 0) << (3 + k) for k in range(5))  # ui_in[7:3]
+        self.dut.uio_in.value = uio
+        self.dut.ui_in.value = self.csn | self.sck << 1 | self.mosi << 2 | inputs
+
+    async def cycle(self):
+        await FallingEdge(self.dut.clk)
+        driven, pulls = {}, {}
+        if self.far is not None:
+            self.uo = int(self.dut.uo_out.value)
+            oe, out = int(self.dut.uio_oe.value), int(self.dut.uio_out.value)
+            assert not oe & ~self.uio_used, f"uio_oe = {oe:#04x}: a pad no program owns"
+            assert not self.uo & UO_PROTOCOL & ~self.uo_used, f"uo_out = {self.uo:#04x}"
+            driven = {i: out >> i & 1 if oe >> i & 1 else None for i in range(8)}
+            driven.update({8 + k: self.uo >> b & 1 for k, b in enumerate(UO_BITS)})
+            pulls = self.far.cycle(driven)
+        self._drive(driven, pulls)
+
+    async def idle(self, cycles):
+        for _ in range(cycles):
+            await self.cycle()
+
+    async def run_until(self, done, limit=20_000):
+        for _ in range(limit):
+            if done():
+                return
+            await self.cycle()
+        raise AssertionError(f"not done after {limit} cycles")
+
+    async def xfer(self, data):
+        """One SPI mode 0 transfer at HST-FRM-002's fastest, 4 clocks per SCK level."""
+        got = []
+        self.csn = 0
+        for byte in data:
+            value = 0
+            for k in range(7, -1, -1):
+                self.sck, self.mosi = 0, byte >> k & 1
+                await self.idle(4)
+                self.sck = 1
+                await self.cycle()
+                value = value << 1 | self.uo >> 3 & 1  # MISO at the pad's rising edge
+                await self.idle(3)
+            got.append(value)
+        self.sck = 0
+        await self.idle(4)
+        self.csn = 1
+        await self.idle(4)
+        return got
+
+    async def write(self, addr, *data):
+        await self.xfer([addr, *data])
+
+    async def read(self, addr, count=1):
+        return (await self.xfer([0x80 | addr] + [0] * count))[1:]
+
+    async def read1(self, addr):
+        return (await self.read(addr))[0]
+
+    async def levels(self, s):
+        """(TX level, RX level) of sequencer `s` (HST-STA-002)."""
+        value = await self.read1(SLVL + 2 * s)
+        return value & 15, value >> 4
+
+    async def push(self, s, words):
+        await self.write(TXD + s, *b"".join(w.to_bytes(4, "big") for w in words))
+
+    async def pop(self, s, count):
+        data = bytes(await self.read(RXD + s, 4 * count))
+        return [int.from_bytes(data[4 * k:4 * k + 4], "big") for k in range(count)]
+
+    async def exchange(self, s, words):
+        """Pushes `words` and collects one RX word for each, as the FIFO levels allow."""
+        pending, got = list(words), []
+        for _ in range(100):
+            tx, rx = await self.levels(s)
+            if pending and tx < DEPTH:
+                await self.push(s, pending[:DEPTH - tx])
+                del pending[:DEPTH - tx]
+            if rx:
+                got += await self.pop(s, rx)
+            if len(got) >= len(words):
+                return got
+        raise AssertionError(f"{len(got)} of {len(words)} words came back")
+
+    async def check_no_fifo_errors(self, *sequencers):
+        for s in sequencers:
+            assert await self.read1(SERR + s) == 0, f"SERR{s}"
+
+
+async def start(dut, far, programs, *, uio_used=0, uo_used=0):
+    """Resets the chip, connects `far` and loads `programs` ({sequencer: Program}), parked."""
+    chip = Chip(dut)
+    dut.ena.value = 1
+    dut.rst_n.value = 0
+    chip._drive({}, {})
+    cocotb.start_soon(Clock(dut.clk, CLOCK_NS, unit="ns").start())
+    await chip.idle(10)
+    dut.rst_n.value = 1
+    await chip.idle(10)
+    chip.far, chip.uio_used, chip.uo_used = far, uio_used, uo_used
+    await chip.cycle()
+    assert await chip.read1(ID) == 0x47
+    for s, program in programs.items():
+        for addr, data in program.load_bursts(s):
+            await chip.write(addr, *data)
+    return chip
+
+
+class DuplexUartFar(uart.UartFar):
+    overlap = 0  # cycles with a frame under way in both directions
+
+    def cycle(self, driven):
+        pulls = super().cycle(driven)
+        self.overlap += bool(self.frame and self.line)
+        return pulls
+
+
+@cocotb.test()
+async def test_uart_loaded_over_host_spi(dut):
+    """TOP-PIN-003, TOP-PIN-004, HST-PGM-002, HST-MAP-004, HST-CTL-001, HST-CTL-003,
+    HST-FIO-001, HST-FIO-002, HST-STA-001, HST-STA-002, HST-ATN-002, SEQ-IRQ-002.
+
+    TX on sequencer 0 (uio[0]) and RX on sequencer 1 (uio[1]) run at once."""
+    far = DuplexUartFar(uart.TICKS_PER_BIT)
+    chip = await start(dut, far, {0: uart.TX, 1: uart.RX}, uio_used=1 << uart.TX_PIN)
+    sent = [0x00, 0xFF, 0x55, 0xAA, 0x01, 0x80, 0xC5, 0x3A]
+    incoming = [0xA3, 0x00, 0xFF, 0x5C, 0x80, 0x01, 0x96, 0x69]
+    await chip.write(ATTN_MASK, 0x01)  # RXAVAIL
+    await chip.push(0, sent[:DEPTH])
+    assert await chip.levels(0) == (DEPTH, 0)
+    assert not far.received, "a parked sequencer sent"
+    await chip.write(RUN, 0x03)
+
+    got = []
+    for first in (0, DEPTH):
+        assert not chip.uo & 1, "ATTN with no RX word waiting"
+        for byte in incoming[first:first + DEPTH]:
+            far.send(byte)  # back to back
+        if first:
+            await chip.push(0, sent[first:first + DEPTH])
+        await chip.run_until(lambda: chip.uo & 1)
+        await chip.run_until(lambda: not far.line)
+        await chip.idle(100)
+        assert (await chip.levels(1))[1] == DEPTH
+        got += await chip.pop(1, DEPTH)
+        await chip.write(ATTN_CAUSE, 0x01)
+    assert got == [byte << 24 for byte in incoming]
+    await chip.run_until(lambda: len(far.received) == len(sent))
+    assert far.received == sent
+    assert far.overlap > 0
+
+    await chip.idle(100)
+    assert await chip.read1(SSTAT + 0) == 0x22  # stalled on the empty TX FIFO
+    assert await chip.read1(SSTAT + 2) == 0x12  # stalled waiting for a start bit
+    assert await chip.read1(IRQ) == 0
+
+    far.send(0x5A, stop=0)
+    far.send(0xC3, gap=20)
+    await chip.run_until(lambda: not far.line)
+    await chip.idle(100)
+    assert await chip.read1(IRQ) == 1 << uart.FRAMING_IRQ
+    assert await chip.levels(1) == (0, 1), "the badly framed byte was not dropped"
+    assert await chip.pop(1, 1) == [0xC3 << 24]
+    await chip.write(IRQ, 1 << uart.FRAMING_IRQ)
+    assert await chip.read1(IRQ) == 0
+    await chip.check_no_fifo_errors(0, 1)
+
+
+@cocotb.test()
+async def test_spi_loaded_over_host_spi(dut):
+    """TOP-PIN-005, TOP-PIN-006, HST-PGM-002, HST-MAP-004, HST-CTL-001, HST-FIO-001,
+    HST-FIO-002, HST-STA-001, HST-STA-002, SEQ-FIO-002.
+
+    SCK, MOSI, CSn on uo_out[7:5] and MISO on ui_in[3]. The host leaves the RX FIFO full for a
+    while: the master holds its frame open in `push block` and no byte is lost."""
+    sent = [0x00, 0xFF, 0xA5, 0x5A, 0x01, 0x80, 0xC3, 0x3C]
+    responses = [0xFF, 0x00, 0x96, 0x69, 0x80, 0x01, 0x6D, 0xB2]
+    # TOP-LAT-003: the slave changes MISO one clock after it sees the edge.
+    slave = spi.SpiSlave(responses, t_co=1, bit_cycles=spi.TICKS_PER_BIT)
+    pins = sum(1 << UO_BITS[pin - 8] for pin in (spi.SCK_PIN, spi.MOSI_PIN, spi.CSN_PIN))
+    chip = await start(dut, slave, {0: spi.MASTER}, uo_used=pins)
+    await chip.write(RUN, 0x01)
+    assert await chip.read1(SSTAT) == 0x22
+
+    await chip.push(0, [byte << 24 for byte in sent[:DEPTH]])
+    await chip.run_until(lambda: len(slave.received) == DEPTH)
+    await chip.push(0, [byte << 24 for byte in sent[DEPTH:]])
+    await chip.idle(400)
+    assert len(slave.received) == DEPTH and len(slave.bits) == 8, "not held in the fifth frame"
+    assert await chip.levels(0) == (DEPTH - 1, DEPTH)
+    assert await chip.read1(SSTAT) == 0x22
+
+    got = await chip.pop(0, DEPTH)
+    await chip.run_until(lambda: len(slave.received) == len(sent))
+    await chip.idle(20)
+    got += await chip.pop(0, DEPTH)
+    assert slave.received == sent
+    assert got == responses
+    assert await chip.levels(0) == (0, 0)
+    await chip.check_no_fifo_errors(0)
+
+
+class Late:
+    """TOP-LAT-003 for a far end that would answer in the cycle it sees an edge."""
+
+    def __init__(self, far):
+        self.far, self.pulls = far, {}
+
+    def cycle(self, driven):
+        pulls, self.pulls = self.pulls, self.far.cycle(driven)
+        return pulls
+
+
+@cocotb.test()
+async def test_i2c_loaded_over_host_spi(dut):
+    """TOP-PIN-004, HST-PGM-002, HST-MAP-004, HST-CTL-001, HST-CTL-003, HST-FIO-001,
+    HST-FIO-002, HST-STA-002, SEQ-IRQ-002.
+
+    SDA on uio[0], SCL on uio[1], both open drain, with a slave that stretches the clock: a
+    write, a read after a repeated START, a NAKed address and the recovery from it."""
+    address = 0x52
+    write, read = address << 1, address << 1 | 1
+    rng = random.Random(249)
+    slave = i2c.I2cSlave(address, read_data=[0x5A, 0x00, 0xFF],
+                         stretch=lambda: rng.choice([0, 0, 0, 40]))
+    chip = await start(dut, Late(slave), {0: i2c.MASTER},
+                       uio_used=1 << i2c.SDA_PIN | 1 << i2c.SCL_PIN)
+    await chip.write(OD, sum(1 << pin for pin in i2c.OPEN_DRAIN))
+    await chip.write(RUN, 0x01)
+
+    tx = i2c.tx_word
+    rx = await chip.exchange(0, [
+        tx(write, start=True), tx(0x00), tx(0xFF), tx(0xA5, stop=True)])
+    await chip.run_until(lambda: slave.events.count("P") == 1)
+    assert slave.written == [0x00, 0xFF, 0xA5]
+    assert slave.events == ["S", (write, 0), (0x00, 0), (0xFF, 0), (0xA5, 0), "P"]
+    assert rx == [byte << 1 for byte in (write, 0x00, 0xFF, 0xA5)]
+
+    slave.events.clear()
+    rx = await chip.exchange(0, [
+        tx(write, start=True), tx(0x10), tx(read, start=True),
+        tx(ack=0), tx(ack=0), tx(ack=1, stop=True)])
+    await chip.run_until(lambda: "P" in slave.events)
+    assert slave.events == ["S", (write, 0), (0x10, 0), "S", (read, 0),
+                            (0x5A, 0), (0x00, 0), (0xFF, 1), "P"]
+    assert rx == [write << 1, 0x10 << 1, read << 1, 0x5A << 1, 0x00 << 1, 0xFF << 1 | 1]
+    assert slave.stretched > 0
+    assert await chip.read1(IRQ) == 0
+
+    slave.events.clear()
+    nobody = 0x33 << 1
+    await chip.push(0, [tx(nobody, start=True), tx(0x11), tx(0x22), tx(0x33, stop=True)])
+    await chip.run_until(lambda: "P" in slave.events)
+    await chip.idle(100)
+    assert slave.events == ["S", (nobody, 1), "P"]
+    assert await chip.read1(IRQ) == 1 << i2c.NAK_IRQ
+    assert await chip.levels(0) == (0, 1), "the words behind the NAK were not dropped"
+    assert await chip.pop(0, 1) == [nobody << 1 | 1]
+    await chip.write(IRQ, 1 << i2c.NAK_IRQ)
+    assert await chip.read1(IRQ) == 0
+
+    slave.events.clear()
+    rx = await chip.exchange(0, [tx(write, start=True), tx(0x77, stop=True)])
+    await chip.run_until(lambda: "P" in slave.events)
+    assert slave.events == ["S", (write, 0), (0x77, 0), "P"]
+    assert rx == [write << 1, 0x77 << 1]
+    await chip.check_no_fifo_errors(0)
