@@ -793,3 +793,179 @@ let%expect_test "SEQ-REG-002: X and Y are 32 bits wide in the generated Verilog"
   print_s [%sexp (width_of "y" : int list)];
   [%expect {| (32) |}]
 ;;
+
+(* -- The MAC connections (spec/seq.md, "SEQ-MAC") ---------------------------------------- *)
+
+let width_of_out_group ~base ~width =
+  (base lsl Seq_core.Cfg.out_base_lo) lor (width lsl Seq_core.Cfg.out_width_lo)
+;;
+
+(* Presents [instr] for one edge and returns what that edge decided. *)
+let present sim instr =
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  i.instr := b 16 instr;
+  Cyclesim.cycle sim;
+  before_of sim
+;;
+
+let%expect_test "SEQ-MAC-002: an applied OUT pins, 1 strobes chn_out and writes chn_out_pins \
+                 to the group; other OUTs do neither" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  write_cfg sim (width_of_out_group ~base:0 ~width:3);
+  i.tx_empty := Bits.gnd;
+  i.tx_data := b 32 0b1;
+  i.chn_out_pins := b 2 0b10;
+  ignore (present sim (fio ~dir:1 ~ifx:0 ~block:1 ()));
+  List.iter
+    [ "out pins, 1", out ~dst:0 ~n:1 ()
+    ; "out pins, 2", out ~dst:0 ~n:2 ()
+    ; "out pindirs, 1", out ~dst:1 ~n:1 ()
+    ]
+    ~f:(fun (name, instr) ->
+      (* OSR reloaded before each, so V = 1 every time. *)
+      ignore (present sim (fio ~dir:1 ~ifx:0 ~block:1 ()));
+      let o = present sim instr in
+      printf
+        "%-14s chn_out=%d bit=%d own_width=%d own_data=%d\n"
+        name
+        (Bits.to_int !(o.chn_out))
+        (Bits.to_int !(o.chn_out_bit))
+        (Bits.to_int !(o.own_width))
+        (Bits.to_int !(o.own_data)));
+  [%expect
+    {|
+    out pins, 1    chn_out=1 bit=1 own_width=3 own_data=2
+    out pins, 2    chn_out=0 bit=1 own_width=3 own_data=1
+    out pindirs, 1 chn_out=0 bit=1 own_width=3 own_data=1
+    |}]
+;;
+
+let%expect_test "SEQ-MAC-003: IN pins, 1 takes chn_in_bit and strobes chn_in with the pin's \
+                 bit; other INs take their source" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  (* The pins read 1 and the chain's bit is 0, the opposite of pin bit 0. *)
+  List.iter
+    [ "in pins, 1", enc ~op:op_in ~delay:0 ~operand:1
+    ; "in pins, 2", enc ~op:op_in ~delay:0 ~operand:2
+    ; "in x, 1", enc ~op:op_in ~delay:0 ~operand:((1 lsl 5) lor 1)
+    ]
+    ~f:(fun (name, instr) ->
+      reset sim;
+      write_cfg sim (2 lsl Seq_core.Cfg.in_width_lo);
+      i.input_space := b 16 0b01;
+      i.chn_in_bit := Bits.gnd;
+      let o = present sim instr in
+      printf
+        "%-10s chn_in=%d chn_in_pin=%d isr=%08x\n"
+        name
+        (Bits.to_int !(o.chn_in))
+        (Bits.to_int !(o.chn_in_pin))
+        (Bits.to_int !(o.rx_data)));
+  [%expect
+    {|
+    in pins, 1 chn_in=1 chn_in_pin=1 isr=00000000
+    in pins, 2 chn_in=0 chn_in_pin=1 isr=40000000
+    in x, 1    chn_in=0 chn_in_pin=1 isr=00000000
+    |}]
+;;
+
+let%expect_test "SEQ-MAC-005: stf_we writes the OUT group from chn_out_pins while no \
+                 instruction applies, whatever is presented" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  List.iter [ 0; 6 ] ~f:(fun side_width ->
+    i.tick_en := Bits.gnd;
+    write_cfg
+      sim
+      (width_of_out_group ~base:5 ~width:2 lor (side_width lsl Seq_core.Cfg.side_width_lo));
+    i.stf_we := Bits.vdd;
+    i.chn_out_pins := b 2 0b10;
+    (* SET pindirs, 31: another group, another domain and other data. *)
+    let o = present sim (set_ ~dst:1 ~imm:31 ()) in
+    printf
+      "SIDE_WIDTH=%d: own_active=%d domain=%d base=%d width=%d data=%d pc=%d\n"
+      side_width
+      (Bits.to_int !(o.own_active))
+      (Bits.to_int !(o.own_domain))
+      (Bits.to_int !(o.own_base))
+      (Bits.to_int !(o.own_width))
+      (Bits.to_int !(o.own_data))
+      (pc sim);
+    i.stf_we := Bits.gnd);
+  [%expect
+    {|
+    SIDE_WIDTH=0: own_active=1 domain=0 base=5 width=2 data=2 pc=0
+    SIDE_WIDTH=6: own_active=1 domain=0 base=5 width=2 data=2 pc=0
+    |}]
+;;
+
+(* [trap] with [tick_en] = 0, as SEQ-MAC-001 has it. *)
+let trap_edge sim ~to_ instr =
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  i.tick_en := Bits.gnd;
+  i.trap := Bits.vdd;
+  i.trap_pc := b 5 to_;
+  let stall = Bits.to_string !((present sim instr).stall) in
+  i.tick_en := Bits.vdd;
+  i.trap := Bits.gnd;
+  stall
+;;
+
+let%expect_test "SEQ-MAC-006: a trap loads PC from a blocked or delayed instruction, which \
+                 is abandoned; run = 0 holds PC and srst wins" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  let blocked = wait_ ~pol:1 ~src:1 ~idx:0 () in
+  ignore (present sim blocked);
+  let stall = trap_edge sim ~to_:9 blocked in
+  printf "from a WAIT: stall=%s pc=%d\n" stall (pc sim);
+  ignore (present sim (set_ ~delay:6 ~dst:2 ~imm:0 ()));
+  let stall = trap_edge sim ~to_:20 (set_ ~dst:2 ~imm:0 ()) in
+  let at_trap = pc sim in
+  ignore (present sim (set_ ~dst:2 ~imm:0 ()));
+  printf "from a delay: stall=%s pc=%d, one tick later pc=%d\n" stall at_trap (pc sim);
+  i.run := Bits.gnd;
+  let stall = trap_edge sim ~to_:3 blocked in
+  printf "run=0: stall=%s pc=%d\n" stall (pc sim);
+  i.run := Bits.vdd;
+  i.srst := Bits.vdd;
+  let stall = trap_edge sim ~to_:3 blocked in
+  printf "srst: stall=%s pc=%d\n" stall (pc sim);
+  [%expect
+    {|
+    from a WAIT: stall=0001 pc=9
+    from a delay: stall=0001 pc=20, one tick later pc=21
+    run=0: stall=0000 pc=21
+    srst: stall=0000 pc=0
+    |}]
+;;
+
+let%expect_test "SEQ-JMP-005/SEQ-WAI-001: MAC flag 7 is claim_ref and not mac_flags[7]" =
+  let sim = create_sim () in
+  let i : _ Seq_core.I.t = Cyclesim.inputs sim in
+  List.iter [ 0x80, 0; 0x00, 1 ] ~f:(fun (mac_flags, claim_ref) ->
+    reset sim;
+    i.mac_flags := b 8 mac_flags;
+    i.claim_ref := b 1 claim_ref;
+    (* [jmp macflag 7, 9] with polarity 1: instr[12:8] = 1_0111. *)
+    ignore (present sim (jmp ~delay:0x17 ~cond:7 ~addr:9 ()));
+    let jumped_to = pc sim in
+    let stall = (present sim (wait_ ~pol:1 ~src:2 ~idx:7 ())).stall in
+    printf
+      "mac_flags=%02x claim_ref=%d: jmp -> pc=%d, wait stall=%s\n"
+      mac_flags
+      claim_ref
+      jumped_to
+      (Bits.to_string !stall));
+  [%expect
+    {|
+    mac_flags=80 claim_ref=0: jmp -> pc=1, wait stall=0100
+    mac_flags=00 claim_ref=1: jmp -> pc=9, wait stall=0000
+    |}]
+;;

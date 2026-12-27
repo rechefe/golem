@@ -470,3 +470,88 @@ let%expect_test "SEQ-PIN-013: no flip-flop sits between the instruction decode a
                                    : bool)];
   [%expect {| ((pin_out_reaches_own_data true) (pin_oe_reaches_own_data true)) |}]
 ;;
+
+(* -- The MAC connections ----------------------------------------------------------------- *)
+
+let%expect_test "SEQ-IRQ-004/SEQ-IRQ-005: irq_set is a writer of irq_flags, and beats a clear \
+                 of the same flag at the same edge" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_array.I.t = Cyclesim.inputs sim in
+  let flags () =
+    Cyclesim.cycle sim;
+    Bits.to_string !((Cyclesim.outputs ~clock_edge:After sim).irq_flags)
+  in
+  i.irq_set := b 8 0b0010_0100;
+  printf "set 2 and 5:                 %s\n" (flags ());
+  i.irq_set := b 8 0b0000_0100;
+  i.irq_host_clr := b 8 0b0010_0100;
+  printf "set 2, host clears 2 and 5:  %s\n" (flags ());
+  i.irq_host_clr := b 8 0;
+  i.run_s0 := Bits.vdd;
+  i.instr_s0 := b 16 (irq ~clear:1 ~wait:0 ~i:2);
+  printf "set 2, sequencer 0 clears 2: %s\n" (flags ());
+  [%expect
+    {|
+    set 2 and 5:                 00100100
+    set 2, host clears 2 and 5:  00000100
+    set 2, sequencer 0 clears 2: 00000100
+    |}]
+;;
+
+let%expect_test "SEQ-MAC-004: pin_in is the input pin space after the synchroniser" =
+  let sim = create_sim () in
+  reset sim;
+  let i : _ Seq_array.I.t = Cyclesim.inputs sim in
+  i.prot_in := b 13 0x1555;
+  for edge = 1 to 3 do
+    Cyclesim.cycle sim;
+    let o : _ Seq_array.O.t = Cyclesim.outputs ~clock_edge:Before sim in
+    printf "edge %d: pin_in=%04x\n" edge (Bits.to_int !(o.pin_in))
+  done;
+  [%expect
+    {|
+    edge 1: pin_in=0000
+    edge 2: pin_in=0000
+    edge 3: pin_in=1555
+    |}]
+;;
+
+let%expect_test "SEQ-MAC-005/SEQ-PIN-006: the stuffer's write ranks by its sequencer's index" =
+  let sim = create_sim () in
+  let i : _ Seq_array.I.t = Cyclesim.inputs sim in
+  let pin0 () = Bits.to_int (Bits.select !((Cyclesim.outputs ~clock_edge:After sim).pin_out) 0 0) in
+  (* OUT group and SET group of sequencers 0 and 1: pin 0, one pin wide. *)
+  let cfg = cfg_set_group ~base:0 ~width:1 lor (1 lsl 4) in
+  let start () =
+    reset sim;
+    i.cfg_we_s0 := Bits.vdd;
+    i.cfg_wdata_s0 := b 46 cfg;
+    i.cfg_we_s1 := Bits.vdd;
+    i.cfg_wdata_s1 := b 46 cfg;
+    Cyclesim.cycle sim;
+    i.cfg_we_s0 := Bits.gnd;
+    i.cfg_we_s1 := Bits.gnd;
+    i.run_s0 := Bits.vdd;
+    i.run_s1 := Bits.vdd
+  in
+  start ();
+  i.tick_en_s0 := Bits.gnd;
+  i.stf_we_s0 := Bits.vdd;
+  i.chn_out_pins_s0 := b 2 1;
+  i.instr_s1 := b 16 (set_ ~dst:0 ~imm:0);
+  Cyclesim.cycle sim;
+  printf "stuffer of 0 writes 1, sequencer 1 sets 0: %d\n" (pin0 ());
+  start ();
+  i.instr_s0 := b 16 (set_ ~dst:0 ~imm:0);
+  i.tick_en_s1 := Bits.gnd;
+  i.stf_we_s1 := Bits.vdd;
+  i.chn_out_pins_s1 := b 2 1;
+  Cyclesim.cycle sim;
+  printf "stuffer of 1 writes 1, sequencer 0 sets 0: %d\n" (pin0 ());
+  [%expect
+    {|
+    stuffer of 0 writes 1, sequencer 1 sets 0: 1
+    stuffer of 1 writes 1, sequencer 0 sets 0: 0
+    |}]
+;;
