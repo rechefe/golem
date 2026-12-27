@@ -1,0 +1,16 @@
+# golem_uart_tx (spec/uart_tx.md, UTX-*) standalone RTL tests with its emet monitor, issue #246.
+# RTL only.
+
+SIM ?= icarus
+FST ?= -fst
+TOPLEVEL_LANG ?= verilog
+SRC_DIR = $(PWD)/../src
+
+SIM_BUILD = sim_build/uart_tx
+COMPILE_ARGS += -DEMET_SIM
+VERILOG_SOURCES = $(SRC_DIR)/golem.v $(PWD)/../formal/emet/generated/emet_utx.v $(PWD)/tb_uart_tx.v
+TOPLEVEL = tb_uart_tx
+
+COCOTB_TEST_MODULES = test_uart_tx_rtl
+
+include $(shell cocotb-config --makefiles)/Makefile.sim
