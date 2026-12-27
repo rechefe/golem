@@ -669,10 +669,14 @@ as read above select, not the one a delay or side-set reading would give.
 there is no such encoding — the bits are the index and the polarity, so a delay or a side-set
 written there is silently *read as* a polarity and a pin index. `jmp pin SDA [3] side 1` at
 `SIDE_WIDTH` = 1 assembles to `instr[12] = 1` and `instr[10:8] = 3'd3`, which the hardware
-executes as "branch if input pin 3 reads 1" — a branch on the wrong pin with the wrong polarity,
-no delay and no side-set change. Rejecting it is the assembler's job; there is nothing for the
-hardware to reject, and inventing an illegal-instruction trap would add a stall cause
-`SEQ-EXE-004` does not have.
+executes as "branch if input pin 3 reads 1" — a branch whose pin is the delay and whose polarity is
+the side-set value, whatever pin and polarity were written, with no delay and no side-set change.
+Rejecting it is the assembler's job; there is nothing for the hardware to reject, and inventing an
+illegal-instruction trap would add a stall cause `SEQ-EXE-004` does not have.
+
+**Note**: the assembly in this directory writes `pol` as the presence or absence of a `!`.
+`jmp pin` and `jmp macflag` are `pol` = 1, a branch taken where the bit reads 1; `jmp !pin` and
+`jmp !macflag` are `pol` = 0, a branch taken where it reads 0.
 
 **Note**: this is `GAP-I2C-003`, the third of the four departures from PIO that the study's
 `summary.md` lists, and the reason the index is in the instruction rather than in a configured
@@ -2583,7 +2587,7 @@ two instructions after the `in pins, 1` test it:
 
 ```
     jmp x!=y, no_check          ; X != 0: we drove SDA low, there is nothing to check
-    jmp pin SDA, lost           ; pol = 0: SDA low while we released = arbitration lost
+    jmp !pin SDA, lost          ; pol = 0: SDA low while we released = arbitration lost
 no_check:
 ```
 
@@ -2658,4 +2662,5 @@ Named so that no reader has to infer it from silence:
   by the study and not proposed; no requirement here provides it.
 - **The assembler** — mnemonics, the `.side_set` and `.program` directives, and which encodings
   it must refuse (`SEQ-ENC-006`'s is the one that matters). The listings in `spec/workloads/`
-  use a notation this file reads but does not define.
+  use a notation this file reads but does not define, apart from how `JMP pin` and `JMP macflag`
+  write their polarity (`SEQ-ENC-006`'s Note).
