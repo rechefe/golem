@@ -63,14 +63,9 @@ let () =
   let scope = Scope.create ~flatten_design:false () in
   let module C = Circuit.With_interface (Golem.Top.I) (Golem.Top.O) in
   let circuit = C.create_exn ~name:Golem.Top.module_name (Golem.Top.create scope) in
-  (* Not instantiated in the chip top, so each is a top-level circuit of its own in the same
-     file, sharing [scope]'s circuit database: the MAC-assist units, whose wiring spec/mac.md's
-     Open points still hold back, and the UART transmitter, which formal/uart_tx* and the emet
-     jobs prove. Every other module comes out with the top, which instantiates it. *)
-  let module Mac = Circuit.With_interface (Golem.Mac.I) (Golem.Mac.O) in
-  let mac_circuit =
-    Mac.create_exn ~name:Golem.Mac.module_name (Golem.Mac.create scope)
-  in
+  (* The UART transmitter, which formal/uart_tx* and the emet jobs prove, is not instantiated in
+     the chip top, so it is a top-level circuit of its own in the same file, sharing [scope]'s
+     circuit database. Every other module comes out with the top, which instantiates it. *)
   let module Uart_tx = Circuit.With_interface (Golem.Uart_tx.I) (Golem.Uart_tx.O) in
   let uart_tx_circuit =
     Uart_tx.create_exn ~name:Golem.Uart_tx.module_name (Golem.Uart_tx.create scope)
@@ -86,7 +81,6 @@ let () =
   (* The chip top last, so the lint pragma below - scoped to the top module's own text by
      finding it and running to the end of the buffer - covers only the top and not the others'
      own genuinely-unread bits (SEQ-ENC-008's don't-cares among them). *)
-  emit mac_circuit;
   emit uart_tx_circuit;
   emit circuit;
   (* The Tiny Tapeout top has fixed ports, some unused by a given wiring (e.g. [ena]).

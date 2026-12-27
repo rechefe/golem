@@ -1,15 +1,15 @@
 (* Tiny Tapeout top level. Spec: spec/top.md requirements TOP-xxx.
 
    The chip is golem_hst (the host's SPI link), golem_pmm (program memory), golem_seq_array
-   (the sequencers and the protocol pin array) and golem_fif (the FIFOs), wired by the signal
-   names of their Interface tables. What lives here is the pin map (TOP-PIN-002..006), the
+   (the sequencers and the protocol pin array), golem_mac (the MAC-assist units) and golem_fif
+   (the FIFOs), wired by the signal names of their Interface tables. What lives here is the pin map (TOP-PIN-002..006), the
    [rst_n] and host-link synchronisers (TOP-SYN-002) and the decode of the host's configuration
    byte bus (cfg_decode.ml). The protocol pins' synchronisers and the pin output registers are
    golem_seq_array's, and MISO's and ATTN's registers are golem_hst's, so this module adds no
    flip-flop between a block and a pad (TOP-LAT-001).
 
-   The MAC units (golem_mac, MAC-* ) are not wired: [tick_en] is 1, so a tick is a cycle
-   (spec/seq.md, "Definitions"), the MAC flags and CRC read 0 and [maccfg] writes go nowhere. *)
+   golem_mac keeps the bounds on the MAC inputs that SEQ-MAC-001 lets golem_seq_array assume,
+   and takes its configuration writes (0x50 .. 0x6F, MAC-MAP-001) off the same host byte bus. *)
 
 open! Core
 open! Hardcaml
@@ -62,6 +62,7 @@ let create scope (i : _ I.t) : _ O.t =
   let mosi = synchronise "mosi_sync" i.ui_in.:(2) in
   (* Signals that come back from a block instantiated later. *)
   let fif = Fif.O.Of_signal.wires () in
+  let mac = Mac.O.Of_signal.wires () in
   let irq_flags = wire 8 in
   let instr = List.init 4 ~f:(fun _ -> wire 16) in
   let cfg_q = List.init 4 ~f:(fun _ -> wire Seq_core.Cfg.width) in
@@ -143,10 +144,10 @@ let create scope (i : _ I.t) : _ O.t =
       ; srst_s1 = srst 1
       ; srst_s2 = srst 2
       ; srst_s3 = srst 3
-      ; tick_en_s0 = vdd
-      ; tick_en_s1 = vdd
-      ; tick_en_s2 = vdd
-      ; tick_en_s3 = vdd
+      ; tick_en_s0 = mac.tick_en_s0
+      ; tick_en_s1 = mac.tick_en_s1
+      ; tick_en_s2 = mac.tick_en_s2
+      ; tick_en_s3 = mac.tick_en_s3
       ; cfg_we_s0 = cfg_we 0
       ; cfg_we_s1 = cfg_we 1
       ; cfg_we_s2 = cfg_we 2
@@ -170,8 +171,33 @@ let create scope (i : _ I.t) : _ O.t =
       (* TOP-SYN-001: raw ports, the chains are inside (seq.md "Interface"). TOP-PIN-005. *)
       ; prot_in = select i.ui_in 7 3 @: i.uio_in
       ; irq_host_clr = hst.irq_host_clr
-      ; mac_flags = zero 8
-      ; mac_crc = zero 32
+      ; mac_flags = mac.mac_flags
+      ; mac_crc = mac.mac_crc
+      ; claim_ref_s0 = mac.claim_ref_s0
+      ; claim_ref_s1 = mac.claim_ref_s1
+      ; claim_ref_s2 = mac.claim_ref_s2
+      ; claim_ref_s3 = mac.claim_ref_s3
+      ; chn_out_pins_s0 = mac.chn_out_pins_s0
+      ; chn_out_pins_s1 = mac.chn_out_pins_s1
+      ; chn_out_pins_s2 = mac.chn_out_pins_s2
+      ; chn_out_pins_s3 = mac.chn_out_pins_s3
+      ; stf_we_s0 = mac.stf_we_s0
+      ; stf_we_s1 = mac.stf_we_s1
+      ; stf_we_s2 = mac.stf_we_s2
+      ; stf_we_s3 = mac.stf_we_s3
+      ; chn_in_bit_s0 = mac.chn_in_bit_s0
+      ; chn_in_bit_s1 = mac.chn_in_bit_s1
+      ; chn_in_bit_s2 = mac.chn_in_bit_s2
+      ; chn_in_bit_s3 = mac.chn_in_bit_s3
+      ; trap_s0 = mac.trap_s0
+      ; trap_s1 = mac.trap_s1
+      ; trap_s2 = mac.trap_s2
+      ; trap_s3 = mac.trap_s3
+      ; trap_pc_s0 = mac.trap_pc_s0
+      ; trap_pc_s1 = mac.trap_pc_s1
+      ; trap_pc_s2 = mac.trap_pc_s2
+      ; trap_pc_s3 = mac.trap_pc_s3
+      ; irq_set = mac.irq_set
       ; pin_cfg_we
       ; pin_cfg_wdata
       }
@@ -182,6 +208,49 @@ let create scope (i : _ I.t) : _ O.t =
     [ seq.cfg_q_s0; seq.cfg_q_s1; seq.cfg_q_s2; seq.cfg_q_s3 ]
     ~f:( <== );
   pin_cfg_q <== seq.pin_cfg_q;
+  Mac.O.Of_signal.assign
+    mac
+    (Mac.hierarchical
+       scope
+       { Mac.I.clock = i.clk
+       ; clear
+       ; run_s0 = run 0
+       ; run_s1 = run 1
+       ; run_s2 = run 2
+       ; run_s3 = run 3
+       ; srst_s0 = srst 0
+       ; srst_s1 = srst 1
+       ; srst_s2 = srst 2
+       ; srst_s3 = srst 3
+       ; cfg_addr = hst.cfg_addr
+       ; cfg_wdata = hst.cfg_wdata
+       ; cfg_we = hst.cfg_we
+       ; maccfg_data_s0 = seq.maccfg_data_s0
+       ; maccfg_data_s1 = seq.maccfg_data_s1
+       ; maccfg_data_s2 = seq.maccfg_data_s2
+       ; maccfg_data_s3 = seq.maccfg_data_s3
+       ; maccfg_we_s0 = seq.maccfg_we_s0
+       ; maccfg_we_s1 = seq.maccfg_we_s1
+       ; maccfg_we_s2 = seq.maccfg_we_s2
+       ; maccfg_we_s3 = seq.maccfg_we_s3
+       ; pin_in = seq.pin_in
+       ; chn_out_s0 = seq.chn_out_s0
+       ; chn_out_s1 = seq.chn_out_s1
+       ; chn_out_s2 = seq.chn_out_s2
+       ; chn_out_s3 = seq.chn_out_s3
+       ; chn_out_bit_s0 = seq.chn_out_bit_s0
+       ; chn_out_bit_s1 = seq.chn_out_bit_s1
+       ; chn_out_bit_s2 = seq.chn_out_bit_s2
+       ; chn_out_bit_s3 = seq.chn_out_bit_s3
+       ; chn_in_s0 = seq.chn_in_s0
+       ; chn_in_s1 = seq.chn_in_s1
+       ; chn_in_s2 = seq.chn_in_s2
+       ; chn_in_s3 = seq.chn_in_s3
+       ; chn_in_pin_s0 = seq.chn_in_pin_s0
+       ; chn_in_pin_s1 = seq.chn_in_pin_s1
+       ; chn_in_pin_s2 = seq.chn_in_pin_s2
+       ; chn_in_pin_s3 = seq.chn_in_pin_s3
+       });
   let pmm =
     Pmm.hierarchical
       scope
