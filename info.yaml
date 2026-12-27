@@ -3,7 +3,7 @@ project:
   title:        "Golem"      # Project title
   author:       "rechefe"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "Reprogrammable protocol-emulator ASIC (gate build: UART transmitter)"      # One line description of what your project does
+  description:  "Reprogrammable protocol-emulator ASIC (SPI-loaded sequencers)"      # One line description of what your project does
   language:     "Hardcaml" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     48000000       # Clock frequency in Hz (or 0 if not applicable)
 
@@ -23,34 +23,34 @@ project:
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: "DATA0"
-  ui[1]: "DATA1"
-  ui[2]: "DATA2"
-  ui[3]: "DATA3"
-  ui[4]: "DATA4"
-  ui[5]: "DATA5"
-  ui[6]: "DATA6"
-  ui[7]: "DATA7"
+  ui[0]: "CSn"
+  ui[1]: "SCK"
+  ui[2]: "MOSI"
+  ui[3]: "IN8"
+  ui[4]: "IN9"
+  ui[5]: "IN10"
+  ui[6]: "IN11"
+  ui[7]: "IN12"
 
   # Outputs
-  uo[0]: "UART_TX"
-  uo[1]: "READY"
-  uo[2]: ""
-  uo[3]: ""
-  uo[4]: ""
-  uo[5]: ""
-  uo[6]: ""
-  uo[7]: ""
+  uo[0]: "ATTN"
+  uo[1]: "OUT8"
+  uo[2]: "OUT9"
+  uo[3]: "MISO"
+  uo[4]: "OUT10"
+  uo[5]: "OUT11"
+  uo[6]: "OUT12"
+  uo[7]: "OUT13"
 
   # Bidirectional pins
-  uio[0]: "VALID"
-  uio[1]: ""
-  uio[2]: ""
-  uio[3]: ""
-  uio[4]: ""
-  uio[5]: ""
-  uio[6]: ""
-  uio[7]: ""
+  uio[0]: "IO0"
+  uio[1]: "IO1"
+  uio[2]: "IO2"
+  uio[3]: "IO3"
+  uio[4]: "IO4"
+  uio[5]: "IO5"
+  uio[6]: "IO6"
+  uio[7]: "IO7"
 
 # Do not change!
 yaml_version: 6

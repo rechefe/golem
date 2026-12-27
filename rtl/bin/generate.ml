@@ -31,14 +31,14 @@ let comment_lines ls = String.concat (List.map ls ~f:(fun l -> l ^ "\n"))
    below, [cfg_wdata]'s own LSB-first packing is seq_core.ml's [Cfg] module. *)
 let cfg_wdata_comment =
   comment_lines
-    [ "    // Configuration registers (per sequencer, SEQ-RST-003), packed LSB-first pending"
-    ; "    // HST-*'s register map (issue #9) - this module's own choice, seq_core.ml's [Cfg]:"
+    [ "    // Configuration registers (per sequencer, SEQ-RST-003), packed LSB-first,"
+    ; "    // seq_core.ml's [Cfg]:"
     ; "    //   [3:0] OUT_BASE, [7:4] OUT_WIDTH, [11:8] SET_BASE, [15:12] SET_WIDTH,"
     ; "    //   [19:16] IN_BASE, [23:20] IN_WIDTH, [27:24] SIDE_BASE, [30:28] SIDE_WIDTH,"
     ; "    //   [31] SIDE_PINDIRS, [32] OSR_DIR, [33] ISR_DIR, [38:34] PULL_THRESH,"
     ; "    //   [43:39] PUSH_THRESH, [44] AUTOPULL, [45] AUTOPUSH."
-    ; "    // golem_seq_array's cfg_wdata_s0..s3 below are wired straight to each instance's"
-    ; "    // own cfg_wdata and share this same layout."
+    ; "    // cfg_q below, golem_seq_array's cfg_wdata_s0..s3 and cfg_q_s0..s3 share it."
+    ; "    // The host's byte map onto it (HST-MAP-004) is rtl/src/cfg_decode.ml."
     ]
 ;;
 
@@ -47,8 +47,7 @@ let cfg_wdata_comment =
 let pin_cfg_wdata_comment =
   comment_lines
     [ "    // Per-pin configuration (SEQ-PIN-007..010), packed OD, then OINV, then IINV, then"
-    ; "    // SDEPTH, each in pin-index order, pending HST-*'s register map (issue #9) - this"
-    ; "    // module's own choice, seq_pins.ml's [Pin_cfg]:"
+    ; "    // SDEPTH, each in pin-index order, seq_pins.ml's [Pin_cfg] (pin_cfg_q shares it):"
     ; "    //   [7:0] OD (uio[7:0]), [21:8] OINV (14 bits, the output pin space),"
     ; "    //   [34:22] IINV (13 bits, the input pin space),"
     ; "    //   [47:35] SDEPTH (13 bits, the same pins as IINV)."
@@ -64,77 +63,32 @@ let () =
   let scope = Scope.create ~flatten_design:false () in
   let module C = Circuit.With_interface (Golem.Top.I) (Golem.Top.O) in
   let circuit = C.create_exn ~name:Golem.Top.module_name (Golem.Top.create scope) in
-  (* The PHY sequencer core (issue #125) is not wired into the chip top yet - PMM-*, FIF-*,
-     HST-* and MAC-* (issues #11, #12, #9, #13) do not exist - but every SEQ-* requirement it
-     implements still has to reach the generated Verilog (PLAN.md's Definition of done, and the
-     issue's own "Done when"). Generate it as a second top-level circuit in the same file,
-     sharing [scope]'s circuit database so both appear, rather than wiring stub peers into
-     [tt_um_rechefe_golem] and mixing test scaffolding into the chip top. *)
-  let module Seq = Circuit.With_interface (Golem.Seq_array.I) (Golem.Seq_array.O) in
-  let seq_circuit =
-    Seq.create_exn ~name:Golem.Seq_array.module_name (Golem.Seq_array.create scope)
-  in
-  (* The host SPI link (issue #180) is likewise not wired into the chip top yet - PMM-*, FIF-*
-     and MAC-* (issues #11, #12, #13) do not exist, and golem_seq_array above is not wired into
-     [tt_um_rechefe_golem] either - so it is generated the same way, a third standalone
-     top-level circuit sharing [scope]. *)
-  let module Hst = Circuit.With_interface (Golem.Hst.I) (Golem.Hst.O) in
-  let hst_circuit = Hst.create_exn ~name:Golem.Hst.module_name (Golem.Hst.create scope) in
-  (* Program memory (issue #190) sits between the two above - golem_seq_core's [instr]/[pc] and
-     golem_hst's [pmem_waddr]/[pmem_wdata]/[pmem_we] - but neither of those is wired into this
-     one yet for the same reason golem_seq_array and golem_hst are not wired into each other:
-     FIF-* (issue #12) does not exist and the chip-top wiring is deferred to the whole-chip
-     integration step (PLAN.md's Focus item 6). A fourth standalone top-level circuit, sharing
-     [scope]. *)
-  let module Pmm = Circuit.With_interface (Golem.Pmm.I) (Golem.Pmm.O) in
-  let pmm_circuit = Pmm.create_exn ~name:Golem.Pmm.module_name (Golem.Pmm.create scope) in
-  (* The data path (issue #202) is a fifth standalone top-level circuit for the same reason: its
-     peers above are not wired together until the chip top is (issue #247). *)
-  let module Fif = Circuit.With_interface (Golem.Fif.I) (Golem.Fif.O) in
-  let fif_circuit =
-    Fif.create_exn ~name:Golem.Fif.module_name (Golem.Fif.create scope)
-  in
-  (* The MAC-assist units (issue #279) likewise: a sixth standalone circuit until chip
-     integration (issue #247) is done and spec/mac.md's Open points are applied. *)
+  (* Not instantiated in the chip top, so each is a top-level circuit of its own in the same
+     file, sharing [scope]'s circuit database: the MAC-assist units, whose wiring spec/mac.md's
+     Open points still hold back, and the UART transmitter, which formal/uart_tx* and the emet
+     jobs prove. Every other module comes out with the top, which instantiates it. *)
   let module Mac = Circuit.With_interface (Golem.Mac.I) (Golem.Mac.O) in
   let mac_circuit =
     Mac.create_exn ~name:Golem.Mac.module_name (Golem.Mac.create scope)
   in
+  let module Uart_tx = Circuit.With_interface (Golem.Uart_tx.I) (Golem.Uart_tx.O) in
+  let uart_tx_circuit =
+    Uart_tx.create_exn ~name:Golem.Uart_tx.module_name (Golem.Uart_tx.create scope)
+  in
   let buffer = Buffer.create 65536 in
-  (* The standalone circuits are emitted first and the chip
-     top last, so the lint pragma below - scoped to the top module's own text by finding it and
-     running to the end of the buffer - covers only the top and not the others' own
-     genuinely-unread bits (SEQ-ENC-008's don't-cares among them). *)
-  Rtl.output
-    ~database:(Scope.circuit_database scope)
-    ~output_mode:(To_buffer buffer)
-    Verilog
-    seq_circuit;
-  Rtl.output
-    ~database:(Scope.circuit_database scope)
-    ~output_mode:(To_buffer buffer)
-    Verilog
-    hst_circuit;
-  Rtl.output
-    ~database:(Scope.circuit_database scope)
-    ~output_mode:(To_buffer buffer)
-    Verilog
-    pmm_circuit;
-  Rtl.output
-    ~database:(Scope.circuit_database scope)
-    ~output_mode:(To_buffer buffer)
-    Verilog
-    fif_circuit;
-  Rtl.output
-    ~database:(Scope.circuit_database scope)
-    ~output_mode:(To_buffer buffer)
-    Verilog
-    mac_circuit;
-  Rtl.output
-    ~database:(Scope.circuit_database scope)
-    ~output_mode:(To_buffer buffer)
-    Verilog
-    circuit;
+  let emit circuit =
+    Rtl.output
+      ~database:(Scope.circuit_database scope)
+      ~output_mode:(To_buffer buffer)
+      Verilog
+      circuit
+  in
+  (* The chip top last, so the lint pragma below - scoped to the top module's own text by
+     finding it and running to the end of the buffer - covers only the top and not the others'
+     own genuinely-unread bits (SEQ-ENC-008's don't-cares among them). *)
+  emit mac_circuit;
+  emit uart_tx_circuit;
+  emit circuit;
   (* The Tiny Tapeout top has fixed ports, some unused by a given wiring (e.g. [ena]).
      Silence unused-signal lint for that module only; design blocks stay fully linted. *)
   let verilog = Buffer.contents buffer in
