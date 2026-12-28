@@ -145,8 +145,9 @@ touches another role's lane is refused before review, so yours waits until that 
 and you have merged `main` in (PR #201), and one PR holding both roles' halves never lands (PR
 #300). If neither half passes CI without the other (new RTL ports the harnesses in `test/` must
 connect, an RTL fix that makes an `expect_fail` test pass), do not ask the other role to combine
-them. They land in stages, harness first: `agents/orchestrator.md` step 6. If your issue names no
-stage, push your own half as the `[blocked]` draft and say in the blocker that it needs staging.
+them. They land in stages, the verifier's half first: `agents/orchestrator.md` step 6. If your
+issue names no stage, push your own half as the `[blocked]` draft and say in the blocker that it
+needs staging.
 
 ## Working rules
 

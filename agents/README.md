@@ -290,7 +290,8 @@ The point of the separation: a failing property then tells the designer somethin
 spec**, not about the verifier's phrasing. When the two disagree, the disagreement is evidence
 that the spec is ambiguous — and the fix is a spec clarification, not a negotiation. This is
 why a change that touches both lanes needs **two issues**, one per role, for the same
-requirement IDs.
+requirement IDs, or three that merge in order when neither half passes CI without the other
+(`orchestrator.md` step 6).
 
 ## The spec agent has two doors
 
