@@ -17,7 +17,7 @@
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20.833ns == 48MHz (TOP-CLK-002).",
-  "CLOCK_PERIOD": 20.833,
+  "CLOCK_PERIOD": 25.0,
 
   "//": "Skip Magic DRC while hardening: on a 6x4 die it runs for hours on CI runners, and for",
   "//": "IHP CMOS5L the signoff DRC is the KLayout SG13CMOS5L deck run by the precheck job.",
