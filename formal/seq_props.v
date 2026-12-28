@@ -482,16 +482,12 @@ module seq_formal (
   // Covers: every property's trigger is reachable (non-vacuity).
   // ---------------------------------------------------------------------------
   always @(posedge clock) begin
-    if (past_valid && past_clear) begin
-      COVER_SEQ_RST_001_dirty_s0: cover (pc_s0_d != 5'd0);
-      COVER_SEQ_RST_004_dirty:    cover (pin_out_d != 14'd0 || pin_oe_d != 8'd0);
-      COVER_SEQ_RST_005_dirty:    cover (irq_flags_d != 8'h00);
-    end
     COVER_SEQ_EXE_004_dirty: cover (clear && stall_s0_d != 4'b0000);
 
     // past_valid3: the SEQ-RST-006 anchor has been released, so each witness below is a state
     // the design reached by executing, not one it powered up in.
     if (past_valid3 && past_clear) begin
+      COVER_SEQ_RST_001_dirty_s0: cover (pc_s0_d != 5'd0);
       COVER_SEQ_RST_001_dirty_s1: cover (pc_s1_d != 5'd0);
       COVER_SEQ_RST_001_dirty_s2: cover (pc_s2_d != 5'd0);
       COVER_SEQ_RST_001_dirty_s3: cover (pc_s3_d != 5'd0);
@@ -502,7 +498,10 @@ module seq_formal (
       COVER_SEQ_RST_002_dirty_s2: cover (stall_s2_dd[1]);
       COVER_SEQ_RST_002_dirty_s3: cover (stall_s3_dd[1]);
 
-      // SEQ-RST-004: one cover per assertion; the disjunction above witnesses only one of them.
+      COVER_SEQ_RST_005_dirty:    cover (irq_flags_d != 8'h00);
+
+      // SEQ-RST-004: one cover per assertion, since the disjunction witnesses only one of them.
+      COVER_SEQ_RST_004_dirty:    cover (pin_out_d != 14'd0 || pin_oe_d != 8'd0);
       COVER_SEQ_RST_004_dirty_pin_out: cover (pin_out_d != 14'd0);
       COVER_SEQ_RST_004_dirty_pin_oe:  cover (pin_oe_d != 8'd0);
     end
