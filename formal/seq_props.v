@@ -53,6 +53,10 @@ module seq_formal (
     input wire        tx_empty_s3,
     input wire        rx_full_s3
 );
+  // SEQ-REG-001, first Acceptance clause ("pc is 5 bits wide in the generated Verilog"):
+  // discharged by inspecting golem_seq_array's module header in src/golem.v (`output [4:0]
+  // pc_s0`..`pc_s3`), which these wires mirror. No assertion checks it, and Yosys only warns on
+  // a width mismatch. The other two Acceptance clauses are deferred to issue #305.
   wire [4:0] pc_s0, pc_s1, pc_s2, pc_s3;
   wire [3:0] stall_s0, stall_s1, stall_s2, stall_s3;
   wire tx_pop_s0, tx_pop_s1, tx_pop_s2, tx_pop_s3;
@@ -161,12 +165,16 @@ module seq_formal (
   // One-cycle-delayed copies of the signals SEQ-RST-001/004/005 pin at edge e+1, so a cover
   // can show each was dirty at edge e -- i.e. that the assertion below is not vacuously true
   // of a design that simply never sets these in the first place.
-  reg [4:0] pc_s0_d, pc_s1_d, pc_s2_d, pc_s3_d;
-  reg [13:0] pin_out_d;
-  reg [7:0] pin_oe_d;
-  reg [7:0] irq_flags_d;
-  reg [3:0] stall_s0_d;
-  reg tx_pop_s0_d, rx_push_s0_d, maccfg_we_s0_d;
+  // Initialised to 0 so that no dirty cover is discharged by a free power-up value of a shadow.
+  // The _dd copies of stall serve SEQ-RST-002: SEQ-EXE-004 has already zeroed stall at the
+  // clear edge itself, so an outstanding delay tick is visible one edge before it.
+  reg [4:0] pc_s0_d = 5'd0, pc_s1_d = 5'd0, pc_s2_d = 5'd0, pc_s3_d = 5'd0;
+  reg [13:0] pin_out_d = 14'd0;
+  reg [7:0] pin_oe_d = 8'd0;
+  reg [7:0] irq_flags_d = 8'd0;
+  reg [3:0] stall_s0_d = 4'd0, stall_s1_d = 4'd0, stall_s2_d = 4'd0, stall_s3_d = 4'd0;
+  reg [3:0] stall_s0_dd = 4'd0, stall_s1_dd = 4'd0, stall_s2_dd = 4'd0, stall_s3_dd = 4'd0;
+  reg tx_pop_s0_d = 1'b0, rx_push_s0_d = 1'b0, maccfg_we_s0_d = 1'b0;
   always @(posedge clock) begin
     pc_s0_d <= pc_s0;
     pc_s1_d <= pc_s1;
@@ -176,6 +184,13 @@ module seq_formal (
     pin_oe_d    <= pin_oe;
     irq_flags_d <= irq_flags;
     stall_s0_d  <= stall_s0;
+    stall_s1_d  <= stall_s1;
+    stall_s2_d  <= stall_s2;
+    stall_s3_d  <= stall_s3;
+    stall_s0_dd <= stall_s0_d;
+    stall_s1_dd <= stall_s1_d;
+    stall_s2_dd <= stall_s2_d;
+    stall_s3_dd <= stall_s3_d;
     tx_pop_s0_d    <= tx_pop_s0;
     rx_push_s0_d   <= rx_push_s0;
     maccfg_we_s0_d <= maccfg_we_s0;
@@ -311,6 +326,12 @@ module seq_formal (
       SEQ_EXE_004_clear_s2: assert (stall_s2 == 4'b0000);
       SEQ_EXE_004_clear_s3: assert (stall_s3 == 4'b0000);
     end
+    // SEQ-EXE-004, the run = 0 clause of the same sentence, also same-edge. Its srst = 1 clause
+    // is SEQ_RST_007_stall_sX below.
+    if (!run_s0) SEQ_EXE_004_run_s0: assert (stall_s0 == 4'b0000);
+    if (!run_s1) SEQ_EXE_004_run_s1: assert (stall_s1 == 4'b0000);
+    if (!run_s2) SEQ_EXE_004_run_s2: assert (stall_s2 == 4'b0000);
+    if (!run_s3) SEQ_EXE_004_run_s3: assert (stall_s3 == 4'b0000);
 
     // SEQ-RST-007: at every edge at which srst = 1 is sampled, each run's first edge included,
     // that sequencer applies nothing -- its stall = 4'b0000 and its tx_pop, rx_push and
@@ -467,6 +488,35 @@ module seq_formal (
       COVER_SEQ_RST_005_dirty:    cover (irq_flags_d != 8'h00);
     end
     COVER_SEQ_EXE_004_dirty: cover (clear && stall_s0_d != 4'b0000);
+
+    // past_valid3: the SEQ-RST-006 anchor has been released, so each witness below is a state
+    // the design reached by executing, not one it powered up in.
+    if (past_valid3 && past_clear) begin
+      COVER_SEQ_RST_001_dirty_s1: cover (pc_s1_d != 5'd0);
+      COVER_SEQ_RST_001_dirty_s2: cover (pc_s2_d != 5'd0);
+      COVER_SEQ_RST_001_dirty_s3: cover (pc_s3_d != 5'd0);
+
+      // SEQ-RST-002: a delay tick was outstanding one edge before the clear edge.
+      COVER_SEQ_RST_002_dirty_s0: cover (stall_s0_dd[1]);
+      COVER_SEQ_RST_002_dirty_s1: cover (stall_s1_dd[1]);
+      COVER_SEQ_RST_002_dirty_s2: cover (stall_s2_dd[1]);
+      COVER_SEQ_RST_002_dirty_s3: cover (stall_s3_dd[1]);
+
+      // SEQ-RST-004: one cover per assertion; the disjunction above witnesses only one of them.
+      COVER_SEQ_RST_004_dirty_pin_out: cover (pin_out_d != 14'd0);
+      COVER_SEQ_RST_004_dirty_pin_oe:  cover (pin_oe_d != 8'd0);
+    end
+
+    // SEQ-EXE-004, run = 0: a stall cause at the edge before, with clear and srst both 0 so that
+    // run alone is what zeroes it.
+    COVER_SEQ_EXE_004_run_dirty_s0:
+      cover (past_valid3 && !clear && !srst_s0 && !run_s0 && stall_s0_d != 4'b0000);
+    COVER_SEQ_EXE_004_run_dirty_s1:
+      cover (past_valid3 && !clear && !srst_s1 && !run_s1 && stall_s1_d != 4'b0000);
+    COVER_SEQ_EXE_004_run_dirty_s2:
+      cover (past_valid3 && !clear && !srst_s2 && !run_s2 && stall_s2_d != 4'b0000);
+    COVER_SEQ_EXE_004_run_dirty_s3:
+      cover (past_valid3 && !clear && !srst_s3 && !run_s3 && stall_s3_d != 4'b0000);
 
     // SEQ-RST-007: the run's first edge (srst_s0 this edge, not yet past_srst_s0) finds pc,
     // stall, tx_pop, rx_push and maccfg_we dirty from the edge before, so the window and the
