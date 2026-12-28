@@ -41,8 +41,9 @@ module top_formal (
     wire due = in_window || quiet;
 
     always @(posedge clk) begin
+        // The pins only. Release, and one `clear` for every block, are top_netlist.py's.
         if (in_window) begin
-            TOP_RST_001_every_block: assert ({uo_out, uio_out, uio_oe} == 24'd0);
+            TOP_RST_001_pins: assert ({uo_out, uio_out, uio_oe} == 24'd0);
         end
         if (due) begin
             TOP_RST_002_uio_oe: assert (uio_oe == 8'd0);
@@ -59,7 +60,7 @@ module top_formal (
 
     always @(posedge clk) begin
         COVER_TOP_RST_001_one_cycle_pulse:
-            cover (age >= 4 && rst_n_d == 3'b011 && $past(rst_n_d[0]));
+            cover (age >= 4 && rst_n_d == 3'b011 && $past(rst_n_d[2]));
         COVER_TOP_RST_002_window_after_drive: cover (in_window && driven_q);
         COVER_TOP_RST_005_quiet_released: cover (quiet && rst_n && age == 4'd15);
         COVER_TOP_RST_007_driven_before_reset: cover (age >= 1 && uo_out[7:4] != 4'd0 && uio_oe != 8'd0);

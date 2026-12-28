@@ -23,8 +23,8 @@ def check(ok, requirement, message):
 
 
 class Netlist:
-    def __init__(self, path):
-        module = json.loads(Path(path).read_text())["modules"][TOP]
+    def __init__(self, path, name=TOP):
+        module = json.loads(Path(path).read_text())["modules"][name]
         self.ports = module["ports"]
         self.cells = {n: c for n, c in module["cells"].items() if c["type"] != "$scopeinfo"}
         self.drivers = {}  # net bit -> (cell, port)
@@ -113,6 +113,9 @@ def check_synchronisers(net, synth):
                   f"{name} reaches {cell or 'an output port'}.{port} with no flip-flop D first")
         first_stage[name] = [cell for cell, port in readers if net.is_ff_d((cell, port))]
 
+    # The loop above is stricter than TOP-RST-006, on purpose: `clear` wired to a protocol pin's
+    # chain stages, which that requirement allows, is a gate in front of D here and fails.
+
     # TOP-SYN-002: exactly two flip-flops, with nothing between them, then the first reader.
     for name in ("ui_in[0]", "ui_in[1]", "ui_in[2]", "rst_n[0]"):
         check(len(first_stage[name]) == 1, "TOP-SYN-002", f"{name} has {len(first_stage[name])} chains")
@@ -136,6 +139,70 @@ def check_synchronisers(net, synth):
             for ff1 in ff1s:
                 check(any(map(net.is_ff_d, net.readers.get(net.pin(ff1, "Q"), []))),
                       "TOP-SYN-005", f"{name}: a cell sits between the two synchroniser stages")
+
+
+def rst_second_stage(net):
+    """(bit, ok): the Q of the second flip-flop behind rst_n."""
+    (bit,) = net.ports["rst_n"]["bits"]
+    for _ in range(2):
+        readers = net.readers.get(bit, [])
+        if len(readers) != 1 or not net.is_ff_d(readers[0]):
+            check(False, "TOP-RST-001/TOP-SYN-002", f"rst_n is not two flip-flops in a row: {readers}")
+            return bit, False
+        bit = net.pin(readers[0][0], "Q")
+    return bit, True
+
+
+def check_block_clears(hier_json):
+    """TOP-RST-001: one `clear`, the second rst_n stage inverted, drives every block at any depth."""
+    modules = json.loads(Path(hier_json).read_text())["modules"]
+    top = Netlist(hier_json)
+    stage, ok = rst_second_stage(top)
+    if not ok:
+        return
+    readers = top.readers.get(stage, [])
+    inverter = len(readers) == 1 and readers[0][0] is not None \
+        and top.cells[readers[0][0]]["type"] in ("$not", "$logic_not") and readers[0][1] == "A"
+    check(inverter, "TOP-RST-001", f"the second rst_n stage is read by {readers}, not by one inverter")
+    if not inverter:
+        return
+
+    def visit(net, path, clear):
+        for name, cell in net.cells.items():
+            kind = cell["type"]
+            if kind not in modules:
+                continue
+            got = cell["connections"].get("clear")
+            check(got == [clear], "TOP-RST-001",
+                  f"{path}{name} ({kind}): clear is {got}, not its parent's clear [{clear}]")
+            if "clear" in modules[kind]["ports"]:
+                (inner,) = modules[kind]["ports"]["clear"]["bits"]
+                visit(Netlist(hier_json, kind), f"{path}{name}.", inner)
+
+    visit(top, "", top.pin(readers[0][0], "Y"))
+
+
+def check_no_stored_reset(plain):
+    """TOP-RST-001, no second reset: no flip-flop stores a function of the synchronised rst_n alone."""
+    stage, ok = rst_second_stage(plain)
+    if not ok:
+        return
+    for ff in (c for c in plain.cells if plain.is_ff(c)):
+        seen, todo, from_reset, other = set(), [plain.pin(ff, "D")], False, False
+        while todo:
+            bit = todo.pop()
+            if bit == stage:
+                from_reset = True
+            elif not isinstance(bit, str) and bit not in seen:  # str: a constant
+                seen.add(bit)
+                driver = plain.drivers.get(bit)
+                if driver is None or plain.is_ff(driver[0]):
+                    other = True
+                else:
+                    cell = plain.cells[driver[0]]
+                    todo += [b for p, bits in cell["connections"].items()
+                             if cell["port_directions"][p] == "input" for b in bits]
+        check(other or not from_reset, "TOP-RST-001", f"{ff} stores a delayed copy of the reset")
 
 
 def check_registered_outputs(elab):
@@ -258,6 +325,8 @@ def main():
     check_synchronisers(plain, synth)
     check_registered_outputs(Netlist(elab_json))
     check_wiring(Netlist(hier_json))
+    check_block_clears(hier_json)
+    check_no_stored_reset(plain)
     check_ena(synth, Path(verilog).read_text())
     check_formal_jobs(Path(formal))
     for failure in FAILURES[:40]:
