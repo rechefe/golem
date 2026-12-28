@@ -5,6 +5,7 @@ elab.json   the generated Verilog after `proc; flatten`, nothing optimised (TOP-
 synth.json  after `synth -flatten`
 plain.json  synth.json after `dfflegalize` to plain D flip-flops, so an enable or a synchronous
             reset is a gate in front of D, as in a library with no such pin
+hier.json   the top module with its blocks left as instances (the TOP-PIN-* connections)
 """
 
 import json
@@ -160,6 +161,77 @@ def check_ena(synth, source):
               "ena appears outside the top module's port list and declaration")
 
 
+def check_wiring(hier):
+    """The TOP-PIN-* clauses about which block a pin is connected to."""
+    instances = {c["type"]: c["connections"] for c in hier.cells.values() if c["type"].startswith("golem_")}
+    hst, array = instances["golem_hst"], instances["golem_seq_array"]
+    port = {name: p["bits"] for name, p in hier.ports.items()}
+    inside = {name for name, c in hier.cells.items() if c["type"].startswith("golem_")}
+
+    def sources(bit):
+        """The top's input port bits behind `bit`, through the top's own gates and flip-flops."""
+        inputs = {b: f"{n}[{i}]" for n in ("ui_in", "uio_in") for i, b in enumerate(port[n])}
+        seen, todo, found = set(), [bit], set()
+        while todo:
+            bit = todo.pop()
+            if bit in seen:
+                continue
+            seen.add(bit)
+            if bit in inputs:
+                found.add(inputs[bit])
+            driver = hier.drivers.get(bit)
+            if driver and driver[0] not in inside:
+                cell = hier.cells[driver[0]]
+                todo += [b for p, bits in cell["connections"].items() if p != "CLK"
+                         and cell["port_directions"][p] == "input" for b in bits]
+        return found
+
+    def sinks(bit):
+        """The block inputs and top outputs that `bit` reaches through the top's own cells."""
+        seen, todo, found = set(), [bit], set()
+        while todo:
+            bit = todo.pop()
+            if bit in seen:
+                continue
+            seen.add(bit)
+            for cell, name in hier.readers.get(bit, []):
+                if cell is None:
+                    found.add(name)
+                elif cell in inside:
+                    found.add(f"{hier.cells[cell]['type']}.{name}")
+                else:
+                    c = hier.cells[cell]
+                    todo += [b for p, bits in c["connections"].items()
+                             if c["port_directions"][p] == "output" for b in bits]
+        return found
+
+    for pin, name in enumerate(("csn", "sck", "mosi")):
+        check(sources(hst[name][0]) == {f"ui_in[{pin}]"}, "TOP-PIN-002",
+              f"golem_hst.{name} comes from {sources(hst[name][0])}")
+        check(sinks(port["ui_in"][pin]) == {f"golem_hst.{name}"}, "TOP-PIN-002",
+              f"ui_in[{pin}] reaches {sinks(port['ui_in'][pin])}")
+    check(port["uo_out"][3] == hst["miso"][0], "TOP-PIN-002", "uo_out[3] is not golem_hst.miso")
+    check(port["uo_out"][0] == hst["attn"][0], "TOP-PIN-003", "uo_out[0] is not golem_hst.attn")
+    check(sinks(hst["attn"][0]) == {"uo_out"}, "TOP-PIN-003", f"attn reaches {sinks(hst['attn'][0])}")
+    check(sum(b == hst["attn"][0] for n in ("uo_out", "uio_out", "uio_oe") for b in port[n]) == 1,
+          "TOP-PIN-003", "attn is on several pins")
+
+    check(port["uio_out"] == array["pin_out"][:8], "TOP-PIN-004", "uio_out is not the pin array's")
+    check(port["uio_oe"] == array["pin_oe"], "TOP-PIN-004", "uio_oe is not the pin array's")
+    check([port["uo_out"][i] for i in (1, 2, 4, 5, 6, 7)] == array["pin_out"][8:], "TOP-PIN-006",
+          "uo_out[7:4],[2:1] are not pin array outputs 8..13")
+
+    # Input pin space: 0..7 = uio_in[0..7], 8..12 = ui_in[3..7] (SEQ-PIN-001).
+    pads = [f"uio_in[{i}]" for i in range(8)] + [f"ui_in[{i}]" for i in range(3, 8)]
+    for index, (pad, bit) in enumerate(zip(pads, array["prot_in"], strict=True)):
+        requirement = "TOP-PIN-004" if pad.startswith("uio") else "TOP-PIN-005"
+        check(sources(bit) == {pad}, f"{requirement}/TOP-SYN-003",
+              f"pin array input {index} comes from {sources(bit)}, not {pad}")
+        name, i = pad[:-1].split("[")
+        reached = sinks(port[name][int(i)])
+        check(reached == {"golem_seq_array.prot_in"}, requirement, f"{pad} reaches {reached}")
+
+
 def check_formal_jobs(formal):
     """TOP-CLK-001: every assertion in formal/ is in a `mode prove` job, with one clock."""
     jobs = sorted(formal.glob("*.sby")) + sorted(formal.glob("emet/generated/*.sby"))
@@ -180,11 +252,12 @@ def check_formal_jobs(formal):
 
 
 def main():
-    elab_json, synth_json, plain_json, verilog, formal = sys.argv[1:]
+    elab_json, synth_json, plain_json, hier_json, verilog, formal = sys.argv[1:]
     synth, plain = Netlist(synth_json), Netlist(plain_json)
     check_clocks(synth)
     check_synchronisers(plain, synth)
     check_registered_outputs(Netlist(elab_json))
+    check_wiring(Netlist(hier_json))
     check_ena(synth, Path(verilog).read_text())
     check_formal_jobs(Path(formal))
     for failure in FAILURES[:40]:

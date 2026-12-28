@@ -31,12 +31,16 @@ struct: proc
 struct: flatten
 struct: write_json elab.json
 struct: design -load source
+struct: proc
+struct: opt_clean
+struct: write_json hier.json
+struct: design -load source
 struct: synth -flatten -top tt_um_rechefe_golem
 struct: write_json synth.json
 struct: dfflegalize -cell $_DFF_P_ x
 struct: write_json plain.json
 # The suite's yosys wrapper sets PYTHONHOME, which another python3 cannot start under.
-struct: exec -expect-return 0 -- env -u PYTHONHOME -u PYTHONPATH python3 top_netlist.py elab.json synth.json plain.json golem.v ../..
+struct: exec -expect-return 0 -- env -u PYTHONHOME -u PYTHONPATH python3 top_netlist.py elab.json synth.json plain.json hier.json golem.v ../..
 
 [files]
 ../src/golem.v
