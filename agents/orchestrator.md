@@ -110,8 +110,8 @@ its `status:` label says, and never label, rewrite or close it.
      designer branch already holds the RTL, the PR body also shows a run on that `src/golem.v`,
      not committed, with **every check on**. A fix the harness cannot detect needs that run
      before (a) merges: if no branch holds the RTL yet, (b) is filed `status:ready` and runs first,
-     as far as its `[blocked]` draft. (b) `Role: designer`: the RTL. (c) `Role: verifier`: every check from (a)
-     on unconditionally, the switch removed.
+     as far as its `[blocked]` draft. (b) `Role: designer`: the RTL. (c) `Role: verifier`: every
+     check from (a) on unconditionally, the switch removed.
    New issues get `status:ready`; stages (b) and (c), that case aside, get `status:blocked`
    until their turn (step 3).
    **Review follow-ups**: for every PR merged since your last run (agent, owner or the spec
