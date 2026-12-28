@@ -1,7 +1,7 @@
 // Formal properties for golem_seq_array (spec/seq.md).
 // Black-box harness: no internal signal is read, and every assertion is named after the
 // requirement ID it checks. Every DUT port is connected except the outputs cfg_q_s0..s3 and
-// pin_cfg_q, which only SEQ-RST-003 needs (issue #NEXT).
+// pin_cfg_q, which only SEQ-RST-003 needs (issue #308).
 // Each sequencer also has a seq_stall_ref (below) for SEQ-EXE-004 and SEQ-REG-001.
 `default_nettype none
 
@@ -442,10 +442,8 @@ module seq_formal (
     // PC holds, a next-edge clause read against pc_sX_d the same way SEQ-EXE-002 reads it, so
     // it needs past_valid. This is decode-independent, like SEQ-ENC-001's domain check: it
     // holds whichever of the two causes set the bit, with no need to read src/idx/pol or which
-    // flag. SEQ-WAI-001 itself -- its own field decode (which bit pol/src/idx select) and
-    // timing (applied at the first tick edge the bit matches) -- is not checked by this PR at
-    // all; it stays with the cocotb comparison (test_seq_exe_006_rtl_matches_model_randomised),
-    // which drives real WAIT programs.
+    // flag. SEQ-WAI-001's blocking half -- which bit pol/src/idx select, and that the WAIT is
+    // applied once it matches -- is SEQ_EXE_004_cause's (seq_stall_ref, below).
     if (stall_s0[2]) begin
       SEQ_WAI_002_tx_pop_s0:   assert (!tx_pop_s0);
       SEQ_WAI_002_rx_push_s0:  assert (!rx_push_s0);
