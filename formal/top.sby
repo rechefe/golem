@@ -1,0 +1,44 @@
+# The integrated top level against spec/top.md (TOP-*), issue #248.
+#   struct: the netlist and generated-Verilog clauses, checked by top_netlist.py
+#   prove:  unbounded proof (PDR) of the reset values in top_props.v
+#   cover:  every COVER_* in top_props.v is reachable
+
+[tasks]
+struct
+prove
+cover
+
+[options]
+struct: mode prep
+prove: mode prove
+cover: mode cover
+cover: depth 30
+
+[engines]
+struct: none
+prove: abc pdr
+cover: smtbmc boolector
+
+[script]
+~struct: read -formal golem.v
+~struct: read -formal top_props.v
+~struct: prep -top top_formal
+
+struct: read_verilog golem.v
+struct: hierarchy -top tt_um_rechefe_golem
+struct: design -save source
+struct: proc
+struct: flatten
+struct: write_json elab.json
+struct: design -load source
+struct: synth -flatten -top tt_um_rechefe_golem
+struct: write_json synth.json
+struct: dfflegalize -cell $_DFF_P_ x
+struct: write_json plain.json
+# The suite's yosys wrapper sets PYTHONHOME, which another python3 cannot start under.
+struct: exec -expect-return 0 -- env -u PYTHONHOME -u PYTHONPATH python3 top_netlist.py elab.json synth.json plain.json golem.v ../..
+
+[files]
+../src/golem.v
+top_netlist.py
+top_props.v
