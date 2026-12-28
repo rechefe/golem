@@ -12,13 +12,15 @@
 # golem_seq_array, the module that carries pin_out/pin_oe/irq_flags, TOP-LAT-001's output
 # register included (spec/seq.md, Interface, second Note).
 #
-# The SEQ-* requirements not proven here are deferred, not unreachable: instr_sN, pc_sN,
-# stall_sN, the fifo/maccfg strobes, pin_out, pin_oe and irq_flags are all ports of this module.
-# Issue #305 carries them (the SEQ-JMP-005 macflag row is issue #256). The real limits are
-# narrower: the values of state with no port (X, Y, OSR, ISR, osc, isc, the configuration
-# registers and the synchroniser chains), which the cocotb SEQ-EXE-006 comparison against
-# test/seq_model.py checks, and structural claims about the elaborated graph (SEQ-REG-002's
-# width, SEQ-IN-003, SEQ-PIN-013), handed to the designer as issue #231.
+# Most SEQ-* requirements and clauses not proven here are deferred, not unreachable: instr_sN,
+# pc_sN, stall_sN, the fifo/maccfg strobes, pin_out, pin_oe, irq_flags, cfg_q_sN and pin_cfg_q
+# (SEQ-RST-003) are all ports of this module. Issue #305 carries them (the SEQ-JMP-005 macflag
+# row is issue #256). The limits are: the MAC connection (SEQ-MAC-001 to -006, SEQ-IRQ-004's
+# irq_set), whose ports this module does not have yet (issue #296 adds them, issue #297 carries
+# the checks); the values of state with no port (X, Y, OSR, ISR, osc, isc and the synchroniser
+# chains), which the cocotb SEQ-EXE-006 comparison against test/seq_model.py checks; and
+# structural claims about the elaborated graph (SEQ-REG-002's width, SEQ-IN-003, SEQ-PIN-013),
+# handed to the designer as issue #231.
 [tasks]
 prove
 cover

@@ -1,6 +1,7 @@
 // Formal properties for golem_seq_array (spec/seq.md).
-// Black-box harness: every port of the DUT is mirrored as a harness input or output, no
-// internal signal is read, and every assertion is named after the requirement ID it checks.
+// Black-box harness: no internal signal is read, and every assertion is named after the
+// requirement ID it checks. Every DUT port is connected except the outputs cfg_q_s0..s3 and
+// pin_cfg_q, which only SEQ-RST-003 needs (issue #305).
 `default_nettype none
 
 module seq_formal (
@@ -506,21 +507,21 @@ module seq_formal (
       COVER_SEQ_RST_004_dirty_pin_oe:  cover (pin_oe_d != 8'd0);
     end
 
-    // SEQ-EXE-004, run = 0: a stall cause at the edge before, with clear and srst both 0 so that
-    // run alone is what zeroes it.
+    // SEQ-EXE-004, run = 0: a stall cause at the edge before, then tick_en = 0 (so stall[0]
+    // would be owed) with clear and srst both 0, so that run alone is what zeroes it.
     COVER_SEQ_EXE_004_run_dirty_s0:
-      cover (past_valid3 && !clear && !srst_s0 && !run_s0 && stall_s0_d != 4'b0000);
+      cover (past_valid3 && !clear && !srst_s0 && !run_s0 && !tick_en_s0 && stall_s0_d != 4'b0000);
     COVER_SEQ_EXE_004_run_dirty_s1:
-      cover (past_valid3 && !clear && !srst_s1 && !run_s1 && stall_s1_d != 4'b0000);
+      cover (past_valid3 && !clear && !srst_s1 && !run_s1 && !tick_en_s1 && stall_s1_d != 4'b0000);
     COVER_SEQ_EXE_004_run_dirty_s2:
-      cover (past_valid3 && !clear && !srst_s2 && !run_s2 && stall_s2_d != 4'b0000);
+      cover (past_valid3 && !clear && !srst_s2 && !run_s2 && !tick_en_s2 && stall_s2_d != 4'b0000);
     COVER_SEQ_EXE_004_run_dirty_s3:
-      cover (past_valid3 && !clear && !srst_s3 && !run_s3 && stall_s3_d != 4'b0000);
+      cover (past_valid3 && !clear && !srst_s3 && !run_s3 && !tick_en_s3 && stall_s3_d != 4'b0000);
 
     // SEQ-RST-007: the run's first edge (srst_s0 this edge, not yet past_srst_s0) finds pc,
     // stall, tx_pop, rx_push and maccfg_we dirty from the edge before, so the window and the
     // same-edge clause both clamp a value that was not already at rest.
-    if (past_valid && past_srst_s0) COVER_SEQ_RST_007_pc_dirty_s0: cover (pc_s0_d != 5'd0);
+    if (past_valid3 && past_srst_s0) COVER_SEQ_RST_007_pc_dirty_s0: cover (pc_s0_d != 5'd0);
     COVER_SEQ_RST_007_stall_dirty_s0: cover (srst_s0 && stall_s0_d != 4'b0000);
     COVER_SEQ_RST_007_fifo_dirty_s0:  cover (srst_s0 &&
       (tx_pop_s0_d || rx_push_s0_d || maccfg_we_s0_d));
