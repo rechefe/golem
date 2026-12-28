@@ -380,7 +380,7 @@ run on Sonnet and escalate to Opus on their third attempt. A harness run is disp
 CI is paced too. `ci` runs on every pull request that is not a draft — the blocked protocol
 leans on that, and all three role files tell an agent so — and on `main`, but `gds` — hardening plus
 precheck, several hours on the 8x4 die — runs on `main`, nightly, and on manual
-`workflow_dispatch`, and **not on pull requests at all**: an hour of latency in every rework
+`workflow_dispatch`, and **not on pull requests at all**: hours of latency in every rework
 round is the largest tax the loop can carry, and area and timing are properties of `main`
 rather than of one PR. It must therefore not be a required status check.
 

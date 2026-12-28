@@ -2,7 +2,7 @@
 
 Golem is our entry to the [Jane Street protocol emulator ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/):
 a reprogrammable protocol-emulator ASIC on IHP 130nm CMOS5L via Tiny Tapeout, 8x4 tiles
-(1289 x 711 um). Submission deadline: **2027-01-18**.
+(1724 x 711 um). Submission deadline: **2027-01-18**.
 
 This file records decisions. Agents treat it as settled; changing it is the owner's call.
 
