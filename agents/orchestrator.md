@@ -52,7 +52,10 @@ its `status:` label says, and never label, rewrite or close it.
    worth doing, if no milestone needs it. A new issue starts with a fresh attempt counter.
 3. **Blocked**: a `status:blocked` issue is one an agent judged impossible as written, with
    its reason in a comment and a draft PR holding whatever it could finish. It is not a
-   failure and has spent no attempt. Read the reason and take exactly one of:
+   failure and has spent no attempt. (Exception: stage (b) or (c) of a staged landing, step 6,
+   only waits its turn and may have neither. Leave it until the stage before has merged and any
+   condition a `Decision:` on it adds holds; then swap it to `status:ready` and mark its draft
+   PR, if it has one, ready as below.) Read the reason and take exactly one of:
    - the blocker is a missing prerequisite → file the issue that supplies it (`Role:` line,
      `status:ready`), link it, and leave this one blocked;
    - the blocker is the issue's own text → rewrite the issue so it is achievable, swap
@@ -95,8 +98,22 @@ its `status:` label says, and never label, rewrite or close it.
    missing issues, each starting with a `Role:` line and naming its requirement IDs:
    - a spec requirement a milestone needs but `spec/` lacks → one `Role: spec` issue;
    - a spec block with requirements not yet built → a `Role: designer` issue **and** a
-     separate `Role: verifier` issue for the same IDs, so the two work independently.
-   New issues get `status:ready`.
+     separate `Role: verifier` issue for the same IDs, so the two work independently;
+   - an RTL change that cannot pass CI without a change in `test/` or `formal/`, nor that change
+     without the RTL (new ports the harnesses must connect, a fix that makes an `expect_fail`
+     test pass), planned here or reported by a blocked issue (step 3) → three issues, each naming
+     its stage, merged in this order. Two issues that wait for each other deadlock, and the lane
+     gate refuses one PR with both halves (#296, #297).
+     (a) `Role: verifier`: the harness passes on `main`'s netlist, where only a check that netlist
+     cannot meet may be off, named under `## Weakened properties`. It turns those checks on by
+     itself when `src/golem.v` has the new RTL (its ports, say), so (b)'s own CI runs them. If a
+     designer branch already holds the RTL, the PR body also shows a run on that `src/golem.v`,
+     not committed, with **every check on**. A fix the harness cannot detect needs that run
+     before (a) merges: if no branch holds the RTL yet, (b) is filed `status:ready` and runs first,
+     as far as its `[blocked]` draft. (b) `Role: designer`: the RTL. (c) `Role: verifier`: every
+     check from (a) on unconditionally, the switch removed.
+   New issues get `status:ready`; stages (b) and (c), that case aside, get `status:blocked`
+   until their turn (step 3).
    **Review follow-ups**: for every PR merged since your last run (agent, owner or the spec
    batch), read the reviewer's last comment on it that has a `## Follow-ups` section (not the
    merge job's "merged" note), which repeats every follow-up of earlier rounds that still holds. Each line under `## Follow-ups` names
