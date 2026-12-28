@@ -15,10 +15,6 @@ CLOCK_NS = 20
 
 CSN = 1 << 0  # ui_in[0], TOP-PIN-002
 SCK = 1 << 1  # ui_in[1]
-# TOP-RST-007's pins uo_out[7:4] and uo_out[2], plus MISO uo_out[3] (TOP-RST-005). uo_out[1] is
-# also TOP-RST-007's and uo_out[0] is TOP-RST-004's: neither is checked here (issue #248).
-UO_LOW_MASK = 0xFC
-
 # TOP-RST-001: a pad value of cycle c reaches `clear` in cycle c+2, which edge c+3 samples, so the
 # reset values are due from cycle c+3 (TOP-RST-002).
 RESET_LATENCY = 3
@@ -28,9 +24,9 @@ def check_reset_values(dut, where):
     for name in ("uio_oe", "uio_out"):
         value = getattr(dut, name).value
         assert value.is_resolvable and int(value) == 0, f"{name} = {value}, {where}"
-    bits = str(dut.uo_out.value)  # MSB first
-    low = "".join(bits[7 - i] for i in range(8) if UO_LOW_MASK >> i & 1)
-    assert set(low) == {"0"}, f"uo_out = {bits}, {where}"
+    # TOP-RST-004 (ATTN), TOP-RST-005 (MISO), TOP-RST-007 (the rest)
+    bits = str(dut.uo_out.value)
+    assert set(bits) == {"0"}, f"uo_out = {bits}, {where}"
 
 
 def drive_random(dut, rng):
@@ -65,8 +61,8 @@ async def reset_and_check(dut, rng, low_cycles, run_cycles):
 
 @cocotb.test()
 async def test_top_rst_002_003_zero_after_reset(dut):
-    """TOP-RST-002, TOP-RST-003 (and TOP-RST-005, TOP-RST-007 on uo_out[7:2]): from the first
-    edge the reset values are due, through reset and long after it."""
+    """TOP-RST-002, TOP-RST-003, TOP-RST-004, TOP-RST-005, TOP-RST-007: from the first edge the
+    reset values are due, through reset and long after it."""
     rng = random.Random(246)
     await start(dut, rng)
     await reset_and_check(dut, rng, low_cycles=10, run_cycles=5000)
