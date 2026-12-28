@@ -95,8 +95,19 @@ its `status:` label says, and never label, rewrite or close it.
    missing issues, each starting with a `Role:` line and naming its requirement IDs:
    - a spec requirement a milestone needs but `spec/` lacks → one `Role: spec` issue;
    - a spec block with requirements not yet built → a `Role: designer` issue **and** a
-     separate `Role: verifier` issue for the same IDs, so the two work independently.
-   New issues get `status:ready`.
+     separate `Role: verifier` issue for the same IDs, so the two work independently;
+   - an RTL change that cannot pass CI without a change in `test/` or `formal/`, nor that change
+     without the RTL (new ports the harnesses must connect, a fix that makes an `expect_fail`
+     test pass), planned here or reported by a blocked issue (step 3) → three issues, each naming
+     its stage, merged in this order. Two issues that wait for each other deadlock, and the lane
+     gate refuses one PR with both halves (#296, #297).
+     (a) `Role: verifier`: the harness passes on `main`'s netlist and, if a designer branch
+     already holds the new RTL, on that `src/golem.v` too, taken from the branch and not
+     committed. Only a check that `main`'s netlist cannot meet may be off, and the PR names it
+     under `## Weakened properties`. (b) `Role: designer`: the RTL. (c) `Role: verifier`: every
+     check from (a) back on, unconditionally.
+   New issues get `status:ready`; stages (b) and (c) get `status:blocked` until the stage before
+   has merged.
    **Review follow-ups**: for every PR merged since your last run (agent, owner or the spec
    batch), read the reviewer's last comment on it that has a `## Follow-ups` section (not the
    merge job's "merged" note), which repeats every follow-up of earlier rounds that still holds. Each line under `## Follow-ups` names

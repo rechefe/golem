@@ -140,6 +140,14 @@ prerequisite that has reached no other branch. Then cut `<role>/<issue>-<slug>` 
 carries the other PR's work as well as yours, so the body says which requirement IDs this round
 touched and which it carries over.
 
+When that head is another role's, this works only if its PR can merge before yours: a diff that
+touches another role's lane is refused before review, so yours waits until that PR has merged
+and you have merged `main` in (PR #201), and one PR holding both roles' halves never lands (PR
+#300). If neither half passes CI without the other (new RTL ports the harnesses in `test/` must
+connect, an RTL fix that makes an `expect_fail` test pass), do not ask the other role to combine
+them. They land in stages, harness first: `agents/orchestrator.md` step 6. If your issue names no
+stage, push your own half as the `[blocked]` draft and say in the blocker that it needs staging.
+
 ## Working rules
 
 <!-- owner:begin -->
