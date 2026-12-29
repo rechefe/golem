@@ -7,9 +7,7 @@ competition, built for Tiny Tapeout on IHP 130 nm CMOS5L. Repository:
 The normative behaviour is in `spec/`; this file summarises it. Requirement IDs (`SEQ-ENC-002`)
 are the spec's own; `#n` is an issue or PR in the repository.
 
-> TODO(owner): tile count. `info.yaml` and `PLAN.md` on this branch say 6x4 tiles; the local
-> branch `owner/gds-8x4` changes `info.yaml` to 8x4 "as the competition rules require". State
-> the final allocation here and in `PLAN.md`.
+The die is 8x4 Tiny Tapeout tiles, 1724 x 711 um, clocked at 48 MHz.
 
 ## 1. Summary
 
@@ -42,10 +40,10 @@ Each program is assembled, loaded over the host SPI link as a host would load it
 checked against an independent far-end model on the pins. The tests use only the top-level
 ports, so they also run on the gate-level netlist (`GATES=yes`).
 
-> TODO(owner): gate-level and GDS status. The `gds` workflow (`.github/workflows/gds.yaml`)
-> hardens `main`, runs the Tiny Tapeout precheck and runs the cocotb suite, `test_programs.py`
-> included, on the gate-level netlist. Record the run ID and result for the submitted commit;
-> this draft could not check them offline.
+The `gds` workflow (`.github/workflows/gds.yaml`) hardens the design, runs the Tiny Tapeout
+precheck and runs the whole cocotb suite, `test_programs.py` included, on the gate-level
+netlist. On 8x4 at 48 MHz all 17 gate-level tests pass and precheck passes (gds run
+52476049207, `main` plus the #316 fix, 2026-12-29).
 
 ## 2. Architecture
 
@@ -493,9 +491,11 @@ This build, as of 2026-12-28 (`main` at #306):
 - **Uncited outside the MAC block:** `PMM-PAR-005` (a rule on programs), `TOP-CLK-002` (timing
   closure) and `TOP-LAT-004` (pad round trip).
 - **No read-back** of `PC`, instruction memory or write-only registers, and no FIFO flush.
-- **Clock target:** 48 MHz target (see `src/config.json`).
+- **Clock:** 48 MHz (`src/config.json`, `TOP-CLK-002`).
 
-> TODO(owner): timing closure at 48 MHz, area and utilisation from the submitted GDS run.
+Timing closes at 48 MHz (20.833 ns) on the 8x4 die, at about 46% placement utilisation
+(gds run 52368006359). On the earlier 6x4 die the integrated chip missed setup by about
+0.15 ns, which is why the die moved to 8x4, the competition's allocation.
 
 ## 9. Repository map
 
