@@ -175,6 +175,48 @@ module seq_ref_formal (
         (m_irq_clr[7:0] | m_irq_clr[15:8] | m_irq_clr[23:16] | m_irq_clr[31:24])));
   end
 
+  // Named checks on the shared state: what was written at an edge, read at the next.
+  wire [ 7:0] m_any_clr =
+      m_irq_clr[7:0] | m_irq_clr[15:8] | m_irq_clr[23:16] | m_irq_clr[31:24];
+  reg [7:0] p_set = 8'd0, p_clr = 8'd0, p_host = 8'd0;
+  reg p_conflict = 1'b0, p_nopin = 1'b0, p_oinv = 1'b0, p_outonly = 1'b0;
+  // Two writers of one existing pin that disagree (SEQ-PIN-006).
+  reg conflict;
+  integer a, b;
+  always @(*) begin
+    conflict = 1'b0;
+    for (a = 0; a < 4; a = a + 1)
+      for (b = a + 1; b < 4; b = b + 1)
+        conflict = conflict ||
+            |(m_val_we[16*a+:14] & m_val_we[16*b+:14] & (m_val[16*a+:14] ^ m_val[16*b+:14])) ||
+            |(m_dir_we[16*a+:8] & m_dir_we[16*b+:8] & (m_dir[16*a+:8] ^ m_dir[16*b+:8]));
+  end
+  always @(posedge clock) begin
+    p_set <= clear ? 8'd0 : m_any_set;
+    p_clr <= clear ? 8'd0 : m_any_clr;
+    p_host <= clear ? 8'd0 : irq_host_clr;
+    p_conflict <= conflict && !clear;
+    p_nopin <= |(wv[15:14] | wd[15:14]) && !clear;
+    p_oinv <= |m_pin_cfg_q[21:8] && !clear;
+    p_outonly <= |wd[13:8] && !clear;
+    if (past_valid) begin
+      // Set beats every clear; a clear with no set leaves 0.
+      SEQ_IRQ_002_bits: assert ((irq_flags & p_clr & ~p_set) == 8'd0);
+      SEQ_IRQ_004_host_clear: assert ((irq_flags & p_host & ~p_set) == 8'd0);
+      SEQ_IRQ_004_set_wins: assert ((~irq_flags & p_set & p_host) == 8'd0);
+      SEQ_IRQ_005_set_wins: assert ((~irq_flags & p_set & p_clr) == 8'd0);
+      if (p_conflict) SEQ_PIN_006: assert (pin_out == m_pin_out && pin_oe == m_pin_oe);
+      if (p_nopin) SEQ_PIN_001: assert (pin_out == m_pin_out && pin_oe == m_pin_oe);
+      if (p_oinv) SEQ_PIN_008: assert (pin_out == m_pin_out);
+      if (p_outonly) SEQ_PIN_014: assert (pin_out == m_pin_out && pin_oe == m_pin_oe);
+      // No other driver of the pins exists, a trace output included.
+      SEQ_PIN_015: assert (pin_out == m_pin_out && pin_oe == m_pin_oe);
+    end
+    COVER_SEQ_IRQ_002_bits: cover (past_valid && |(p_clr & ~p_set));
+    COVER_SEQ_PIN_006: cover (p_conflict);
+    COVER_SEQ_PIN_015: cover (past_valid && pin_out != 14'd0);
+  end
+
   genvar s;
   generate
     for (s = 0; s < 4; s = s + 1) begin : seq
@@ -189,7 +231,7 @@ module seq_ref_formal (
       wire m_tx_pop, m_rx_push, m_maccfg_we;
       wire tick_edge, applied, first_tick, delay_tick, reserved, autopull_now, autopush_due,
           autopush_now, wait_blocked, fifo_blocked, side_write, dst_write, osre, taken,
-          pull_runs, push_runs, skipped;
+          pull_runs, push_runs, skipped, side_over_dst;
 
       seq_ref_core core (
           .clock(clock), .clear(clear), .srst(srst[s]), .run(run[s]), .tick_en(tick_en[s]),
@@ -204,6 +246,7 @@ module seq_ref_formal (
           .delay_tick(delay_tick), .reserved(reserved), .autopull_now(autopull_now),
           .autopush_due(autopush_due), .autopush_now(autopush_now), .wait_blocked(wait_blocked),
           .fifo_blocked(fifo_blocked), .side_write(side_write), .dst_write(dst_write), .osre(osre),
+          .side_over_dst(side_over_dst),
           .taken(taken), .pull_runs(pull_runs), .push_runs(push_runs), .skipped(skipped),
           .x_q(x), .y_q(y), .osc_q(osc), .isc_q(isc)
       );
@@ -214,10 +257,18 @@ module seq_ref_formal (
           (opcode == 3'd0 && f75 == 3'd7 && ins[10:8] == 3'd7);
       wire reads_pin = (opcode == 3'd1 && ins[6:5] == 2'd0) || (opcode == 3'd0 && f75 == 3'd6) ||
           (opcode == 3'd2 && f75 == 3'd0) || (opcode == 3'd5 && ins[2:0] == 3'd0);
-      always @(*) begin
-        assume (!reads_mac7);
-        if (past_clear || past_clear2) assume (!reads_pin);
-      end
+      always @(*)
+        if (!clear && !srst[s] && run[s] && tick_en[s]) begin
+          assume (!reads_mac7);
+          if (past_clear || past_clear2) assume (!reads_pin);
+        end
+
+      // The one pin JMP pin and WAIT pin read; indices 13 to 15 are no pin.
+      wire jmp_pin = opcode == 3'd0 && f75 == 3'd6;
+      wire wait_pin = opcode == 3'd1 && ins[6:5] == 2'd0 && ins[3:0] < 4'd13;
+      wire [3:0] one_pin = jmp_pin ? {1'b0, ins[10:8]} : ins[3:0];
+      wire one_inverted = (jmp_pin || wait_pin) && ((m_pin_cfg_q[34:22] >> one_pin) & 13'd1) != 13'd0;
+      wire one_shallow = (jmp_pin || wait_pin) && ((m_pin_cfg_q[47:35] >> one_pin) & 13'd1) != 13'd0;
 
       wire comb_ok = stall[4*s+:4] == m_stall && tx_pop[s] == m_tx_pop &&
           rx_push[s] == m_rx_push && (!m_rx_push || rx_data[32*s+:32] == m_rx_data) &&
@@ -263,7 +314,13 @@ module seq_ref_formal (
       `REQ(SEQ_ENC_007_field, applied && reserved && m_cfg_q[30:29] != 2'b11)
       `REQ(SEQ_ENC_007_width, applied && m_cfg_q[30:29] == 2'b11 && opcode == 3'd3)
       `REQ(SEQ_ENC_008, applied && opcode == 3'd4 && ins[4:0] != 5'd0)
+      `REQ(SEQ_EXE_002_wrap, applied && opcode != 3'd0 && pc[5*s+:5] == 5'd31)
+      `REQ(SEQ_ENC_007_jmp, applied && m_cfg_q[30:29] == 2'b11 && opcode == 3'd0)
+      `REQ(SEQ_ENC_007_unblocked, applied && m_cfg_q[30:29] == 2'b11 &&
+          (opcode == 3'd1 || opcode == 3'd6 || (opcode == 3'd4 && rx_full[s] && tx_empty[s])))
       // SEQ-REG-*
+      `REQ(SEQ_REG_002,
+          dst_write && opcode == 3'd5 && (ins[2:0] == 3'd1 || ins[2:0] == 3'd2))
       `REQ(SEQ_REG_003, applied && !reserved && opcode == 3'd3 && osc != 6'd32 && osc != 6'd0)
       `REQ(SEQ_REG_004, applied && !reserved && opcode == 3'd2 && isc != 6'd0)
       `REQ(SEQ_REG_005, autopull_now)
@@ -292,6 +349,7 @@ module seq_ref_formal (
       `REQ(SEQ_IN_002_x, applied && !reserved && opcode == 3'd2 && f75 == 3'd1)
       `REQ(SEQ_IN_002_y, applied && !reserved && opcode == 3'd2 && f75 == 3'd2)
       `REQ(SEQ_IN_002_null, applied && !reserved && opcode == 3'd2 && f75 == 3'd3)
+      `REQ(SEQ_IN_003, applied && !reserved && reads_pin)
       // SEQ-OUT-*, SEQ-SET-001
       `REQ(SEQ_OUT_001, applied && !reserved && opcode == 3'd3 && m_cfg_q[32])
       `REQ(SEQ_OUT_002, applied && !reserved && opcode == 3'd3 && !m_cfg_q[44] && osre)
@@ -327,14 +385,20 @@ module seq_ref_formal (
       `REQ(SEQ_IRQ_003_first, first_tick && !reserved && opcode == 3'd6 && !ins[7] && ins[6])
       `REQ(SEQ_IRQ_003_release, applied && !reserved && opcode == 3'd6 && !ins[7] && ins[6])
       // SEQ-PIN-*
-      `REQ(SEQ_PIN_002, dst_write && m_cfg_q[3:0] > 4'd13 && m_cfg_q[7:4] > 4'd4)
+      `REQ(SEQ_PIN_002_out_wrap, dst_write && opcode != 3'd7 &&
+          {1'b0, m_cfg_q[3:0]} + {1'b0, m_cfg_q[7:4]} > 5'd16)
+      `REQ(SEQ_PIN_002_set_wrap, dst_write && opcode == 3'd7 &&
+          {1'b0, m_cfg_q[11:8]} + {1'b0, m_cfg_q[15:12]} > 5'd16)
+      `REQ(SEQ_PIN_002_width0,
+          applied && opcode == 3'd7 && f75[2:1] == 2'd0 && m_cfg_q[15:12] == 4'd0)
       `REQ(SEQ_PIN_003, applied && !reserved && opcode == 3'd2 && f75 == 3'd0 &&
           m_cfg_q[19:16] != 4'd0 && m_cfg_q[23:20] != 4'd0)
       `REQ(SEQ_PIN_004, side_write)
-      `REQ(SEQ_PIN_005, side_write && dst_write &&
-          |(m_val_we[16*s+:16] & m_dir_we[16*s+:16]) == 1'b0)
-      `REQ(SEQ_PIN_009, applied && opcode == 3'd0 && f75 == 3'd6 && |m_pin_cfg_q[34:22])
-      `REQ(SEQ_PIN_010, applied && opcode == 3'd0 && f75 == 3'd6 && |m_pin_cfg_q[47:35])
+      `REQ(SEQ_PIN_005, side_over_dst)
+      `REQ(SEQ_PIN_009_one, applied && one_inverted)
+      `REQ(SEQ_PIN_009_group, applied && opcode == 3'd2 && f75 == 3'd0 && |m_pin_cfg_q[34:22])
+      `REQ(SEQ_PIN_010_one, applied && one_shallow)
+      `REQ(SEQ_PIN_010_group, applied && opcode == 3'd2 && f75 == 3'd0 && |m_pin_cfg_q[47:35])
       `REQ(SEQ_PIN_011, applied && reads_pin && m_pin_cfg_q[47:35] != p_pin_cfg[47:35])
       `REQ(SEQ_PIN_013, dst_write && opcode == 3'd5 && f75 == 3'd0 && ins[2:0] == 3'd0)
 `undef REQ
@@ -351,7 +415,10 @@ module seq_ref_formal (
           SEQ_RST_007_strobes: assert (
               stall[4*s+:4] == 4'd0 && !tx_pop[s] && !rx_push[s] && !maccfg_we[s]);
         if (p_srst && !p_cfg_we) SEQ_RST_007_cfg: assert (cfg_q[46*s+:46] == p_cfg_q);
+        // The window's last edge: no delay tick is outstanding there.
+        if (p_srst && !srst[s] && !clear) SEQ_RST_007_no_delay: assert (!stall[4*s+1]);
         COVER_SEQ_RST_007_cfg: cover (p_srst && !p_cfg_we && cfg_q[46*s+:46] != 46'd0);
+        COVER_SEQ_RST_007_no_delay: cover (p_srst && !srst[s] && !clear && run[s] && tick_en[s]);
       end
 
       // SEQ-RST-001/002/003 hold clauses: since the last clear edge. Ports alone.

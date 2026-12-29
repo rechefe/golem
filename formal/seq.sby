@@ -18,15 +18,10 @@
 # have no port until issue #296, and a WAIT on a pin in the first two edges after clear is
 # unconstrained (TOP-RST-006).
 #
-# Most SEQ-* requirements and clauses not proven here are deferred, not unreachable: instr_sN,
-# pc_sN, stall_sN, the fifo/maccfg strobes, pin_out, pin_oe, irq_flags, cfg_q_sN and pin_cfg_q
-# (SEQ-RST-003) are all ports of this module. Issue #308 carries them (the SEQ-JMP-005 macflag
-# row is issue #256). The other limits are: the MAC connection (SEQ-MAC-001 to -006, SEQ-IRQ-004's
-# irq_set), whose ports this module does not have yet (issue #296 adds them, issue #297 carries
-# the checks); the values of state with no port (X, Y, OSR, ISR, osc, isc and the synchroniser
-# chains), which the cocotb SEQ-EXE-006 comparison against test/seq_model.py checks; and
-# structural claims about the elaborated graph (SEQ-REG-002's width, SEQ-IN-003, SEQ-PIN-013),
-# handed to the designer as issue #231.
+# The other SEQ-* requirements are proven by seq_ref.sby, against a reference model. What neither
+# job checks: the MAC connection (SEQ-MAC-001 to -006, SEQ-IRQ-004's irq_set), whose ports this
+# module does not have yet (issue #296 adds them, issue #297 carries the checks), and structural
+# claims about the elaborated graph (issue #231).
 [tasks]
 prove
 cover

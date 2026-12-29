@@ -53,6 +53,7 @@ module seq_ref_core (
     output wire        fifo_blocked,
     output wire        side_write,
     output wire        dst_write,
+    output wire        side_over_dst,
     output wire        osre,
     output wire        taken,
     output wire        pull_runs,
@@ -289,6 +290,9 @@ module seq_ref_core (
   assign dir_we = sd | (dst_pindirs ? dst_mask : 16'd0);
   assign val = (side_data & sv) | (dst_data & ~sv);
   assign dir = (side_data & sd) | (dst_data & ~sd);
+  // A side-set bit that displaces a different destination bit on the same pin.
+  assign side_over_dst = |(sv & (dst_pins ? dst_mask : 16'd0) & (side_data ^ dst_data)) ||
+      |(sd & (dst_pindirs ? dst_mask : 16'd0) & (side_data ^ dst_data));
 
   // SEQ-IRQ-002/003.
   wire [7:0] irq_bit = 8'd1 << instr[5:3];
