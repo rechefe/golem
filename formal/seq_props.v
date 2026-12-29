@@ -1,7 +1,7 @@
 // Formal properties for golem_seq_array (spec/seq.md).
 // Black-box harness: no internal signal is read, and every assertion is named after the
 // requirement ID it checks. Every DUT port is connected except the outputs cfg_q_s0..s3 and
-// pin_cfg_q, which only SEQ-RST-003 needs (issue #308).
+// pin_cfg_q, which only SEQ-RST-003 needs: seq_ref_props.v connects and checks them.
 // Each sequencer also has a seq_stall_ref (below) for SEQ-EXE-004 and SEQ-REG-001.
 `default_nettype none
 
