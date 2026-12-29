@@ -373,11 +373,12 @@ lets a read transfer that ends after byte index 0 pop a word it did not deliver 
 **Statement**: where sequencer `s` presents a blocking `PULL` (`SEQ-FIO-003`) or an `OUT` that
 `SEQ-OUT-004` blocks, and that instruction is blocked at a tick edge because `tx_empty[s]` = 1
 there and stays blocked at every tick edge up to a write edge `e` of that TX FIFO, that write edge
-releases it: the instruction is applied at the **first tick edge at or after edge `e+1`**, and at no
-earlier edge. Edge `e+1` is the earliest edge at which `tx_empty[s]` = 0 (`FIF-TXQ-002`) and the
-word is on `tx_data[s]` (`FIF-TXQ-003`), and `SEQ-EXE-001` applies the instruction at the first tick
-edge at which it is not blocked — so with `tick_en` = 1 at edge `e+1` it is applied there, one edge
-after the word arrived and not later.
+releases it: the instruction is applied at the **first tick edge at or after edge `e+1`** at which no
+autopush blocks it (`SEQ-REG-006`), and at no earlier edge. Edge `e+1` is the earliest edge at which
+`tx_empty[s]` = 0 (`FIF-TXQ-002`) and the word is on `tx_data[s]` (`FIF-TXQ-003`), and
+`SEQ-EXE-001` applies the instruction at the first tick edge at which it is not blocked — so with
+`tick_en` = 1 and no such autopush at edge `e+1` it is applied there, one edge after the word
+arrived and not later.
 
 **Acceptance**: a cocotb test parks a program on `pull block` with an empty TX FIFO and `tick_en`
 held at 1, writes one word to `TXD<s>`, and finds `pc` unchanged and `stalled[s]` = 1 at every edge
@@ -402,9 +403,11 @@ that wants to know a program is waiting on *data* polls `SLVL<s>` in the same bu
 whose autopush `SEQ-REG-006` blocks, and that instruction is blocked at a tick edge because
 `rx_full[s]` = 1 there and stays blocked at every tick edge up to a read edge `e` of that RX FIFO,
 that read edge releases it: the instruction is applied at the **first tick edge at or after edge
-`e+1`**, and at no earlier edge. Edge `e+1` is the earliest edge at which `rx_full[s]` = 0
-(`FIF-RXQ-002`), and `SEQ-EXE-001` applies the instruction at the first tick edge at which it is not
-blocked.
+`e+1`** at which no other requirement blocks it, and at no earlier edge. A `PUSH` and an `IN` have no
+other block; an instruction of another opcode that `SEQ-REG-006` blocks can have one (`SEQ-WAI-002`,
+`SEQ-IRQ-003`, `SEQ-OUT-004`, `SEQ-FIO-003`). Edge `e+1` is the earliest edge at which
+`rx_full[s]` = 0 (`FIF-RXQ-002`), and `SEQ-EXE-001` applies the instruction at the first tick edge
+at which it is not blocked.
 
 **Acceptance**: a cocotb test fills sequencer `s`'s RX FIFO, parks a program on `push block` with
 `tick_en` held at 1, and reads one word out of `RXD<s>`: `pc` is unchanged and `stalled[s]` = 1 at

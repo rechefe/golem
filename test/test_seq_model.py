@@ -22,6 +22,8 @@ import random
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from seq_model import (  # noqa: E402
@@ -893,6 +895,112 @@ def test_seq_reg_006_blocks_an_instruction_that_did_not_itself_raise_isc():
     assert b.state[0].x == 0 and b.state[0].isc == 8  # neither SET nor a push happened.
     out2 = step1(b, rx_full=[0] * N)  # released: applies, pushes, then the same edge's SET.
     assert out2["rx_push"][0] == 1 and out2["pc"][0] == 9 and b.state[0].x == 1
+
+
+HELD_ISR = 22 << 24  # SEQ-IN-001 at ISR_DIR = 0: Y's low 8 bits land at the top.
+
+
+def autopush_due_block(instr):
+    """SEQ-REG-006's Acceptance state: `isc` = 8 reached at AUTOPUSH = 0 (and `osc` = 0, below
+    PULL_THRESH), then AUTOPUSH = 1 and PUSH_THRESH = 8 written. `instr` is next, at pc 3; the
+    two words after it read back `ISR` and `isc`."""
+    b = new_block({0: [setop(3, 22), ins(2, 8), mov(5, 0, 6), instr, ins(2, 7), ins(2, 1)]})
+    for _ in range(3):
+        step1(b)
+    st = b.state[0]
+    assert (st.pc, st.x, st.isr, st.isc, st.osc) == (3, 0, HELD_ISR, 8, 0)
+    b.cfg[0].AUTOPUSH, b.cfg[0].PUSH_THRESH = 1, 8
+    return b
+
+
+def assert_blocked(b, out, cause):
+    st = b.state[0]
+    assert (out["pc"][0], out["stall"][0]) == (3, cause)
+    assert (out["rx_push"][0], out["tx_pop"][0]) == (0, 0)
+    assert (st.x, st.isr, st.isc, st.osc) == (0, HELD_ISR, 8, 0)
+
+
+def assert_applied_with_autopush(b, out):
+    st = b.state[0]
+    assert (out["pc"][0], out["stall"][0], out["tx_pop"][0]) == (4, 0, 0)
+    assert (out["rx_push"][0], out["rx_data"][0]) == (1, HELD_ISR)
+    assert (st.isr, st.isc) == (0, 0)
+
+
+def assert_isr_and_isc_were_emptied(b):
+    """Seven more bits do not reach the threshold, the eighth does, and nothing older is left."""
+    assert step1(b)["rx_push"][0] == 0
+    out = step1(b)
+    assert (out["rx_push"][0], out["rx_data"][0]) == (1, HELD_ISR)
+
+
+@pytest.mark.parametrize("instr, x_after, flags_after", [
+    (setop(2, 1), 1, 0),            # set x, 1
+    (wait(0, 1, 0), 0, 0),          # wait 0, irq, 0: true
+    (pull(ifx=1, block=1), 0, 0),   # pull ifempty block, below PULL_THRESH
+    (jmp(0, 4), 0, 0),
+    (jmp(2, 4), MASK32, 0),         # jmp x--
+    (out(2, 1), 0, 0),              # out x, 1
+    (irq(0, 0, 2), 0, 0b100),       # irq set 2
+    (mov(2, 0, 2), 22, 0),          # mov x, y
+], ids=["set", "wait_true", "pull_ifempty", "jmp", "jmp_x_dec", "out", "irq_set", "mov"])
+def test_seq_reg_006_due_autopush_blocks_whatever_the_opcode(instr, x_after, flags_after):
+    """SEQ-REG-006: with autopush due and `rx_full` = 1 no opcode is applied; both are read
+    afresh at every tick edge, and the release applies the instruction with the one push."""
+    b = autopush_due_block(instr)
+    full = {"rx_full": [1] * N, "tx_empty": [0] * N, "tx_data": [0xA5A5A5A5] * N}
+    free = {**full, "rx_full": [0] * N}
+    for _ in range(3):
+        assert_blocked(b, step1(b, **full), STALL_FIFO)
+        assert b.irq_flags == [0] * FLAGS
+    assert_blocked(b, step1(b, tick_en=[0] * N, **free), STALL_TICK)  # not a tick edge.
+    assert_blocked(b, step1(b, **full), STALL_FIFO)  # full again at the next tick edge.
+    assert_applied_with_autopush(b, step1(b, **free))
+    assert b.state[0].x == x_after
+    assert sum(bit << i for i, bit in enumerate(b.irq_flags)) == flags_after
+    assert_isr_and_isc_were_emptied(b)
+
+
+def test_seq_reg_006_false_wait_reports_wait_then_blocks_once_true():
+    """SEQ-REG-006 with SEQ-EXE-004's order: a false WAIT is `stall[2]`, not `stall[3]`, at
+    either `rx_full`; once true, SEQ-WAI-002 would apply it and the due autopush still blocks."""
+    b = autopush_due_block(wait(1, 2, 0))  # wait 1, macflag, 0
+    for full in (1, 1, 0):
+        assert_blocked(b, step1(b, rx_full=[full] * N, mac_flags=0), STALL_WAIT)
+    assert_blocked(b, step1(b, rx_full=[1] * N, mac_flags=1), STALL_FIFO)
+    assert_applied_with_autopush(b, step1(b, mac_flags=1))
+    assert_isr_and_isc_were_emptied(b)
+
+
+def test_seq_reg_006_blocks_irq_wait_after_its_flag_is_cleared():
+    """SEQ-REG-006 over SEQ-IRQ-003: the flag is written at the first tick edge and, once it is
+    cleared, the instruction is still not applied while the due autopush finds `rx_full` = 1."""
+    b = autopush_due_block(irq(0, 1, 2))  # irq set 2 wait
+    full = {"rx_full": [1] * N}
+    for host_clr in (0, 0, 0b100):
+        assert_blocked(b, step1(b, irq_host_clr=host_clr, **full), STALL_WAIT)
+    for _ in range(2):
+        assert_blocked(b, step1(b, **full), STALL_FIFO)
+        assert b.irq_flags[2] == 0
+    assert_applied_with_autopush(b, step1(b))
+    assert b.irq_flags[2] == 0
+    assert_isr_and_isc_were_emptied(b)
+
+
+@pytest.mark.parametrize("instr, pushes, rx_data", [
+    (mov(4, 0, 6), 0, None),        # mov isr, null: its own effect leaves isc = 0.
+    (push(block=0), 1, HELD_ISR),   # push noblock: the one rx_push is its own (SEQ-FIO-002).
+], ids=["mov_isr_null", "push_noblock"])
+def test_seq_reg_006_no_autopush_due_for_an_instruction_that_empties_isr(instr, pushes, rx_data):
+    """SEQ-REG-006: autopush is not due where the instruction's own effect leaves `isc` below
+    the threshold, so a full RX FIFO does not block it."""
+    b = autopush_due_block(instr)
+    result = step1(b, rx_full=[1] * N)
+    assert (result["pc"][0], result["stall"][0], result["rx_push"][0]) == (4, 0, pushes)
+    if pushes:
+        assert result["rx_data"][0] == rx_data
+    assert (b.state[0].isr, b.state[0].isc) == (0, 0)
+    assert_isr_and_isc_were_emptied(b)
 
 
 def test_seq_reg_007_osre_predicate():

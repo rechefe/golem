@@ -174,6 +174,31 @@ async def test_top_pin_004_every_sequencer_samples_all_uio(dut):
 
 
 @cocotb.test()
+async def test_seq_reg_001_each_pc_addresses_its_own_memory(dut):
+    """SEQ-REG-001, second Acceptance clause. All four sequencers run at once, each looping over
+    its own words at its own length, so a fetch from another sequencer's memory, or through
+    another's `pc`, changes the values or the period on its pins."""
+    rng = random.Random(305)
+    programs, expected = {}, []
+    for s, length in enumerate((32, 23, 17, 11)):
+        values = [rng.randrange(8) for _ in range(length - 2)]
+        body = "".join(f"set pins, {v}\n" for v in values)
+        programs[s] = assemble(f"set pindirs, 7\nloop: {body}jmp loop\n",
+                               SET_BASE=3 * s, SET_WIDTH=3)
+        expected.append(values + values[-1:])  # the `jmp` tick holds the last value
+    chip, pads = await bench(dut, programs, uio_used=0xFF,
+                             uo_used=sum(1 << b for b in UO_BITS[:4]))
+    await chip.write(RUN, 0x0F)
+    await chip.idle(200)
+    window = range(len(pads.log) - 128, len(pads.log))  # over four of the longest period
+    for s, period in enumerate(expected):
+        got = [sum(pads.out(n, 3 * s + k) << k for k in range(3)) for n in window]
+        phases = [p for p in range(len(period))
+                  if all(v == period[(p + i) % len(period)] for i, v in enumerate(got))]
+        assert len(phases) == 1, f"sequencer {s}: pins show {got}, not its program {period}"
+
+
+@cocotb.test()
 async def test_top_pin_004_enable_open_drain_and_invert_per_pin(dut):
     """TOP-PIN-004: output enable, open drain and output invert act on each uio pin by itself,
     from every sequencer."""
