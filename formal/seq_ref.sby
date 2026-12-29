@@ -22,7 +22,7 @@ cover: mode cover
 cover: depth 40
 
 [engines]
-prove: abc pdr
+prove: abc read_aiger model/design_aiger.aig; strash; scorr -c -F 1 -C 3000; fold; strash; pdr
 bmc: smtbmc bitwuzla
 cover: btor btormc
 
