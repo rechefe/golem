@@ -29673,9 +29673,9 @@ module tt_um_rechefe_golem (
 
     wire [7:0] _973;
     wire [7:0] _975;
-    wire _1073;
-    wire [1:0] _1072;
-    wire _1071;
+    wire _1097;
+    wire [1:0] _1096;
+    wire _1095;
     wire _968;
     wire _967;
     wire _969;
@@ -30528,67 +30528,93 @@ module tt_um_rechefe_golem (
     wire _96;
     wire _95;
     wire _94;
+    wire _1038;
+    wire [1:0] _1039;
+    wire [3:0] _1040;
+    wire [7:0] _1041;
+    wire [15:0] _1042;
     wire [15:0] _1037;
+    (* keep=1 *)
+    wire [15:0] instr_gated_s3;
     wire [15:0] _22;
-    wire [15:0] _1038;
+    wire _1045;
+    wire [1:0] _1046;
+    wire [3:0] _1047;
+    wire [7:0] _1048;
+    wire [15:0] _1049;
+    wire [15:0] _1044;
+    (* keep=1 *)
+    wire [15:0] instr_gated_s2;
     wire [15:0] _23;
-    wire [15:0] _1039;
+    wire _1052;
+    wire [1:0] _1053;
+    wire [3:0] _1054;
+    wire [7:0] _1055;
+    wire [15:0] _1056;
+    wire [15:0] _1051;
+    (* keep=1 *)
+    wire [15:0] instr_gated_s1;
     wire [15:0] _24;
+    wire _1088;
+    wire [1:0] _1089;
+    wire [3:0] _1090;
+    wire [7:0] _1091;
+    wire [15:0] _1092;
     wire _1034;
     wire [15:0] _1033;
-    wire [31:0] _1040;
+    wire [31:0] _1058;
     wire [31:0] _25;
-    wire [31:0] _1041;
+    wire [31:0] _1059;
     wire [31:0] _26;
-    wire [31:0] _1042;
+    wire [31:0] _1060;
     wire [31:0] _27;
-    wire [31:0] _1043;
+    wire [31:0] _1061;
     wire [31:0] _28;
-    wire [3:0] _1044;
+    wire [3:0] _1062;
     wire [3:0] _29;
-    wire [3:0] _1045;
+    wire [3:0] _1063;
     wire [3:0] _30;
-    wire [3:0] _1046;
+    wire [3:0] _1064;
     wire [3:0] _31;
-    wire [3:0] _1047;
+    wire [3:0] _1065;
     wire [3:0] _32;
-    wire [3:0] _1048;
+    wire [3:0] _1066;
     wire [3:0] _33;
-    wire [3:0] _1049;
+    wire [3:0] _1067;
     wire [3:0] _34;
-    wire [3:0] _1050;
+    wire [3:0] _1068;
     wire [3:0] _35;
-    wire [3:0] _1051;
+    wire [3:0] _1069;
     wire [3:0] _36;
-    wire [3:0] _1052;
+    wire [3:0] _1070;
     wire [3:0] _37;
-    wire [3:0] _1053;
+    wire [3:0] _1071;
     wire [3:0] _38;
-    wire [3:0] _1054;
+    wire [3:0] _1072;
     wire [3:0] _39;
-    wire [3:0] _1055;
+    wire [3:0] _1073;
     wire [3:0] _40;
-    wire [3:0] _1056;
+    wire [3:0] _1074;
     wire [3:0] _41;
-    wire [3:0] _1057;
+    wire [3:0] _1075;
     wire [3:0] _42;
-    wire [3:0] _1058;
+    wire [3:0] _1076;
     wire [3:0] _43;
-    wire [3:0] _1059;
+    wire [3:0] _1077;
     wire [3:0] _44;
-    wire _1060;
+    wire _1078;
     wire _45;
-    wire _1061;
+    wire _1079;
     wire _46;
-    wire _1062;
+    wire _1080;
     wire _47;
-    wire _1063;
+    wire _1081;
     wire _48;
-    wire _1064;
+    wire _1082;
     wire _49;
-    wire _1065;
+    wire _1083;
     wire _50;
-    wire _1066;
+    wire _1084;
     wire _51;
     wire _1009;
     wire _1008;
@@ -30625,9 +30651,9 @@ module tt_um_rechefe_golem (
     wire [3:0] _93;
     wire _977;
     wire [335:0] _1011;
-    wire _1067;
+    wire _1085;
     wire _52;
-    wire [7:0] _1068;
+    wire [7:0] _1086;
     wire [7:0] _53;
     wire _89;
     wire _84;
@@ -30647,7 +30673,9 @@ module tt_um_rechefe_golem (
     wire [4:0] _1029;
     wire [4:0] _1028;
     wire [63:0] _1036;
-    wire [15:0] _1069;
+    wire [15:0] _1087;
+    (* keep=1 *)
+    wire [15:0] instr_gated_s0;
     wire [15:0] _56;
     wire vdd;
     wire _58;
@@ -30657,13 +30685,13 @@ module tt_um_rechefe_golem (
     wire _60;
     wire [457:0] _972;
     wire [13:0] _974;
-    wire [3:0] _1070;
+    wire [3:0] _1094;
     wire [7:0] uo_out_0;
     assign _973 = _972[217:210];
     assign _975 = _974[7:0];
-    assign _1073 = _92[1:1];
-    assign _1072 = _974[9:8];
-    assign _1071 = _92[0:0];
+    assign _1097 = _92[1:1];
+    assign _1096 = _974[9:8];
+    assign _1095 = _92[0:0];
     assign _968 = _125[0:0];
     assign _967 = _3[0:0];
     assign _969 = _945 ? _968 : _967;
@@ -31744,68 +31772,107 @@ module tt_um_rechefe_golem (
     assign _96 = _93[2:2];
     assign _95 = _93[1:1];
     assign _94 = _93[0:0];
+    assign _1038 = _93[3:3];
+    assign _1039 = { _1038,
+                     _1038 };
+    assign _1040 = { _1039,
+                     _1039 };
+    assign _1041 = { _1040,
+                     _1040 };
+    assign _1042 = { _1041,
+                     _1041 };
     assign _1037 = _1036[63:48];
-    assign _22 = _1037;
-    assign _1038 = _1036[47:32];
-    assign _23 = _1038;
-    assign _1039 = _1036[31:16];
-    assign _24 = _1039;
+    assign instr_gated_s3 = _1037 & _1042;
+    assign _22 = instr_gated_s3;
+    assign _1045 = _93[2:2];
+    assign _1046 = { _1045,
+                     _1045 };
+    assign _1047 = { _1046,
+                     _1046 };
+    assign _1048 = { _1047,
+                     _1047 };
+    assign _1049 = { _1048,
+                     _1048 };
+    assign _1044 = _1036[47:32];
+    assign instr_gated_s2 = _1044 & _1049;
+    assign _23 = instr_gated_s2;
+    assign _1052 = _93[1:1];
+    assign _1053 = { _1052,
+                     _1052 };
+    assign _1054 = { _1053,
+                     _1053 };
+    assign _1055 = { _1054,
+                     _1054 };
+    assign _1056 = { _1055,
+                     _1055 };
+    assign _1051 = _1036[31:16];
+    assign instr_gated_s1 = _1051 & _1056;
+    assign _24 = instr_gated_s1;
+    assign _1088 = _93[0:0];
+    assign _1089 = { _1088,
+                     _1088 };
+    assign _1090 = { _1089,
+                     _1089 };
+    assign _1091 = { _1090,
+                     _1090 };
+    assign _1092 = { _1091,
+                     _1091 };
     assign _1034 = _92[114:114];
     assign _1033 = _92[113:98];
-    assign _1040 = _1011[335:304];
-    assign _25 = _1040;
-    assign _1041 = _1011[303:272];
-    assign _26 = _1041;
-    assign _1042 = _1011[271:240];
-    assign _27 = _1042;
-    assign _1043 = _1011[239:208];
-    assign _28 = _1043;
-    assign _1044 = _1011[207:204];
-    assign _29 = _1044;
-    assign _1045 = _1011[203:200];
-    assign _30 = _1045;
-    assign _1046 = _1011[199:196];
-    assign _31 = _1046;
-    assign _1047 = _1011[195:192];
-    assign _32 = _1047;
-    assign _1048 = _1011[191:188];
-    assign _33 = _1048;
-    assign _1049 = _1011[187:184];
-    assign _34 = _1049;
-    assign _1050 = _1011[183:180];
-    assign _35 = _1050;
-    assign _1051 = _1011[179:176];
-    assign _36 = _1051;
-    assign _1052 = _1011[175:172];
-    assign _37 = _1052;
-    assign _1053 = _1011[171:168];
-    assign _38 = _1053;
-    assign _1054 = _1011[167:164];
-    assign _39 = _1054;
-    assign _1055 = _1011[163:160];
-    assign _40 = _1055;
-    assign _1056 = _1011[159:156];
-    assign _41 = _1056;
-    assign _1057 = _1011[155:152];
-    assign _42 = _1057;
-    assign _1058 = _1011[151:148];
-    assign _43 = _1058;
-    assign _1059 = _1011[147:144];
-    assign _44 = _1059;
-    assign _1060 = _1011[143:143];
-    assign _45 = _1060;
-    assign _1061 = _1011[142:142];
-    assign _46 = _1061;
-    assign _1062 = _1011[141:141];
-    assign _47 = _1062;
-    assign _1063 = _1011[140:140];
-    assign _48 = _1063;
-    assign _1064 = _1011[139:139];
-    assign _49 = _1064;
-    assign _1065 = _1011[138:138];
-    assign _50 = _1065;
-    assign _1066 = _1011[137:137];
-    assign _51 = _1066;
+    assign _1058 = _1011[335:304];
+    assign _25 = _1058;
+    assign _1059 = _1011[303:272];
+    assign _26 = _1059;
+    assign _1060 = _1011[271:240];
+    assign _27 = _1060;
+    assign _1061 = _1011[239:208];
+    assign _28 = _1061;
+    assign _1062 = _1011[207:204];
+    assign _29 = _1062;
+    assign _1063 = _1011[203:200];
+    assign _30 = _1063;
+    assign _1064 = _1011[199:196];
+    assign _31 = _1064;
+    assign _1065 = _1011[195:192];
+    assign _32 = _1065;
+    assign _1066 = _1011[191:188];
+    assign _33 = _1066;
+    assign _1067 = _1011[187:184];
+    assign _34 = _1067;
+    assign _1068 = _1011[183:180];
+    assign _35 = _1068;
+    assign _1069 = _1011[179:176];
+    assign _36 = _1069;
+    assign _1070 = _1011[175:172];
+    assign _37 = _1070;
+    assign _1071 = _1011[171:168];
+    assign _38 = _1071;
+    assign _1072 = _1011[167:164];
+    assign _39 = _1072;
+    assign _1073 = _1011[163:160];
+    assign _40 = _1073;
+    assign _1074 = _1011[159:156];
+    assign _41 = _1074;
+    assign _1075 = _1011[155:152];
+    assign _42 = _1075;
+    assign _1076 = _1011[151:148];
+    assign _43 = _1076;
+    assign _1077 = _1011[147:144];
+    assign _44 = _1077;
+    assign _1078 = _1011[143:143];
+    assign _45 = _1078;
+    assign _1079 = _1011[142:142];
+    assign _46 = _1079;
+    assign _1080 = _1011[141:141];
+    assign _47 = _1080;
+    assign _1081 = _1011[140:140];
+    assign _48 = _1081;
+    assign _1082 = _1011[139:139];
+    assign _49 = _1082;
+    assign _1083 = _1011[138:138];
+    assign _50 = _1083;
+    assign _1084 = _1011[137:137];
+    assign _51 = _1084;
     assign _1009 = _92[89:89];
     assign _1008 = _92[88:88];
     assign _1007 = _92[87:87];
@@ -31917,10 +31984,10 @@ module tt_um_rechefe_golem (
           .tx_data_s2(_1011[95:64]),
           .tx_data_s1(_1011[63:32]),
           .tx_data_s0(_1011[31:0]) );
-    assign _1067 = _1011[136:136];
-    assign _52 = _1067;
-    assign _1068 = _972[225:218];
-    assign _53 = _1068;
+    assign _1085 = _1011[136:136];
+    assign _52 = _1085;
+    assign _1086 = _972[225:218];
+    assign _53 = _1086;
     assign _89 = 1'b0;
     assign _84 = _55[2:2];
     always @(posedge _60) begin
@@ -32024,8 +32091,9 @@ module tt_um_rechefe_golem (
           .instr_s2(_1036[47:32]),
           .instr_s1(_1036[31:16]),
           .instr_s0(_1036[15:0]) );
-    assign _1069 = _1036[15:0];
-    assign _56 = _1069;
+    assign _1087 = _1036[15:0];
+    assign instr_gated_s0 = _1087 & _1092;
+    assign _56 = instr_gated_s0;
     assign vdd = 1'b1;
     assign _58 = rst_n;
     always @(posedge _60) begin
@@ -32119,11 +32187,11 @@ module tt_um_rechefe_golem (
           .pc_s1(_972[9:5]),
           .pc_s0(_972[4:0]) );
     assign _974 = _972[209:196];
-    assign _1070 = _974[13:10];
-    assign uo_out_0 = { _1070,
-                        _1071,
-                        _1072,
-                        _1073 };
+    assign _1094 = _974[13:10];
+    assign uo_out_0 = { _1094,
+                        _1095,
+                        _1096,
+                        _1097 };
     assign uo_out = uo_out_0;
     assign uio_out = _975;
     assign uio_oe = _973;
