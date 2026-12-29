@@ -1,0 +1,42 @@
+# golem_seq_array against the reference model of seq_ref.v (spec/seq.md).
+#   prove: unbounded proof of every assertion. Every flip-flop starts at 0; scorr merges the
+#          model's registers with the design's, then PDR. Plain BMC/PDR on this miter does not
+#          finish.
+#   bmc:   the same assertions with power-up values free, to depth 7 (3 clear edges, then an
+#          apply and its registered effect twice over). It backs what prove's zero start assumes:
+#          that no behaviour depends on a value clear does not set.
+#   cover: every COVER_* is reachable, so no gated assertion holds vacuously.
+#
+# Assumptions: clear at edges 1-3 (SEQ-RST-006); MAC flag 7 is never read (claim_ref has no port
+# until issue #296); no pin-reading instruction at the two edges after a clear edge (TOP-RST-006).
+[tasks]
+prove
+bmc
+cover
+
+[options]
+prove: mode prove
+bmc: mode bmc
+bmc: depth 7
+cover: mode cover
+cover: depth 40
+
+[engines]
+prove: abc pdr
+bmc: smtbmc bitwuzla
+cover: btor btormc
+
+[script]
+read -formal golem.v
+read -formal seq_ref.v
+read -formal seq_ref_props.v
+prep -top seq_ref_formal
+prove: flatten
+prove: memory_map
+prove: setundef -init -zero
+
+[files]
+../src/golem.v
+seq_ref.v
+seq_ref_props.v
+
