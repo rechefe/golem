@@ -104,6 +104,29 @@ returns 0 only if it polls in that gap. Ignore the hint `gh pr create` prints ab
 listen`: event subscriptions are not enabled for this account, and the call fails with HTTP 403
 (all measured 2026-12-25).
 
+## Push before the run's token expires
+
+`git push` and `gh` use a token that dies one hour after your run starts, while the run itself
+may go on. From then on they fail with `Bad credentials`: a finished proof that was only
+committed locally was lost this way (run 52405173823). `ps -o etime= -C claude` prints how long
+your run has been going. Your role file lists the push last; do not leave the first one for then:
+
+- **No PR yet, or a draft**: within 30 minutes, commit what you have and push it, opening the PR
+  with `gh pr create --draft` and a body that says what is still missing. Push again after every
+  step. A draft gets no `ci` run and no review, so once the work is complete and `make ci` is
+  green, finish the body and run `gh pr ready <n>`.
+- **A PR that is open and not a draft**: push each fix when it is complete, not before. Every
+  push there starts `ci`, and a red one dispatches another run.
+- **`spec-provisional`**: push finished edits only, each as soon as it is done.
+
+By 50 minutes have the last push, `gh pr ready` and your issue comment done. If the work will not
+be complete by then, push what you have and, while the token still works, follow "When the issue
+cannot be done as written" in your role file, with what is left as the blocker. If the token is
+already dead and work is unpushed, do not push with another token from the environment: such a push
+left PR #157 with its `ci` held at `action_required`, and it never merged. Return
+`outcome: blocked` with your findings, and how to redo the work, in `reason`: the workflow posts
+that on the issue for you.
+
 ## Continuing a branch you did not cut
 
 A retry, a rework or a cleared `[blocked]` draft puts you on an existing branch, and that
