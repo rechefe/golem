@@ -49,7 +49,9 @@ from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge, ReadOnly, RisingEdge
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from seq_model import N, SeqBlock, WORDS  # noqa: E402
+from seq_model import (  # noqa: E402
+    N, STALL_FIFO, STALL_TICK, STALL_WAIT, SeqBlock, WORDS,
+)
 
 CLOCK_NS = 20
 
@@ -297,6 +299,8 @@ async def run_trace(dut, programs, stims):
     """Drives `programs` (one 32-word list per sequencer) into a freshly reset model and into
     `dut` in lockstep over `stims` (one dict per edge, `IDLE_STIM`'s keys), and compares every
     edge from edge 2 on. Edges 1 to 3 of `stims` must hold `clear` = 1 (`SEQ-RST-006`).
+    A stim's `patch` (`{address: word}`) rewrites every sequencer's program from that edge on.
+    Returns the RTL's sampled outputs, one dict per edge (`None` for edge 1).
 
     Each edge's `pc` -- fed back as the next edge's `instr` -- and the "architectural state
     after this edge" signals `compare` checks are sampled only after `await FallingEdge`, once
@@ -308,6 +312,7 @@ async def run_trace(dut, programs, stims):
     one edge late wherever a register driving them moves as a side effect of the very edge they
     describe (issue #212, counterexample at #207)."""
     model = SeqBlock()
+    programs = {s: list(programs[s]) for s in range(N)}
     for s in range(N):
         model.load_program(s, programs[s])
 
@@ -317,7 +322,12 @@ async def run_trace(dut, programs, stims):
     drive_edge(dut, programs, [0] * N, IDLE_STIM)
 
     pcs = [0] * N
+    rtl_outs = []
     for edge, stim in enumerate(stims, start=1):
+        for addr, word in stim.get("patch", {}).items():
+            for s in range(N):
+                programs[s][addr] = word
+                model.load_program(s, programs[s])
         instr = [programs[s][pcs[s]] for s in range(N)]
         drive_edge(dut, programs, instr, stim)
         await ReadOnly()
@@ -333,8 +343,12 @@ async def run_trace(dut, programs, stims):
         await RisingEdge(dut.clock)
         await FallingEdge(dut.clock)
         pcs = get_pc(dut)
+        rtl_out = None
         if edge >= 2:
-            compare(edge, model_out, {**this_edge_out, **read_after_edge_outputs(dut)})
+            rtl_out = {**this_edge_out, **read_after_edge_outputs(dut)}
+            compare(edge, model_out, rtl_out)
+        rtl_outs.append(rtl_out)
+    return rtl_outs
 
 
 def reset_stims(n=3):
@@ -560,3 +574,149 @@ async def test_seq_rst_001_first_tick_after_run_rises(dut):
     programs = {s: ([setop(2, 5), setop(3, 9), jmp(0, 2)] + [jmp(0, 2)] * (WORDS - 3)) for s in range(N)}
     stims = reset_stims(3) + [{**IDLE_STIM, "run": [1] * N, "tick_en": [1] * N} for _ in range(5)]
     await run_trace(dut, programs, stims)
+
+
+# -- SEQ-REG-006: a due autopush and the instruction presented ----------------------------
+# Expected values are the spec's, asserted on the RTL itself; `run_trace` compares the model too.
+
+HELD_ISR = 22 << 24  # SEQ-IN-001 at ISR_DIR = 0: Y's low 8 bits land at the top.
+RUN = {
+    **IDLE_STIM, "run": [1] * N, "tick_en": [1] * N,
+    "tx_empty": [0] * N, "tx_data": [0xA5A5A5A5] * N,
+}
+FULL = {**RUN, "rx_full": [1] * N}
+
+
+def cfg_edge(**fields):
+    """A non-tick edge writing every sequencer's configuration: `fields`, the rest reset."""
+    wdata = encode_cfg_wdata({**decode_cfg_wdata(0), **fields})
+    return {**RUN, "tick_en": [0] * N, "cfg_we": [1] * N, "cfg_wdata": [wdata] * N}
+
+
+async def run_from_autopush_due(dut, instr, stims):
+    """SEQ-REG-006's Acceptance state on all four sequencers: `isc` = 8 reached at AUTOPUSH = 0
+    (and `osc` = 0, below PULL_THRESH), then AUTOPUSH = 1 and PUSH_THRESH = 8 written. `instr`
+    is next, at pc 3; the words after it read back `ISR`, `isc` and then `X`. Returns the RTL
+    outputs of `stims`' edges."""
+    prog = [
+        setop(3, 22), inop(2, 8), movop(5, 0, 6),  # set y; in y, 8; mov osr, null
+        instr,
+        inop(2, 7), inop(2, 1), movop(4, 0, 1), push(block=0),
+    ]
+    prog += [jmp(0, len(prog))] * (WORDS - len(prog))
+    setup = reset_stims(3) + [RUN] * 3 + [cfg_edge(AUTOPUSH=1, PUSH_THRESH=8)]
+    outs = await run_trace(dut, {s: prog for s in range(N)}, setup + stims)
+    assert outs[len(setup) - 1]["pc"] == [3] * N
+    return outs[len(setup):]
+
+
+def assert_held(out, cause):
+    assert (out["pc"], out["stall"]) == ([3] * N, [cause] * N), out
+    assert (out["rx_push"], out["tx_pop"]) == ([0] * N, [0] * N), out
+
+
+def assert_applied(out, rx_push, rx_data=None):
+    assert (out["pc"], out["stall"], out["tx_pop"]) == ([4] * N, [0] * N, [0] * N), out
+    assert out["rx_push"] == [rx_push] * N, out
+    if rx_push:
+        assert out["rx_data"] == [rx_data] * N, out
+
+
+def assert_isr_and_isc_were_emptied(seven, eighth):
+    """Seven more bits do not reach the threshold, the eighth does, and nothing older is left."""
+    assert seven["rx_push"] == [0] * N, seven
+    assert (eighth["rx_push"], eighth["rx_data"]) == ([1] * N, [HELD_ISR] * N), eighth
+
+
+@cocotb.test()
+@cocotb.parametrize(
+    (("name", "instr", "x_after", "flags_after"), [
+        ("set", setop(2, 1), 1, 0),            # set x, 1
+        ("wait_true", wait_(0, 1, 0), 0, 0),   # wait 0, irq, 0
+        ("pull_empty", pull(ifx=1, block=1), 0, 0),
+        ("jmp", jmp(0, 4), 0, 0),
+        ("jmp_x_dec", jmp(2, 4), 0xFFFFFFFF, 0),  # jmp x--
+        ("out", outop(2, 1), 0, 0),            # out x, 1
+        ("irq_set", irqop(0, 0, 2), 0, 0b100),
+        ("mov", movop(2, 0, 2), 22, 0),        # mov x, y
+    ]),
+)
+async def test_seq_reg_006_due_autopush_blocks_whatever_the_opcode(
+        dut, name, instr, x_after, flags_after):
+    """SEQ-REG-006: with autopush due and `rx_full` = 1 no opcode is applied; both are read
+    afresh at every tick edge, and the release applies the instruction with the one push."""
+    no_tick_free = {**RUN, "tick_en": [0] * N}
+    outs = await run_from_autopush_due(
+        dut, instr, [FULL] * 3 + [no_tick_free, FULL] + [RUN] * 5)
+    for out, cause in zip(outs, [STALL_FIFO] * 3 + [STALL_TICK, STALL_FIFO]):
+        assert_held(out, cause)
+        assert out["irq_flags"] == 0, out
+    assert_applied(outs[5], 1, HELD_ISR)
+    assert outs[5]["irq_flags"] == flags_after
+    assert_isr_and_isc_were_emptied(outs[6], outs[7])
+    assert (outs[9]["rx_push"], outs[9]["rx_data"]) == ([1] * N, [x_after] * N)  # X
+
+
+@cocotb.test()
+@cocotb.parametrize(
+    (("name", "instr"), [
+        ("set", setop(2, 1)), ("jmp_x_dec", jmp(2, 4)), ("mov", movop(2, 0, 2)),
+    ]),
+)
+async def test_seq_reg_006_blocked_instruction_leaves_x_isr_isc(dut, name, instr):
+    """SEQ-REG-006: `X`, `ISR` and `isc` are unchanged over the stall. AUTOPUSH is cleared
+    under the stalled instruction and the words from pc 3 rewritten to read all three out."""
+    probe = cfg_edge(AUTOPUSH=0, PUSH_THRESH=8)
+    probe["patch"] = {3: push(ifx=1, block=0), 4: movop(4, 0, 1), 5: push(block=0)}
+    outs = await run_from_autopush_due(dut, instr, [FULL] * 3 + [probe] + [RUN] * 3)
+    for out in outs[:3]:
+        assert_held(out, STALL_FIFO)
+    assert_applied(outs[4], 1, HELD_ISR)  # push iffull pushes: isc is still >= 8.
+    assert (outs[6]["rx_push"], outs[6]["rx_data"]) == ([1] * N, [0] * N)  # X
+
+
+@cocotb.test()
+async def test_seq_reg_006_false_wait_reports_wait_then_blocks_once_true(dut):
+    """SEQ-REG-006 with SEQ-EXE-004's order: a false WAIT is `stall[2]`, not `stall[3]`, at
+    either `rx_full`; once true, SEQ-WAI-002 would apply it and the due autopush still blocks."""
+    true = {"mac_flags": 0x1}
+    outs = await run_from_autopush_due(
+        dut, wait_(1, 2, 0),  # wait 1, macflag, 0
+        [FULL, FULL, RUN, {**FULL, **true}, {**RUN, **true}, RUN, RUN])
+    for out in outs[:3]:
+        assert_held(out, STALL_WAIT)
+    assert_held(outs[3], STALL_FIFO)
+    assert_applied(outs[4], 1, HELD_ISR)
+    assert_isr_and_isc_were_emptied(outs[5], outs[6])
+
+
+@cocotb.test()
+async def test_seq_reg_006_blocks_irq_wait_after_its_flag_is_cleared(dut):
+    """SEQ-REG-006 over SEQ-IRQ-003: the flag is written at the first tick edge and, once it is
+    cleared, the instruction is still not applied while the due autopush finds `rx_full` = 1."""
+    outs = await run_from_autopush_due(
+        dut, irqop(0, 1, 2),  # irq set 2 wait
+        [FULL, FULL, {**FULL, "irq_host_clr": 0b100}, FULL, FULL, RUN, RUN, RUN])
+    for out in outs[:3]:
+        assert_held(out, STALL_WAIT)
+    assert [out["irq_flags"] for out in outs[:6]] == [0b100, 0b100, 0, 0, 0, 0]
+    for out in outs[3:5]:
+        assert_held(out, STALL_FIFO)
+    assert_applied(outs[5], 1, HELD_ISR)
+    assert_isr_and_isc_were_emptied(outs[6], outs[7])
+
+
+@cocotb.test()
+@cocotb.parametrize(
+    (("name", "instr", "pushes"), [
+        ("mov_isr", movop(4, 0, 6), 0),  # its own effect leaves isc = 0.
+        ("push_nb", push(block=0), 1),   # the one rx_push is its own (SEQ-FIO-002).
+    ]),
+)
+async def test_seq_reg_006_no_autopush_due_for_an_instruction_that_empties_isr(
+        dut, name, instr, pushes):
+    """SEQ-REG-006: autopush is not due where the instruction's own effect leaves `isc` below
+    the threshold, so a full RX FIFO does not block it."""
+    outs = await run_from_autopush_due(dut, instr, [FULL, RUN, RUN])
+    assert_applied(outs[0], pushes, HELD_ISR)
+    assert_isr_and_isc_were_emptied(outs[1], outs[2])
