@@ -279,7 +279,8 @@ def irq_flags_int(flags):
 
 
 def compare(edge, model_out, rtl_out):
-    """The nine signals `SEQ-EXE-006`'s Acceptance names, at `edge` (>= 2, `SEQ-RST-006`).
+    """The nine signals `SEQ-EXE-006`'s Acceptance names, at `edge` (>= 2, `SEQ-RST-006`), and
+    `irq_flags` a second time as it stands at the edge itself (`SEQ-IRQ-002`).
     `rx_data` is compared only where `rx_push` = 1 (the Acceptance's own Note); `maccfg_data`
     is not in the Acceptance's list at all, but is cheap to check where `maccfg_we` = 1 and is
     checked anyway as a bonus, not a requirement this file discharges."""
@@ -293,6 +294,7 @@ def compare(edge, model_out, rtl_out):
     assert rtl_out["pin_out"] == model_out["pin_out"], (edge, "pin_out")
     assert rtl_out["pin_oe"] == model_out["pin_oe"], (edge, "pin_oe")
     assert rtl_out["irq_flags"] == irq_flags_int(model_out["irq_flags"]), (edge, "irq_flags")
+    assert rtl_out["irq_flags_at_e"] == model_out["irq_flags_at_e"], (edge, "irq_flags_at_e")
 
 
 async def run_trace(dut, programs, stims):
@@ -300,7 +302,8 @@ async def run_trace(dut, programs, stims):
     `dut` in lockstep over `stims` (one dict per edge, `IDLE_STIM`'s keys), and compares every
     edge from edge 2 on. Edges 1 to 3 of `stims` must hold `clear` = 1 (`SEQ-RST-006`).
     A stim's `patch` (`{address: word}`) rewrites every sequencer's program from that edge on.
-    Returns the RTL's sampled outputs, one dict per edge (`None` for edge 1).
+    Returns the RTL's sampled outputs, one dict per edge (`None` for edge 1). In each,
+    `irq_flags` is the value at edge e+1 and `irq_flags_at_e` the value at edge e.
 
     Each edge's `pc` -- fed back as the next edge's `instr` -- and the "architectural state
     after this edge" signals `compare` checks are sampled only after `await FallingEdge`, once
@@ -332,6 +335,9 @@ async def run_trace(dut, programs, stims):
         drive_edge(dut, programs, instr, stim)
         await ReadOnly()
         this_edge_out = read_this_edge_outputs(dut)
+        if edge >= 2:  # still X before the first `clear` edge.
+            this_edge_out["irq_flags_at_e"] = int(dut.irq_flags.value)
+        flags_at_e = irq_flags_int(model.irq_flags)
         model_out = model.step(
             clear=stim["clear"], run=stim["run"], tick_en=stim["tick_en"],
             prot_in={k: (stim["prot_bits"] >> k) & 1 for k in range(13)},
@@ -340,6 +346,7 @@ async def run_trace(dut, programs, stims):
             irq_host_clr=stim["irq_host_clr"], srst=stim["srst"],
             cfg_write=None if stim["clear"] else cfg_write_for(stim),
         )
+        model_out["irq_flags_at_e"] = flags_at_e
         await RisingEdge(dut.clock)
         await FallingEdge(dut.clock)
         pcs = get_pc(dut)
@@ -574,6 +581,98 @@ async def test_seq_rst_001_first_tick_after_run_rises(dut):
     programs = {s: ([setop(2, 5), setop(3, 9), jmp(0, 2)] + [jmp(0, 2)] * (WORDS - 3)) for s in range(N)}
     stims = reset_stims(3) + [{**IDLE_STIM, "run": [1] * N, "tick_en": [1] * N} for _ in range(5)]
     await run_trace(dut, programs, stims)
+
+
+# -- SEQ-IRQ-002/003/005: the flags at the write's own edge and at the next ----------------
+# Expected values are the spec's, asserted on the RTL itself; `run_trace` compares the model too.
+
+
+def irq_tick(*seqs, **inputs):
+    """An edge at which exactly the sequencers in `seqs` run and tick."""
+    on = [int(s in seqs) for s in range(N)]
+    return {**IDLE_STIM, "run": on, "tick_en": on, **inputs}
+
+
+def parked(words):
+    return words + [jmp(0, len(words) % WORDS)] * (WORDS - len(words))
+
+
+def flags_at_and_after(out):
+    return out["irq_flags_at_e"], out["irq_flags"]
+
+
+@cocotb.test()
+@cocotb.parametrize(background=[0x00, 0xFF])
+async def test_seq_irq_002_flags_at_the_write_edge_and_the_next(dut, background):
+    """SEQ-IRQ-002: for every `i`, from both starting values, `irq set i` and `irq clear i` leave
+    the flag as it was at edge `e` and written at `e+1`, the other seven (all 0, then all 1) the
+    same at both."""
+    first = int(background != 0)  # clear from 1, clear from 0, set from 0, set from 1; or the reverse.
+    order = (first, first, 1 - first, 1 - first)
+    writes = [(clear_bit, i) for i in range(8) for clear_bit in order]
+    programs = {s: parked([]) for s in range(N)}
+    programs[0] = [irqop(clear_bit, 0, i) for clear_bit, i in writes]
+    programs[1] = parked([irqop(0, 0, i) for i in range(8)])
+    setup = reset_stims(3) + ([irq_tick(1)] * 8 if background else [])
+    outs = await run_trace(dut, programs, setup + [irq_tick(0)] * len(writes))
+
+    flags, seen = background, set()
+    for pc, ((clear_bit, i), out) in enumerate(zip(writes, outs[len(setup):])):
+        before = flags
+        flags = flags & ~(1 << i) if clear_bit else flags | (1 << i)
+        assert flags_at_and_after(out) == (before, flags), (pc, clear_bit, i, out)
+        assert (out["pc"][0], out["stall"][0]) == ((pc + 1) % WORDS, 0), (pc, out)
+        seen.add((i, clear_bit, (before >> i) & 1))
+    assert len(seen) == 8 * 2 * 2  # every flag, both writes, both starting values.
+
+
+@cocotb.test()
+async def test_seq_irq_003_flag_at_the_first_tick_edge_and_the_next(dut):
+    """SEQ-IRQ-003: for every `i`, from a cleared flag, `irq set i wait` leaves it 0 at its first
+    tick edge `e` and 1 at `e+1`; a host clear at a later edge `c` leaves it 1 at `c` and 0 at
+    `c+1`, where the instruction is applied."""
+    programs = {s: parked([irqop(0, 1, i) for i in range(8)]) for s in range(N)}
+    stims = []
+    for i in range(8):
+        stims += [irq_tick(0), irq_tick(0), irq_tick(0, irq_host_clr=1 << i), irq_tick(0)]
+    outs = (await run_trace(dut, programs, reset_stims(3) + stims))[3:]
+
+    for i in range(8):
+        e, held, c, applied = outs[4 * i:4 * i + 4]
+        bit = 1 << i
+        assert flags_at_and_after(e) == (0, bit), (i, e)
+        assert flags_at_and_after(held) == (bit, bit), (i, held)
+        assert flags_at_and_after(c) == (bit, 0), (i, c)
+        assert flags_at_and_after(applied) == (0, 0), (i, applied)
+        for out in (e, held, c):
+            assert (out["pc"][0], out["stall"][0]) == (i, STALL_WAIT), (i, out)
+        assert (applied["pc"][0], applied["stall"][0]) == (i + 1, 0), (i, applied)
+
+
+@cocotb.test()
+@cocotb.parametrize(
+    (("setter", "clearer"), [(0, 1), (1, 0)]), wait_bit=[0, 1], third=[False, True],
+)
+async def test_seq_irq_005_set_beats_clear_from_a_cleared_flag(dut, setter, clearer, wait_bit, third):
+    """SEQ-IRQ-005: for every `k`, an `irq set k` (or `irq set k wait`) and an `irq clear k` from
+    another sequencer (or two) at one edge `e` give 0 at `e` and 1 at `e+1`, the clearing PC
+    advancing at `e`. The host clears every flag before each `e`: from 1, a hold would pass."""
+    writers = [setter, clearer] + ([2] if third else [])
+    programs = {s: parked([irqop(int(s != setter), wait_bit if s == setter else 0, k)
+                           for k in range(8)]) for s in range(N)}
+    clear_all = irq_tick(irq_host_clr=0xFF)
+    case = [clear_all, irq_tick(*writers)]
+    if wait_bit:
+        case += [clear_all, irq_tick(setter)]  # releases the blocked setter for the next `k`.
+    outs = (await run_trace(dut, programs, reset_stims(3) + case * 8))[3:]
+
+    for k in range(8):
+        out = outs[len(case) * k + 1]
+        assert flags_at_and_after(out) == (0, 1 << k), (k, out)
+        for s in writers[1:]:
+            assert (out["pc"][s], out["stall"][s]) == (k + 1, 0), (k, s, out)
+        expected = (k, STALL_WAIT) if wait_bit else (k + 1, 0)
+        assert (out["pc"][setter], out["stall"][setter]) == expected, (k, out)
 
 
 # -- SEQ-REG-006: a due autopush and the instruction presented ----------------------------
