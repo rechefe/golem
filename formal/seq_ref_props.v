@@ -314,6 +314,11 @@ module seq_ref_formal (
       `REQ(SEQ_ENC_007_field, applied && reserved && m_cfg_q[30:29] != 2'b11)
       `REQ(SEQ_ENC_007_width, applied && m_cfg_q[30:29] == 2'b11 && opcode == 3'd3)
       `REQ(SEQ_ENC_008, applied && opcode == 3'd4 && ins[4:0] != 5'd0)
+      `REQ(SEQ_ENC_008_irq, applied && opcode == 3'd6 && ins[2:0] != 3'd0)
+      `REQ(SEQ_ENC_008_jmp, applied && opcode == 3'd0 && f75[2:1] == 2'b11 && ins[11])
+      `REQ(SEQ_ENC_008_waitpin, applied && opcode == 3'd1 && ins[6:5] == 2'd0 && ins[4])
+      `REQ(SEQ_ENC_008_waitflag,
+          applied && opcode == 3'd1 && ^ins[6:5] && ins[4:3] != 2'd0)
       `REQ(SEQ_EXE_002_wrap, applied && opcode != 3'd0 && pc[5*s+:5] == 5'd31)
       `REQ(SEQ_ENC_007_jmp, applied && m_cfg_q[30:29] == 2'b11 && opcode == 3'd0)
       `REQ(SEQ_ENC_007_unblocked, applied && m_cfg_q[30:29] == 2'b11 &&
@@ -337,7 +342,8 @@ module seq_ref_formal (
       `REQ(SEQ_JMP_002_not_osre, taken && f75 == 3'd5)
       `REQ(SEQ_JMP_003, applied && !reserved && opcode == 3'd0 && f75 == 3'd2 && x == 32'd0)
       `REQ(SEQ_JMP_004, taken && f75 == 3'd6 && ins[10:8] != 3'd0)
-      `REQ(SEQ_JMP_005, taken && f75 == 3'd7)
+      `REQ(SEQ_JMP_005_taken, taken && f75 == 3'd7)
+      `REQ(SEQ_JMP_005_not_taken, applied && !reserved && opcode == 3'd0 && f75 == 3'd7 && !taken)
       // SEQ-WAI-*
       `REQ(SEQ_WAI_001_pin, applied && !reserved && opcode == 3'd1 && ins[6:5] == 2'd0)
       `REQ(SEQ_WAI_001_irq, applied && !reserved && opcode == 3'd1 && ins[6:5] == 2'd1 && ins[7])
