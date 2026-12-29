@@ -1,6 +1,6 @@
 # Golem
 
-A reprogrammable protocol-emulator ASIC (Tiny Tapeout, IHP 130nm CMOS5L, 6x4 tiles), built by
+A reprogrammable protocol-emulator ASIC (Tiny Tapeout, IHP 130nm CMOS5L, 8x4 tiles), built by
 a team of agents. Decisions, milestones and the definition of done are in `PLAN.md`.
 
 ## Your role
