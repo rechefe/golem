@@ -393,6 +393,69 @@ async def test_top_syn_004_depth_change_shows_no_invented_value(dut):
 
 
 # ---------------------------------------------------------------------------------------------
+# Pad round trip
+
+
+class EchoFar(Pads):
+    """A far end whose output on input pin `to` follows golem's output pin `source` one cycle
+    late, so it changes exactly one cycle after the edge golem drove (t_co = 1, TOP-LAT-003)."""
+
+    def __init__(self, dut):
+        super().__init__(dut)
+        self.echo, self.seen = None, 0
+
+    def cycle(self, driven):
+        if self.echo is not None:
+            source, to = self.echo
+            self.pulls[to] = self.seen
+            self.seen = driven[source] or 0  # None before golem enables a uio pad
+        return super().cycle(driven)
+
+
+@cocotb.test()
+async def test_top_lat_004_pad_round_trip(dut):
+    """TOP-LAT-004: sequencer 0 toggles a pin, the far end answers one cycle after each edge, and
+    sequencer 1's `MOV pins, pins` (N = 0, SEQ-PIN-013) copies the sampled pin to uo_out[1]. A
+    value written in cycle c is on its pad from c + 1; the answer is on uo_out[1] from
+    c + L_rt + N + 1, so L_rt cycles after that, and the previous answer until then. L_rt is 4 at
+    depth 2 and 3 at depth 1. Every input pin is sampled at both depths."""
+    rng = random.Random(334)
+    pads = EchoFar(dut)
+    chip = await start(dut, pads, {}, uio_used=0x01, uo_used=UO_ALL)
+    observe, loaded = 8, None
+    # The driven pin is uo_out[7] for every input, then uio[0] as a two-way protocol would.
+    for drive_pin, sampled in [(13, p) for p in INPUT_PINS] + [(0, 1), (0, 8)]:
+        pads.echo = None
+        if drive_pin != loaded:
+            toggles = "".join(f"set pins, {~k & 1} [{rng.choice([0, 0, 1, 2, 5, 9])}]\n"
+                              for k in range(31))
+            await load(chip, 0, assemble("set pindirs, 1\n" + toggles,
+                                         SET_BASE=drive_pin, SET_WIDTH=1))
+            loaded = drive_pin
+        await load(chip, 1, copy(sampled, observe, 1))
+        for depth, l_rt in ((2, 4), (1, 3)):
+            await chip.write(RUN, 0)
+            # Every other pin takes the other depth: only the sampled pin's may count.
+            mask = 1 << sampled if depth == 1 else 0x1FFF ^ 1 << sampled
+            await chip.write(SDEPTH0, mask & 0xFF)
+            await chip.write(SDEPTH1, mask >> 8)
+            pads.pulls, pads.echo = {}, (drive_pin, sampled)
+            await chip.write(RUN, 0x03)
+            first = len(pads.log)
+            await chip.idle(300)
+            cycles = range(first, len(pads.log))
+            drove = [pads.out(n - 1, drive_pin) for n in cycles]
+            assert [pads.pad(n, sampled) for n in cycles] == drove, "far end: t_co is not 1"
+            got = [pads.out(n, observe) for n in cycles]
+            want = [pads.out(n - l_rt, drive_pin) for n in cycles]
+            wrong = [n for n, g, w in zip(cycles, got, want) if g != w]
+            assert not wrong, (f"pin {drive_pin} -> input {sampled} at depth {depth}: round trip "
+                               f"is not {l_rt} in {len(wrong)} cycles, first {wrong[0] - first}")
+            edges = [w for v, w in zip(want, want[1:]) if v != w]
+            assert edges.count(0) > 10 and edges.count(1) > 10, f"too few edges: {len(edges)}"
+
+
+# ---------------------------------------------------------------------------------------------
 # Reset
 
 
