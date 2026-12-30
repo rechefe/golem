@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C and SWD program is loaded over the host SPI
-link into `tt_um_rechefe_golem`, run, and checked on the protocol pins against a far end, with
-the data moved through the host FIFO windows. Only the top's ports are used, so this also runs on
+"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C, SWD and JTAG program is loaded over the
+host SPI link into `tt_um_rechefe_golem`, run, and checked on the protocol pins against a far end,
+with the data moved through the host FIFO windows. Only the top's ports are used, so this also runs on
 the gate-level netlist (GATES=yes).
 
 The chip has no tick generator yet: every clock is a tick, so a bit lasts `TICKS_PER_BIT` clocks.
@@ -14,7 +14,7 @@ import pytest
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge
 
-from asm import i2c, spi, swd, uart
+from asm import i2c, jtag, spi, swd, uart
 
 CLOCK_NS = 20
 DEPTH = 4  # words per FIFO (fif.md)
@@ -369,3 +369,71 @@ async def test_swd_loaded_over_host_spi(dut):
     assert await chip.read1(SSTAT + 2) == 0x22
     assert await chip.read1(IRQ) == 0
     await chip.check_no_fifo_errors(0, 1)
+
+
+@cocotb.test()
+async def test_jtag_loaded_over_host_spi(dut):
+    """TOP-PIN-005, TOP-PIN-006, TOP-LAT-003, HST-PGM-002, HST-MAP-004, HST-CTL-001,
+    HST-FIO-001, HST-FIO-002, HST-STA-001, HST-STA-002, PMM-MEM-001, PMM-LD-001, FIF-MEM-001,
+    FIF-MEM-002, FIF-BLK-001, FIF-STA-004, FIF-STA-005, SEQ-OUT-004, SEQ-REG-005, SEQ-REG-006.
+
+    TCK, TDI, TMS on uo_out[7:5] and TDO on ui_in[3]: reset, IDCODE, IR and DR scans, a data
+    register written and read back, and a scan the host leaves unread until both FIFOs stop it."""
+    target = jtag.TapTarget(t_co=4, state="Shift-IR")  # the latest the sample point allows
+    pins = sum(1 << UO_BITS[pin - 8] for pin in (jtag.TCK_PIN, jtag.TDI_PIN, jtag.TMS_PIN))
+    chip = await start(dut, target, {0: jtag.PROGRAM}, uo_used=pins)
+    await chip.write(RUN, 0x01)
+
+    async def feed(pending):
+        tx, rx = await chip.levels(0)
+        if pending and tx < DEPTH:
+            await chip.push(0, pending[:DEPTH - tx])
+            del pending[:DEPTH - tx]
+        return rx
+
+    async def finish(scan, pending, got):
+        for _ in range(100):
+            rx = await feed(pending)
+            if rx:
+                got += await chip.pop(0, rx)
+            if len(got) >= scan.replies:
+                break
+        await chip.idle(100)
+        assert await chip.levels(0) == (0, 0) and not pending
+        assert target.tck == 0 and target.state == "Run-Test/Idle"
+        return scan.tdo(got)
+
+    async def run(scan):
+        rises = target.rises
+        value = await finish(scan, list(scan.words), [])
+        assert target.rises - rises == jtag.CLOCKS_PER_WORD * scan.replies
+        return value
+
+    await run(jtag.reset())
+    assert "Test-Logic-Reset" in target.states
+    assert await run(jtag.shift_dr(0, 32)) == 0x4BA00477
+    assert await run(jtag.shift_ir(jtag.USER, jtag.IR_WIDTH)) == jtag.IR_CAPTURE
+    assert await run(jtag.shift_dr(0xDEADBEEF, 32)) == 0
+    assert target.user == 0xDEADBEEF
+    assert await run(jtag.shift_dr(0x01234567, 32)) == 0xDEADBEEF
+    assert await run(jtag.shift_dr(0x01234567, 32)) == 0x01234567
+
+    assert await run(jtag.shift_ir(jtag.BYPASS, jtag.IR_WIDTH)) == jtag.IR_CAPTURE
+    data = random.Random(323).getrandbits(300)
+    scan = jtag.shift_dr(data, 300)
+    assert scan.replies > 2 * DEPTH
+    pending, rises = list(scan.words), target.rises
+    for _ in range(8):
+        await feed(pending)
+    await chip.idle(400)
+    # RX is full: the `in` of the next word's last bit waits, with TCK high.
+    assert await chip.levels(0) == (DEPTH, DEPTH)
+    assert target.rises - rises == jtag.CLOCKS_PER_WORD * (DEPTH + 1) and target.tck == 1
+    assert await chip.read1(SSTAT) == 0x22
+    assert await finish(scan, pending, []) == data << 1 & ((1 << 300) - 1)
+    assert target.rises - rises == jtag.CLOCKS_PER_WORD * scan.replies
+
+    assert target.shortest == {"low": 4, "high": 4}
+    assert await chip.read1(SSTAT) == 0x22  # stalled on the empty TX FIFO
+    assert await chip.read1(IRQ) == 0
+    await chip.check_no_fifo_errors(0)
