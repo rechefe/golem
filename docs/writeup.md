@@ -538,13 +538,13 @@ This build, as of 2026-12-30 (`main` at 129b986, #327):
 At 48 MHz (20.833 ns) on the 8x4 die, at about 46% placement utilisation (gds run
 52604828586), setup is met at the typical (1.20 V, 25 °C) and fast (1.32 V, -40 °C) corners
 and missed at the slow corner (1.08 V, 125 °C). The flow also reports max-slew violations at
-the slow corner. It reports these as warnings, so the `gds` job is green. The size of the
+the slow and typical corners. It reports these as warnings, so the `gds` job is green. The size of the
 slow-corner miss is in the run's STA reports, which the job log truncates; it is not given
 here. An experiment at 40 MHz on the same die (run 52368009639) gave the same slow-corner
 warnings, so the miss is not only a matter of clock speed. On the earlier 6x4 die the
-integrated chip missed setup by about 0.15 ns at both the typical and the slow corner, and
-the job failed (run 52267922940), which is why the die moved to 8x4, the competition's
-allocation.
+integrated chip missed setup at both the typical and the slow corner, and the job failed
+(run 52267922940). The die moved to 8x4 because the competition allocates 8x4 tiles, and
+that failure is why the move was made then (#307).
 
 ## 9. Repository map
 

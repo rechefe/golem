@@ -1,16 +1,16 @@
 # Golem
 
 **Clay until you write the word.** Golem is a reprogrammable protocol-emulator ASIC: silicon
-that becomes a UART, an SPI or I2C bus, a JTAG/SWD probe or a USB low-speed device, depending
-on the program you load into it. Built for the
+that becomes a UART, an SPI or I2C bus or an SWD probe, depending on the program you load
+into it. JTAG and USB low-speed are planned; USB needs the MAC units, which are not wired in yet. Built for the
 [Jane Street protocol emulator ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/)
 on IHP 130nm CMOS5L via [Tiny Tapeout](https://tinytapeout.com), 8x4 tiles.
 
 In Jewish folklore a golem is shaped from clay and animated by a word written on it:
 **אמת**, *emet*, "truth". Our verification layer carries that name. Every behaviour in the
 spec is a requirement with an ID, and the goal is a property or test for each one, checked
-against the RTL. Today 170 of the 230 live requirements are checked; the MAC block's are not
-(see `docs/writeup.md`).
+against the RTL. Today 170 of the 230 live requirements are cited by at least one property or test; most of
+the rest belong to the MAC block, which is not wired in yet (see `docs/writeup.md`).
 
 ## How it's built
 
