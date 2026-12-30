@@ -27,7 +27,7 @@ proven against the RTL.
 ## Status
 
 The whole chip is wired: a host SPI link, program memory, four sequencers with TX and RX
-FIFOs, and a shared array of protocol pins. UART, SPI and I2C programs, written with the
+FIFOs, and a shared array of protocol pins. UART, SPI, I2C and SWD programs, written with the
 assembler in `test/asm/`, are loaded over the host SPI link and pass in a simulation of the
 whole chip (`test/test_programs.py`). The MAC-assist units (`spec/mac.md`) are not wired in
 yet, so every clock is a tick. The competition write-up is [`docs/writeup.md`](docs/writeup.md);
