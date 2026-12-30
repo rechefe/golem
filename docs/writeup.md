@@ -42,8 +42,8 @@ ports, so they also run on the gate-level netlist (`GATES=yes`).
 
 The `gds` workflow (`.github/workflows/gds.yaml`) hardens the design, runs the Tiny Tapeout
 precheck and runs the whole cocotb suite, `test_programs.py` included, on the gate-level
-netlist. On 8x4 at 48 MHz all 17 gate-level tests pass and precheck passes (gds run
-52476049207, `main` plus the #316 fix, 2026-12-29).
+netlist. On 8x4 at 48 MHz the GDS, all gate-level tests and precheck pass on `main`
+(gds run 52604828586, commit 8a7486f, 2026-12-30).
 
 ## 2. Architecture
 
@@ -276,7 +276,7 @@ protocol ("written" means on `main` and passing on the chip RTL; the rest is ana
 |----------|--------|--------------------------|
 | UART, SPI master, I2C master | Written, tested on the whole chip | Nothing beyond this build. Real-world bit rates need the tick generator (section 8). |
 | JTAG | Not written | Instruction set only: 4 pins (5 with `TRST`), `out pins, 2` for TDI/TMS, side-set TCK (`TOP-PIN-004` Note, `SEQ-PIN-002` Note). |
-| SWD | Study program on the study branch, 28 words | Instruction set plus a parity bit; the study uses the CRC unit as odd parity (`spec/workloads/summary.md`), which is not wired, so parity would fall to the host or the program. |
+| SWD | Written, tested on the whole chip (#327): a read and a write program on two sequencers, `test/asm/swd.py`, `test_programs.test_swd_loaded_over_host_spi` | Nothing beyond this build; the program and the host handle parity, since the CRC unit is not wired. |
 | PS/2 | Not written, not analysed in the specs | Named only in `PLAN.md`'s list of cut programs. Two open-drain lines with a device-driven clock fit `WAIT` on the clock pin plus `IN`/`OUT`; parity as for SWD. |
 | CAN | Not written | Needs an external transceiver and stuffing after five equal bits of either value with the stuffed bit counted in the next run, which the v1 stuffer does not do (`spec/mac.md`, "What this file does not specify"). |
 | USB low speed | Study program on the study branch | Needs the MAC units: NRZI, bit stuffing that stalls the sequencer's tick, CRC5/CRC16 with a residue flag, tick resync and SOP/EOP detection. Two sequencers (RX and TX) hand off through an IRQ flag. Specified (`spec/mac.md`), RTL exists, not wired. |
@@ -483,7 +483,7 @@ This build, as of 2026-12-28 (`main` at #306):
   spend instruction words. The whole-chip tests check protocol behaviour (framing, bit order,
   handshakes, stretching, NAK), not real-world bus timing; I2C fast-mode timing is checked only on
   the reference model at 12 cycles per tick.
-- **Not written on `main`:** JTAG, SWD, PS/2, CAN and USB programs (section 5); a host SDK (the
+- **Not written on `main`:** JTAG, PS/2, CAN and USB programs (section 5); a host SDK (the
   cocotb `Chip` class in `test/test_programs.py` is the only host implementation).
 - **Deferred by `PLAN.md`'s Focus:** mutation-kill scores with `mcy` (Definition of done item 3;
   issue #51) and the traceability matrix. `formal/emet/generated/traceability.md` exists for the
