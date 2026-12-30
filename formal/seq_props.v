@@ -910,10 +910,8 @@ module seq_mac_props (
 
   reg past_stf_we = 1'b0, past_chn_write = 1'b0, past_trapping = 1'b0, past_halted_trap = 1'b0;
   reg past_jmp_macflag = 1'b0, past_jmp_taken, past_claim_ref, past_flag7, past_jmp_i7;
-  reg past_stuffed_alone = 1'b0;
   reg [13:0] past_group, past_group_value, past_pin_out;
   reg [4:0] past_pc, past_addr, past_trap_pc;
-  reg [3:0] past_stall;
   // Set by a trap, cleared at this sequencer's next tick edge (SEQ-MAC-006).
   reg fresh = 1'b0;
   always @(posedge clock) begin
@@ -932,7 +930,6 @@ module seq_mac_props (
     past_pc <= pc;
     past_addr <= instr[4:0];
     past_trap_pc <= trap_pc;
-    past_stall <= stall;
     if (clear || srst) fresh <= 1'b0;
     else if (trapping) fresh <= 1'b1;
     else if (run && tick_en) fresh <= 1'b0;
@@ -993,8 +990,6 @@ module seq_mac_props (
       (pin_out & past_group) != (past_pin_out & past_group) && out_width >= 4'd2);
     COVER_SEQ_MAC_005_reserved_width: cover (pins_comparable && past_stf_we && reserved_width &&
       (pin_out & past_group) != (past_pin_out & past_group));
-    COVER_SEQ_MAC_006_from_wait: cover (past_valid && past_trapping && past_stall[0] &&
-      past_pc != 5'd0 && pc != past_pc);
     COVER_SEQ_MAC_006_needs_run: cover (past_valid && past_halted_trap && past_trap_pc != past_pc);
     COVER_SEQ_MAC_006_first_tick: cover (fresh && live && tick_en && irq_wait && !reserved_width);
     COVER_SEQ_JMP_005_taken_by_claim_ref: cover (past_valid && past_jmp_macflag && past_jmp_i7 &&
@@ -1245,6 +1240,11 @@ module seq_stall_ref (
 `ifdef GOLEM_SEQ_MAC
     COVER_SEQ_REG_001_pc_trap:
       cover (past_valid3 && !past_reset && past_trapping && pc != 5'd0);
+    // SEQ-MAC-006: a trap that drops an outstanding delay, or abandons an instruction already
+    // blocked at a tick edge, on each blocking cause. seq_mac_props asserts what the trap does.
+    COVER_SEQ_MAC_006_from_delay: cover (witness && trapping && delay != 5'd0);
+    COVER_SEQ_MAC_006_from_wait: cover (witness && trapping && presented && wait_blocked);
+    COVER_SEQ_MAC_006_from_fifo: cover (witness && trapping && presented && fifo_blocked);
 `endif
     COVER_SEQ_REG_001_pc_reset: cover (past_valid3 && past_reset && past_pc != 5'd0);
     COVER_SEQ_REG_001_pc_hold: cover (past_valid3 && !past_reset && !past_applied && past_pc != 5'd0);

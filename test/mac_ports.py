@@ -4,7 +4,8 @@
 Only the module header is read. Any one MAC port turns every MAC check on, so a netlist with
 some of them fails to elaborate rather than skipping the checks. Issue #301 removes this switch.
 
-Run as a script, prints the Verilog define for the testbenches.
+Run as a script, prints the Verilog define for the testbenches. It prints one in both cases, so a
+Makefile that gets nothing knows the script failed.
 """
 
 import re
@@ -26,4 +27,4 @@ def has_mac_ports(verilog=GOLEM_V):
 HAS_MAC = has_mac_ports()
 
 if __name__ == "__main__":
-    print("-DGOLEM_SEQ_MAC" if HAS_MAC else "")
+    print("-DGOLEM_SEQ_MAC" if HAS_MAC else "-DGOLEM_SEQ_NO_MAC")

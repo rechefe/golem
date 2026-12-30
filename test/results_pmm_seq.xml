@@ -1,8 +1,0 @@
-<testsuites name="results">
-  <testsuite name="all" package="all">
-    <property name="random_seed" value="1798651140" />
-    <testcase name="test_pmm_par_002_reload_over_a_parked_sequencer_is_atomic" classname="test_pmm_par_rtl" file="/home/runner/work/golem/golem/test/test_pmm_par_rtl.py" lineno="200" time="0.08936882019042969" sim_time_ns="1650.0" ratio_time="18462.815067762243" />
-    <testcase name="test_pmm_par_003_resume_address" classname="test_pmm_par_rtl" file="/home/runner/work/golem/golem/test/test_pmm_par_rtl.py" lineno="230" time="0.10002493858337402" sim_time_ns="3110.0" ratio_time="31092.24603429988" />
-    <testcase name="test_pmm_par_004_reload_writes_no_state_but_instruction_memory" classname="test_pmm_par_rtl" file="/home/runner/work/golem/golem/test/test_pmm_par_rtl.py" lineno="318" time="0.12613987922668457" sim_time_ns="3230.0" ratio_time="25606.49351974884" />
-  </testsuite>
-</testsuites>

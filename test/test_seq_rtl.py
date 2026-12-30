@@ -738,7 +738,8 @@ async def test_seq_mac_002_to_005_chain_pins_and_stuffer(dut):
 async def test_seq_mac_006_trap_from_every_blocked_state(dut):
     """`SEQ-MAC-006`: each sequencer is trapped out of a blocked `WAIT`, `PUSH`, `PULL` and
     `irq set k wait` (to its own address and on), out of a delay and between two ticks; then
-    with `run` = 0 and with `srst` = 1."""
+    with `run` = 0 and with `srst` = 1. A second trace traps an `OUT` blocked on autopull and an
+    `IN` blocked on autopush."""
     programs = fill([
         wait_(1, 0, 0), push(block=1), pull(block=1), irqop(0, 1, 3),
         setop(2, 1, delay=20), setop(3, 2), inop(2, 8),
@@ -769,6 +770,19 @@ async def test_seq_mac_006_trap_from_every_blocked_state(dut):
         before = outs[edge - 1]["stall"][0]
         assert before == (1 if stall is None else stall), (edge, before)
         assert outs[edge]["pc"] == [stims[edge]["trap_pc"][0]] * N, edge
+
+    # out x, 4 (osc = 32); in x, 32; then in x, 8 and push show ISR and isc as the traps left them.
+    programs = fill([outop(2, 4), inop(2, 0), inop(2, 8), push()])
+    stims = reset_stims(3) + [config_edge({"AUTOPULL": 1, "AUTOPUSH": 1})]
+    for to in (1, 2):
+        stims += [blocked] * 2 + [trap(to)]
+    stims += [running(tx_empty=[1] * N)] * 3
+    outs = []
+    await run_trace(dut, programs, stims, outs)
+    for edge, to in ((6, 1), (9, 2)):
+        assert outs[edge - 1]["stall"] == [STALL_FIFO] * N, edge
+        assert outs[edge]["pc"] == [to] * N, edge
+    assert outs[10]["pc"] == [3] * N and outs[11]["rx_push"] == [1] * N
 
 
 @cocotb.test(skip=not HAS_MAC)
