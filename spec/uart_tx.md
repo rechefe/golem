@@ -159,10 +159,10 @@ to keep it.
 
 **Note**: the floor of two edges is not a claim about how long this block takes to reset, and
 the two numbers are not to be reconciled. One asserted edge is enough for the block to reach its
-reset state — that is `UTX-RST-001`, the check `top.md`'s `TOP-RST-001` reads at the top level —
-but the second edge is what makes `UTX-RST-001` *fire* in a compiled monitor, so a harness does
-not trim its initial `clear` run to the block's reset latency. `TOP-RST-001`'s Acceptance line
-drives two pad-low cycles for that reason and not because the block needs them.
+reset state — that is `UTX-RST-001` — but the second edge is what makes `UTX-RST-001` *fire* in a
+compiled monitor, so a harness does not trim its initial `clear` run to the block's reset
+latency. `TOP-RST-001`'s Acceptance line drives two pad-low cycles for that reason and not
+because the block needs them.
 
 **Note**: the carve-out for a harness that does not drive `clear`. `clear` is not `rst_n`:
 `top.md`'s `TOP-RST-001` makes every block's `clear` the inverse of `rst_n` *after* that input's
@@ -195,16 +195,13 @@ at the run's first edges anyway, the hypothesis that section names and hands to 
 unreset chain that caused it nor the triggered checks that went quiet beside it. Loud and
 misattributed, not silent, and it argues for the same conclusion.
 
-**Note**: both harnesses in the tree satisfy this requirement, by the two routes above.
-`formal/uart_tx_props.v` drives `golem_uart_tx.clear` itself and assumes it while fewer than two
-edges have passed, so every trace its `.sby` job proves over carries `clear` at edges 1 and 2 of
-the run — the first route. `test/test.py` reaches `clear` only through the `rst_n` chain and
-takes the second: its shared `reset()` holds the pad at 0 across the run's first five cycles
-and returns two edges after releasing it, so under `TOP-RST-001` `clear` carries 1 across five
-consecutive cycles, every one of them before the first `UTX-*` check any test in that file
-reads. This requirement needs two of the five. The claim rests on when the pad is held, never
-on `rst_n` and `clear` being one signal. Those files are the verifier's lane, and this is the
-ID they cite for it.
+**Note**: both harnesses in the tree satisfy this requirement, by the first of the two routes
+above. `formal/uart_tx_props.v` drives `golem_uart_tx.clear` itself and assumes it while fewer than
+two edges have passed, so every trace its `.sby` job proves over carries `clear` at edges 1 and 2
+of the run. `test/test_uart_tx_rtl.py` drives the same port: its `reset()` holds `clear` at 1 from
+the start of the run through five edges, before the first `UTX-*` check it reads. No harness takes
+the second route now that the block is not in the top level. Those files are the verifier's lane,
+and this is the ID they cite for it.
 
 **Note**: this is what gives `UTX-HSK-004` a base case, and with it the whole file.
 `UTX-RST-001` puts `ready = 1` at the first edge after the initial `clear` run; `UTX-HSK-004`
