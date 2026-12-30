@@ -83,6 +83,17 @@ def test_fast_mode_timing_at_a_quarter_microsecond_tick():
     assert not short, f"cycles below the fast-mode minimum: {short}"
 
 
+def test_the_slave_answers_a_cycle_after_the_edge():
+    """TOP-LAT-003: the stretch is not on SCL in the cycle in which the slave sees SCL fall."""
+    slave = i2c.I2cSlave(ADDRESS, stretch=lambda: 3)
+    released, low = None, 0
+    for sda, scl in [(released, released), (low, released)]:  # idle, START
+        assert slave.cycle({i2c.SDA_PIN: sda, i2c.SCL_PIN: scl}) == {}
+    fallen = {i2c.SDA_PIN: low, i2c.SCL_PIN: low}
+    assert slave.cycle(fallen) == {}
+    assert slave.cycle(fallen) == {i2c.SCL_PIN: 0}
+
+
 def test_the_host_may_be_late_with_the_next_byte():
     """SEQ-FIO-003: SCL stays low while the master waits for the host."""
     slave = i2c.I2cSlave(ADDRESS)
