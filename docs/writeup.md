@@ -43,9 +43,11 @@ checked against an independent far-end model on the pins. The tests use only the
 ports, so they also run on the gate-level netlist (`GATES=yes`).
 
 The `gds` workflow (`.github/workflows/gds.yaml`) hardens the design, runs the Tiny Tapeout
-precheck and runs the whole cocotb suite, `test_programs.py` included, on the gate-level
-netlist. On 8x4 at 48 MHz the GDS, all gate-level tests and precheck pass on `main`
-(gds run 52604828586, commit 8a7486f, 2026-12-30). That commit is older than the SWD programs
+precheck and runs the whole-chip bench (`test.py`, `test_programs.py` and `test_top.py`) on the
+gate-level netlist. The block-level benches (`Makefile.seq`, `.pmm`, `.hst`, `.fif`,
+`.uart_tx` and the others) run on RTL only, also inside that job. On 8x4 at 48 MHz the GDS
+and precheck pass on `main`, and the netlist bench passes 17 of 17 tests (gds run
+52604828586, commit 8a7486f, 2026-12-30). That commit is older than the SWD programs
 (#327), so the SWD test has not yet run on the gate-level netlist.
 
 ## 2. Architecture
@@ -533,9 +535,16 @@ This build, as of 2026-12-30 (`main` at 129b986, #327):
 - **No read-back** of `PC`, instruction memory or write-only registers, and no FIFO flush.
 - **Clock:** 48 MHz (`src/config.json`, `TOP-CLK-002`).
 
-Timing closes at 48 MHz (20.833 ns) on the 8x4 die, at about 46% placement utilisation
-(gds run 52604828586). On the earlier 6x4 die the integrated chip missed setup by about
-0.15 ns, which is why the die moved to 8x4, the competition's allocation.
+At 48 MHz (20.833 ns) on the 8x4 die, at about 46% placement utilisation (gds run
+52604828586), setup is met at the typical (1.20 V, 25 °C) and fast (1.32 V, -40 °C) corners
+and missed at the slow corner (1.08 V, 125 °C). The flow also reports max-slew violations at
+the slow corner. It reports these as warnings, so the `gds` job is green. The size of the
+slow-corner miss is in the run's STA reports, which the job log truncates; it is not given
+here. An experiment at 40 MHz on the same die (run 52368009639) gave the same slow-corner
+warnings, so the miss is not only a matter of clock speed. On the earlier 6x4 die the
+integrated chip missed setup by about 0.15 ns at both the typical and the slow corner, and
+the job failed (run 52267922940), which is why the die moved to 8x4, the competition's
+allocation.
 
 ## 9. Repository map
 

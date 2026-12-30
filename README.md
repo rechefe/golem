@@ -8,8 +8,9 @@ on IHP 130nm CMOS5L via [Tiny Tapeout](https://tinytapeout.com), 8x4 tiles.
 
 In Jewish folklore a golem is shaped from clay and animated by a word written on it:
 **אמת**, *emet*, "truth". Our verification layer carries that name. Every behaviour in the
-spec is a requirement with an ID, every requirement is a property, and every property is
-proven against the RTL.
+spec is a requirement with an ID, and the goal is a property or test for each one, checked
+against the RTL. Today 170 of the 230 live requirements are checked; the MAC block's are not
+(see `docs/writeup.md`).
 
 ## How it's built
 
