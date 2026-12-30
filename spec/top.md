@@ -731,7 +731,7 @@ designer confirms the first two against the real silicon.
 
 ## Status on `main`
 
-As of 2026-12-30 (`129b986`). This section reports; it requires nothing. The withdrawn
+As of 2026-12-30 (`53da4d3`). This section reports; it requires nothing. The withdrawn
 requirement below is not counted.
 
 **Not met.** Some clause of the Acceptance is false of what is on `main`:
@@ -740,7 +740,6 @@ requirement below is not counted.
 |---|---|---|
 | `TOP-CLK-001` | One clause: not every assertion in `formal/` proves unbounded. The `prove` task of `formal/emet/generated/emet_utx.sby` does not converge, and no `make` target or CI job runs it. The clock and netlist clauses are met. | #164 |
 | `TOP-CLK-002` | The third Acceptance clause fails at one corner of three. The hardening of `8a7486f` (run `52604828586`, 2026-12-29) has a worst setup slack of -8.07 ns at `nom_slow_1p08V_125C`, over 1177 violating endpoints, all register to register; it is +2.91 ns at `nom_typ_1p20V_25C` and +9.03 ns at `nom_fast_1p32V_m40C`. Hold is met at all three. The first two clauses are met (#102, `c634a04`). | #329 |
-| `TOP-LAT-003` | One clause: two far-end models in `test/` answer in the same cycle as the edge that drove them, on the reference-model bench. They are `SpiSlave` with `t_co` = 0 (`test/asm/test_spi.py`) and `I2cSlave` (`test/asm/test_i2c.py`). The whole-chip tests in `test/test_programs.py` keep the full cycle. The clause on sample points is met: the programs in `test/asm/` sample a far end's answer `L_rt` or more after the edge that asked for it. The I2C master's `WAIT` on the `SCL` it has just released starts polling sooner, but completes only once the pad has risen. | #335 |
 
 `TOP-CLK-002` was met until the design grew; its period did not change. While the top level held
 the UART transmitter alone, its third clause was met at all three corners: the first hardening at
@@ -756,17 +755,22 @@ for the most recently hardened `main` and not for its head. It flips again when 
 `main` reports all six slacks at 0 or more, and it then cites that run's six slacks, not the
 job's conclusion.
 
-**No check yet.** `TOP-LAT-004`: nothing in `test/` or `formal/` measures the round trip, so
-whether `main` meets it is not known. Its parts, `TOP-LAT-001` and `TOP-LAT-002`, are checked.
-#334 asks for the test.
+**Met.** The other twenty-four: `TOP-CLK-003`, `TOP-CLK-004`, `TOP-RST-001` … `TOP-RST-007`,
+`TOP-ENA-001`, `TOP-PIN-002` … `TOP-PIN-006`, `TOP-SYN-001` … `TOP-SYN-005` and `TOP-LAT-001` …
+`TOP-LAT-004`. Except for `TOP-LAT-003`, their checks are `formal/top.sby`, which reads the
+netlist (`top_netlist.py`) and proves the reset values (`top_props.v`), and the cocotb tests in
+`test/test_top.py`. Each check names the IDs it covers. Two kinds of clause are read by
+inspection and by no tool: those on the text of `spec/` (`TOP-CLK-004`, `TOP-SYN-004`), and
+those on what no property may constrain (`TOP-RST-006`, `TOP-SYN-004`, `TOP-LAT-003`).
 
-**Met.** The other twenty-two: `TOP-CLK-003`, `TOP-CLK-004`, `TOP-RST-001` … `TOP-RST-007`,
-`TOP-ENA-001`, `TOP-PIN-002` … `TOP-PIN-006`, `TOP-SYN-001` … `TOP-SYN-005`, `TOP-LAT-001` and
-`TOP-LAT-002`. Their checks are `formal/top.sby`, which reads the netlist (`top_netlist.py`) and
-proves the reset values (`top_props.v`), and the cocotb tests in `test/test_top.py`. Each check
-names the IDs it covers. Two kinds of clause are read by inspection and by no tool: those on the
-text of `spec/` (`TOP-CLK-004`, `TOP-SYN-004`), and those on what no property may constrain
-(`TOP-RST-006`, `TOP-SYN-004`).
+`TOP-LAT-003`'s other clauses are on the far-end models and the programs in `test/`. Tests in
+`test/asm/test_spi.py` and `test/asm/test_i2c.py` check that `SpiSlave` and `I2cSlave` answer no
+sooner than one cycle after the edge, and `EchoFar` (`test/test_top.py`) is checked for exactly
+one cycle by the test that uses it. The rest is read by inspection. `SwdTarget`
+(`test/asm/swd.py`) takes its delay as a parameter, which is 1 or more in every use, and
+`UartFar` (`test/asm/uart.py`) answers no edge. The programs in `test/asm/` sample a far end's
+answer `L_rt` or more after the edge that asked for it. The I2C master's `WAIT` on the `SCL` it
+has just released starts polling sooner, but completes only once the pad has risen.
 
 ## Withdrawn requirements
 
