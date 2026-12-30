@@ -10,6 +10,7 @@ The chip has no tick generator yet: every clock is a tick, so a bit lasts `TICKS
 import random
 
 import cocotb
+import pytest
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge
 
@@ -362,16 +363,14 @@ async def test_swd_loaded_over_host_spi(dut):
         assert target.regs[ap, 0x4] == 0xDEADBEEF, "a refused write changed the register"
         rx, rises = await transfer(0, swd.read_words(ap, 0x4), 2)
         assert swd.ack_of(rx[0]) == seen and rx[1] == 0 and rises == short
+        with pytest.raises(swd.SwdError, match="ACK"):
+            swd.read_data(rx)
 
     target.bad_parity = True
     rx, _ = await transfer(0, swd.read_words(ap, 0x4), 3)
     assert rx[1] == 0xDEADBEEF
-    try:
+    with pytest.raises(swd.SwdError, match="parity"):
         swd.read_data(rx)
-    except swd.SwdError as error:
-        assert "parity" in str(error)
-    else:
-        raise AssertionError("a wrong read parity went unnoticed")
 
     assert not target.write_errors
     assert target.idle == [swd.IDLE_CLOCKS] * len(target.log)
