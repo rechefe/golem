@@ -16,4 +16,6 @@ TOPLEVEL = tb_pmm_seq
 
 COCOTB_TEST_MODULES = test_pmm_par_rtl
 
+COMPILE_ARGS += $(or $(shell python3 $(PWD)/mac_ports.py),$(error mac_ports.py failed))
+
 include $(shell cocotb-config --makefiles)/Makefile.sim

@@ -2,8 +2,8 @@
 // seq_ref_core is one sequencer; seq_ref_shared is the synchronisers, the per-pin
 // configuration, the pin composition and the IRQ flags. seq_ref_props.v compares the two.
 //
-// Not modelled, because golem_seq_array has no port for it (issue #296): claim_ref, the
-// deadline trap, irq_set and the chain of SEQ-MAC-002/003 (OUT/IN pins, 1 use W and S).
+// Not modelled: the deadline trap, irq_set, the stuffer and the chain of SEQ-MAC-002/003 (OUT/IN
+// pins, 1 use W and S, their bypass values). seq_props.v checks those, where the ports exist.
 `default_nettype none
 
 module seq_ref_core (

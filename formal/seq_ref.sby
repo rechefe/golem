@@ -6,8 +6,10 @@
 #               so power-up values are not left free; the two starts stand in for that.
 #   cover:      every COVER_* is reachable, so no gated assertion holds vacuously.
 #
-# Assumptions: clear at edges 1-3 (SEQ-RST-006); MAC flag 7 is never read (claim_ref has no port
-# until issue #296); no pin-reading instruction at the two edges after a clear edge (TOP-RST-006).
+# Assumptions: clear at edges 1-3 (SEQ-RST-006); no pin-reading instruction at the two edges after
+# a clear edge (TOP-RST-006); and, where golem_seq_array has no claim_ref port (until issue #301),
+# MAC flag 7 is never read. Where it has the MAC ports (GOLEM_SEQ_MAC, set from test/mac_ports.py),
+# claim_ref is free and the other MAC inputs sit at their bypass values (SEQ-MAC-001).
 [tasks]
 prove
 prove_ones
@@ -24,6 +26,13 @@ cover: depth 40
 cover: btor btormc
 
 [script]
+--pycode-begin--
+import sys
+sys.path.insert(0, "../test")
+from mac_ports import HAS_MAC
+if HAS_MAC:
+    output("read -define GOLEM_SEQ_MAC")
+--pycode-end--
 read -formal golem.v
 read -formal seq_ref.v
 read -formal seq_ref_props.v

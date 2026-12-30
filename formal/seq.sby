@@ -14,14 +14,14 @@
 # second Note). SEQ-REG-001's "each pc addresses its own instruction memory" is wiring outside
 # this module: test_seq_reg_001_each_pc_addresses_its_own_memory in test/test_top.py.
 #
-# Limits of SEQ-EXE-004 and SEQ-REG-001 here: WAIT 1 MACFLAG 7 (claim_ref) and the trap's PC write
-# have no port until issue #296, and a WAIT on a pin in the first two edges after clear is
-# unconstrained (TOP-RST-006).
+# The MAC connection (SEQ-MAC-001 to -006, SEQ-IRQ-004's irq_set, flag 7 = claim_ref in
+# SEQ-JMP-005/SEQ-WAI-001, the trap as PC's fourth writer) is checked where src/golem.v has the
+# MAC ports: test/mac_ports.py decides, and GOLEM_SEQ_MAC carries it to seq_props.v. Without
+# them, WAIT on flag 7 is left unpinned here. Issue #301 removes the switch. A WAIT on a pin in the
+# first two edges after clear is unconstrained (TOP-RST-006).
 #
-# The other SEQ-* requirements are proven by seq_ref.sby, against a reference model. What neither
-# job checks: the MAC connection (SEQ-MAC-001 to -006, SEQ-IRQ-004's irq_set), whose ports this
-# module does not have yet (issue #296 adds them, issue #297 carries the checks), and structural
-# claims about the elaborated graph (issue #231).
+# The other SEQ-* requirements are proven by seq_ref.sby, against a reference model. Neither job
+# checks structural claims about the elaborated graph (issue #231).
 [tasks]
 prove
 cover
@@ -36,6 +36,13 @@ prove: abc pdr
 cover: smtbmc boolector
 
 [script]
+--pycode-begin--
+import sys
+sys.path.insert(0, "../test")
+from mac_ports import HAS_MAC
+if HAS_MAC:
+    output("read -define GOLEM_SEQ_MAC")
+--pycode-end--
 read -formal golem.v
 read -formal seq_props.v
 prep -top seq_formal

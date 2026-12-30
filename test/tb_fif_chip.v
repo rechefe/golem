@@ -181,6 +181,10 @@ module tb_fif_chip ();
       .host_rx_data_s3(host_rx_data_s3)
   );
 
+  // No MAC units here: their inputs sit at the bypass values (SEQ-MAC-001).
+  wire chn_out_bit_s0, chn_out_bit_s1, chn_out_bit_s2, chn_out_bit_s3;
+  wire chn_in_pin_s0, chn_in_pin_s1, chn_in_pin_s2, chn_in_pin_s3;
+
   golem_seq_array seq (
       .clock(clock),
       .clear(clear),
@@ -256,6 +260,50 @@ module tb_fif_chip ();
       .maccfg_we_s3(maccfg_we_s3),
       .pin_out(pin_out),
       .pin_oe(pin_oe),
+`ifdef GOLEM_SEQ_MAC
+      .claim_ref_s0(1'b0),
+      .stf_we_s0(1'b0),
+      .trap_s0(1'b0),
+      .trap_pc_s0(5'd0),
+      .chn_out_pins_s0({1'b0, chn_out_bit_s0}),
+      .chn_in_bit_s0(chn_in_pin_s0),
+      .chn_out_s0(),
+      .chn_out_bit_s0(chn_out_bit_s0),
+      .chn_in_s0(),
+      .chn_in_pin_s0(chn_in_pin_s0),
+      .claim_ref_s1(1'b0),
+      .stf_we_s1(1'b0),
+      .trap_s1(1'b0),
+      .trap_pc_s1(5'd0),
+      .chn_out_pins_s1({1'b0, chn_out_bit_s1}),
+      .chn_in_bit_s1(chn_in_pin_s1),
+      .chn_out_s1(),
+      .chn_out_bit_s1(chn_out_bit_s1),
+      .chn_in_s1(),
+      .chn_in_pin_s1(chn_in_pin_s1),
+      .claim_ref_s2(1'b0),
+      .stf_we_s2(1'b0),
+      .trap_s2(1'b0),
+      .trap_pc_s2(5'd0),
+      .chn_out_pins_s2({1'b0, chn_out_bit_s2}),
+      .chn_in_bit_s2(chn_in_pin_s2),
+      .chn_out_s2(),
+      .chn_out_bit_s2(chn_out_bit_s2),
+      .chn_in_s2(),
+      .chn_in_pin_s2(chn_in_pin_s2),
+      .claim_ref_s3(1'b0),
+      .stf_we_s3(1'b0),
+      .trap_s3(1'b0),
+      .trap_pc_s3(5'd0),
+      .chn_out_pins_s3({1'b0, chn_out_bit_s3}),
+      .chn_in_bit_s3(chn_in_pin_s3),
+      .chn_out_s3(),
+      .chn_out_bit_s3(chn_out_bit_s3),
+      .chn_in_s3(),
+      .chn_in_pin_s3(chn_in_pin_s3),
+      .irq_set(8'd0),
+      .pin_in(),
+`endif
       .irq_flags(irq_flags)
   );
 

@@ -23,6 +23,10 @@ module seq_ref_formal (
     input wire [127:0] tx_data,
     input wire [  3:0] tx_empty,
     input wire [  3:0] rx_full
+`ifdef GOLEM_SEQ_MAC
+    ,
+    input wire [  3:0] claim_ref
+`endif
 );
   wire [ 19:0] pc;
   wire [ 15:0] stall;
@@ -34,7 +38,31 @@ module seq_ref_formal (
   wire [  7:0] pin_oe, irq_flags;
   wire [ 47:0] pin_cfg_q;
 
+`ifdef GOLEM_SEQ_MAC
+  // The chain at its bypass values (SEQ-MAC-001), as the model has it.
+  wire [3:0] chn_out_bit, chn_in_pin;
+`endif
+
   golem_seq_array dut (
+`ifdef GOLEM_SEQ_MAC
+      .claim_ref_s0(claim_ref[0]), .stf_we_s0(1'b0), .trap_s0(1'b0), .trap_pc_s0(5'd0),
+      .chn_out_pins_s0({1'b0, chn_out_bit[0]}), .chn_out_bit_s0(chn_out_bit[0]),
+      .chn_in_bit_s0(chn_in_pin[0]), .chn_in_pin_s0(chn_in_pin[0]),
+      .chn_out_s0(), .chn_in_s0(),
+      .claim_ref_s1(claim_ref[1]), .stf_we_s1(1'b0), .trap_s1(1'b0), .trap_pc_s1(5'd0),
+      .chn_out_pins_s1({1'b0, chn_out_bit[1]}), .chn_out_bit_s1(chn_out_bit[1]),
+      .chn_in_bit_s1(chn_in_pin[1]), .chn_in_pin_s1(chn_in_pin[1]),
+      .chn_out_s1(), .chn_in_s1(),
+      .claim_ref_s2(claim_ref[2]), .stf_we_s2(1'b0), .trap_s2(1'b0), .trap_pc_s2(5'd0),
+      .chn_out_pins_s2({1'b0, chn_out_bit[2]}), .chn_out_bit_s2(chn_out_bit[2]),
+      .chn_in_bit_s2(chn_in_pin[2]), .chn_in_pin_s2(chn_in_pin[2]),
+      .chn_out_s2(), .chn_in_s2(),
+      .claim_ref_s3(claim_ref[3]), .stf_we_s3(1'b0), .trap_s3(1'b0), .trap_pc_s3(5'd0),
+      .chn_out_pins_s3({1'b0, chn_out_bit[3]}), .chn_out_bit_s3(chn_out_bit[3]),
+      .chn_in_bit_s3(chn_in_pin[3]), .chn_in_pin_s3(chn_in_pin[3]),
+      .chn_out_s3(), .chn_in_s3(),
+      .irq_set(8'd0), .pin_in(),
+`endif
       .clock(clock), .clear(clear), .prot_in(prot_in),
       .pin_cfg_we(pin_cfg_we), .pin_cfg_wdata(pin_cfg_wdata), .pin_cfg_q(pin_cfg_q),
       .irq_host_clr(irq_host_clr), .irq_flags(irq_flags), .mac_crc(mac_crc), .mac_flags(mac_flags),
@@ -233,11 +261,18 @@ module seq_ref_formal (
           autopush_now, wait_blocked, fifo_blocked, side_write, dst_write, osre, taken,
           pull_runs, push_runs, skipped, side_over_dst;
 
+      // SEQ-JMP-005: flag 7 is this sequencer's claim_ref.
+`ifdef GOLEM_SEQ_MAC
+      wire [7:0] flags = {claim_ref[s], mac_flags[6:0]};
+`else
+      wire [7:0] flags = mac_flags;
+`endif
+
       seq_ref_core core (
           .clock(clock), .clear(clear), .srst(srst[s]), .run(run[s]), .tick_en(tick_en[s]),
           .instr(ins), .cfg_we(cfg_we[s]), .cfg_wdata(cfg_wdata[46*s+:46]),
           .tx_data(tx_data[32*s+:32]), .tx_empty(tx_empty[s]), .rx_full(rx_full[s]),
-          .pin_value(pin_value), .irq_flags(m_irq_flags), .mac_flags(mac_flags), .mac_crc(mac_crc),
+          .pin_value(pin_value), .irq_flags(m_irq_flags), .mac_flags(flags), .mac_crc(mac_crc),
           .cfg_q(m_cfg_q), .pc(m_pc), .stall(m_stall), .tx_pop(m_tx_pop), .rx_push(m_rx_push),
           .rx_data(m_rx_data), .maccfg_we(m_maccfg_we), .maccfg_data(m_maccfg_data),
           .val_we(m_val_we[16*s+:16]), .val(m_val[16*s+:16]), .dir_we(m_dir_we[16*s+:16]),
@@ -251,15 +286,17 @@ module seq_ref_formal (
           .x_q(x), .y_q(y), .osc_q(osc), .isc_q(isc)
       );
 
-      // Limits (see seq_ref.sby): claim_ref has no port (issue #296), and a pin read in the two
-      // edges after clear sees an unconstrained chain (TOP-RST-006).
+      // Limits (see seq_ref.sby): a pin read in the two edges after clear sees an unconstrained
+      // chain (TOP-RST-006), and flag 7 is not read where claim_ref has no port (issue #301).
       wire reads_mac7 = (opcode == 3'd1 && ins[6:5] == 2'd2 && ins[2:0] == 3'd7) ||
           (opcode == 3'd0 && f75 == 3'd7 && ins[10:8] == 3'd7);
       wire reads_pin = (opcode == 3'd1 && ins[6:5] == 2'd0) || (opcode == 3'd0 && f75 == 3'd6) ||
           (opcode == 3'd2 && f75 == 3'd0) || (opcode == 3'd5 && ins[2:0] == 3'd0);
       always @(*)
         if (!clear && !srst[s] && run[s] && tick_en[s]) begin
+`ifndef GOLEM_SEQ_MAC
           assume (!reads_mac7);
+`endif
           if (past_clear || past_clear2) assume (!reads_pin);
         end
 
