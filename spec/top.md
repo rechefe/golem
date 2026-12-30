@@ -110,12 +110,30 @@ count in this directory is a count of `clk` cycles and converts to time at that 
 frequency this directory derives is derived from 48 MHz.
 
 **Acceptance**: `info.yaml` declares `clock_hz: 48000000`, `src/config.json` sets
-`CLOCK_PERIOD` to 20.833 ns **or shorter**, and the GDS closes timing at the period it sets.
+`CLOCK_PERIOD` to 20.833 ns **or shorter**, and the GDS closes timing at the period it sets:
+the static timing analysis of the routed layout reports a worst setup slack and a worst hold
+slack that are both at least 0 at **each** of the three corners `nom_fast_1p32V_m40C`,
+`nom_typ_1p20V_25C` and `nom_slow_1p08V_125C`.
 
 **Note**: the bound on `CLOCK_PERIOD` is an upper bound because `CLOCK_PERIOD` is the static
 timing constraint, not a declaration of operating speed. A longer period closes timing more
 easily and at a lower frequency, so any `CLOCK_PERIOD` above 20.833 ns leaves a chip that is
 not shown to run at 48 MHz; tightening it below 20.833 ns for margin is always conformant.
+
+**Note**: the slacks are read from the hardening run's own summary,
+`runs/wokwi/*-openroad-stapostpnr/summary.rpt` in the `GDS_logs` artifact of the `gds` workflow:
+one row per corner, columns *Setup Worst Slack* and *Hold Worst Slack*. A green `gds` job is not
+evidence for this clause. The flow fails the job on a setup violation at the typical corner
+alone (`TIMING_VIOLATION_CORNERS` is `*typ*`) and reports one at the slow or fast corner as a
+warning, so a layout that misses setup at the slow corner still hardens green.
+
+**Note**: all three corners and not the typical one, because nothing selects the parts or
+controls their supply and temperature. A layout that closes only at the typical corner shows
+48 MHz for a typical die at 1.20 V and 25 °C, and the Statement carries no such condition.
+
+**Note**: the summary's *Max Slew* and *Max Cap* counts are no part of this clause. They count
+pins over a cell library's transition and load limits, not paths short of slack. A run can
+therefore meet this clause and still report them.
 
 **Note**: 48 MHz and not 50 because USB low speed is 1.5 Mbit/s, which is exactly 32 cycles per
 bit at 48 MHz and 33.33 at 50. A fractional divider at 50 MHz places edges ±1.5 % of a bit time
@@ -828,23 +846,25 @@ clause that waits is named below. The three buckets are disjoint and cover all 2
   readings differ materially and the Acceptance's is the one that holds. #57 reported that and
   `rtl/src/top.ml:43-54` records it.
 
-Of that last group, this one requirement `main` does **not** meet as of 2026-12-25, listed
-rather than counted so it stays checkable against the repo. The row fails non-vacuously: it
-names something in the repository today that the requirement's check reads and rejects, which is
-what separates this table from the bucket above it.
+Of that last group, these are the requirements `main` does **not** meet — `TOP-CLK-002` as of
+2026-12-30, `TOP-SYN-003` as of 2026-12-25 — listed rather than counted so each stays checkable.
+Each row fails non-vacuously: it names something that exists today, in the repository or in a
+hardening run of it, that the requirement's check reads and rejects, which is what separates
+this table from the bucket above it.
 
 | ID | How `main` fails it | Filed as |
 |---|---|---|
+| `TOP-CLK-002` | The third Acceptance clause fails at one corner of three. The hardening of `8a7486f` (run `52604828586`, 2026-12-29) has a worst setup slack of -8.07 ns at `nom_slow_1p08V_125C`, over 1177 violating endpoints, all register to register; it is +2.91 ns at `nom_typ_1p20V_25C` and +9.03 ns at `nom_fast_1p32V_m40C`. Hold is met at all three. The first two clauses are met (#102, `c634a04`). | #329 |
 | `TOP-SYN-003` | Seven of the thirteen protocol input bits — `uio_in[7:1]` — reach no flip-flop at all, so none of those seven has a depth to select and none has the depth-2 reset default. The other six (`ui_in[7:3]` as the gate's `data` and `uio_in[0]` as its `valid`) have it, at `rtl/src/top.ml:101-103`. | unfiled |
 
-**Unfiled** means exactly that: as of 2026-12-25 no issue *asks* for the work that row needs,
-and this table names none. The column names the issue whose text asks for a row's work,
+**Unfiled** means exactly that: as of 2026-12-25 no issue *asks* for the work `TOP-SYN-003`'s row
+needs, and this table names none. The column names the issue whose text asks for a row's work,
 which is why #52 and #80 are not in it: they ask the designer to *measure* `L_out` and `L_in`
 separately and report them — the constants in `TOP-LAT-001` and `TOP-LAT-002`, against RTL and
 GDS that exist — and ask for no chain, no `rst_n` chain, no depth default and no output register.
 
-That row's work is `TOP-SYN-003` in two parts: the chains on `uio_in[7:1]`, the seven of the
-thirteen protocol input bits nothing reads today, which #96 left to the pin array
+The unfiled row's work is `TOP-SYN-003` in two parts: the chains on `uio_in[7:1]`, the seven of
+the thirteen protocol input bits nothing reads today, which #96 left to the pin array
 (`TOP-PIN-004`) because a chain on an unread input is dead logic synthesis removes
 (`rtl/src/top.ml:33-40` records that scoping); and the depth-1 selection, which is `SEQ-*`
 configuration state. Both are outside this file's lane, so they travel as an `agent:designer`
@@ -853,36 +873,41 @@ yet; filing them is the orchestrator's **Plan ahead** step (`agents/orchestrator
 whose scope comes from requirements merged into `spec/` on `main` — which these now are, through
 #53.
 
-**The six rows that flipped to met, and what met each.** This table carried seven rows until
-2026-12-19. Six of them name work that has since landed on `main`; each is listed with the PR
-and merge commit that met it, so the flip stays as checkable as the row was.
+**The rows that flipped to met, and what met each.** This table carried seven rows until
+2026-12-19. Six of them name work that has since landed on `main`; five are listed here with the
+PR and merge commit that met each, so the flip stays as checkable as the row was. The sixth,
+`TOP-CLK-002`, flipped to met with #102 and has since flipped back, so it is in the table above.
 
 | ID | What `main` has now | Landed by |
 |---|---|---|
-| `TOP-CLK-002` | `info.yaml` declares `clock_hz: 48000000` and `src/config.json` sets `CLOCK_PERIOD: 20.833`. | #102, `c634a04` |
 | `TOP-RST-001` | `clear` is the depth-2 synchronised `rst_n`, inverted, so it follows the pad two cycles behind on both edges (`rtl/src/top.ml:92-97`). | #96, `ad77ddd` |
 | `TOP-SYN-001` | Every external input the core reads reaches it only through a chain whose first stage sits on the port (`rtl/src/top.ml:101-103`); `uio_in[7:1]`, which no path reads, forms no other path either. | #96, `ad77ddd` |
 | `TOP-SYN-002` | `rst_n` and `ui_in[2:0]` each have exactly two stages, from the generator constant `sync_depth = 2` that no configuration register can change (`rtl/src/top.ml:41,92-102`). | #96, `ad77ddd` |
 | `TOP-LAT-001` | All 24 output bits of the generated Verilog are flip-flop outputs with no cell between register and port, checked structurally rather than by cycle count (`rtl/src/top.ml:127-129`, expect test at `rtl/test/test_top.ml:68-96`). | #96, `ad77ddd` |
 | `TOP-LAT-002` | `L_in` = 2 from the shift the `N`-free form prescribes, with its pre-chain leg taken at `golem_uart_tx`'s own ports in the same design rather than from an older pad-to-pad measurement: the gate's core path costs `N` = 1 there, pad to pad costs 4, so the shift is 3 and `L_in` = 3 − `L_out` = 2 (`rtl/test/test_top.ml:160-181`). | #96, `ad77ddd` |
 
-Three of those rows need reading exactly. `TOP-CLK-002`'s third Acceptance clause — the GDS
-closing timing at the period `src/config.json` sets — has since been run at 20.833 ns and
-passes. Every `gds` run on `main` after the retarget landed reports a successful hardening job,
-from the first, on `b048537` (run `50552054044`, 2026-12-19 23:10), to the most recent, on
-`5161754` (run `51547370434`, 2026-12-24 08:38). The clause no longer rests on the inference
-this paragraph first carried it on — that a period which closes implies every longer one closes
-— and `504989b`'s hardening at `CLOCK_PERIOD` = 20 ns (run `50479472818`, 2026-12-19 11:03) is
-now corroboration rather than the evidence. The hardened commit trails `main`'s head: `gds`
-does not run on pull requests, and its push runs on `main` do not always fire (#82 records one
-that did not), so the clause is met on the most recently hardened `main` rather than on its
-head. `TOP-LAT-001` and `TOP-LAT-002` are met on their runnable clauses alone, as the bucket
-above says: the cocotb clause of the first and the `d` = 1 leg of the second still wait on
-`SEQ-*`. Both constants are measured against the generated Verilog; #80's PR #82 landed as
-`03184b2` and re-measures them against that same generated Verilog at 48 MHz, by the two expect
-tests, arguing the GDS case from the 20 ns post-PnR STA above rather than from a 48 MHz
-hardening run, which did not exist when it was written. So it corroborates these two rows
-rather than being what met them.
+`TOP-CLK-002` flipped back because the design grew, not because its period changed. While the
+top level held the UART gate alone, its third clause was met at all three corners: the first
+hardening at 20.833 ns (`b048537`, run `50552054044`, 2026-12-19) and the last one before the
+whole chip was wired in (`ccdcadd`, run `52082384546`, 2026-12-27) both report a worst setup
+slack of +15.78 ns, at the slow corner, and a worst hold slack of +0.11 ns, at the fast one.
+#294 (`db8ad91`) wired the whole chip in, and both hardenings of `main` that completed since
+miss setup at the slow corner: `42b2201` (run `52267922940`, 2026-12-28) by 13.77 ns on the
+smaller 6x4 die, where it missed the typical corner by 0.72 ns too and so failed the job, and
+`8a7486f` by 8.07 ns on 8x4, where the job is green. `gds` does not run on pull requests, and
+its push runs on `main` do not always fire (#82 records one that did not), so this row speaks
+for the most recently hardened `main` and not for its head. It flips again when a hardening of
+`main` reports all six slacks at 0 or more, and it then cites that run's six slacks, not the
+job's conclusion.
+
+Two of the rows above need reading exactly. `TOP-LAT-001` and `TOP-LAT-002` are met on their
+runnable clauses alone, as the bucket above says: the cocotb clause of the first and the `d` = 1
+leg of the second still wait on `SEQ-*`. Both constants are measured against the generated
+Verilog; #80's PR #82 landed as `03184b2` and re-measures them against that same generated
+Verilog at 48 MHz, by the two expect tests, arguing the GDS case from the post-PnR STA of
+`504989b`'s hardening at `CLOCK_PERIOD` = 20 ns (run `50479472818`, 2026-12-19) rather than from
+a 48 MHz hardening run, which did not exist when it was written. So it corroborates these two
+rows rather than being what met them.
 
 `TOP-RST-006` needs the same care one bucket up: it is met **by construction**, and its netlist
 clause is unread. `Reg_spec.create ~clock:i.clk ()` on the `rst_n` chain
@@ -895,10 +920,10 @@ synchronised is the same gate wiring, and it clears `uo_out` to the gate's idle 
 `ready` = 1) rather than to 0, so `uo_out[0]` still contradicts `TOP-RST-004` and `uo_out[1]`
 still contradicts `TOP-RST-007` and `TOP-PIN-006`.
 
-The other thirteen — `TOP-CLK-001` … `TOP-CLK-003`, `TOP-RST-001`, `TOP-RST-002`, `TOP-RST-003`,
+The other twelve — `TOP-CLK-001`, `TOP-CLK-003`, `TOP-RST-001`, `TOP-RST-002`, `TOP-RST-003`,
 `TOP-RST-005`, `TOP-RST-006`, `TOP-ENA-001`, `TOP-SYN-001`, `TOP-SYN-002`, `TOP-LAT-001` and
 `TOP-LAT-002` — `main` meets today: the fourteen checkable against the transitional top level,
-less `TOP-SYN-003`.
+less `TOP-CLK-002` and `TOP-SYN-003`.
 
 Meeting them moved the gate's waveform at the chip boundary later by `L_in` on its inputs
 and `L_out` on its outputs, and changed no `UTX-*` requirement: all of those are stated at
