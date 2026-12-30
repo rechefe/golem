@@ -4,7 +4,8 @@ end on the pads.
 A far end is anything with `cycle(driven) -> pulls`, called once per clock cycle: `driven` maps
 each output pin index (spec/seq.md, "Pin index spaces") to the level golem drives on it, or None
 where a `uio` pad is released, and `pulls` maps an input pin index to the level the far end
-drives onto that pad during the same cycle. An undriven `uio` pad reads 1 (pull-up).
+drives onto that pad during the same cycle. An undriven `uio` pad reads 1 (pull-up). A pull that
+answers an edge in `driven` must first appear in a later cycle's return (TOP-LAT-003).
 """
 
 from collections import deque

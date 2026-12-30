@@ -247,17 +247,6 @@ async def test_spi_loaded_over_host_spi(dut):
     await chip.check_no_fifo_errors(0)
 
 
-class Late:
-    """TOP-LAT-003 for a far end that would answer in the cycle it sees an edge."""
-
-    def __init__(self, far):
-        self.far, self.pulls = far, {}
-
-    def cycle(self, driven):
-        pulls, self.pulls = self.pulls, self.far.cycle(driven)
-        return pulls
-
-
 @cocotb.test()
 async def test_i2c_loaded_over_host_spi(dut):
     """TOP-PIN-004, HST-PGM-002, HST-MAP-004, HST-CTL-001, HST-CTL-003, HST-FIO-001,
@@ -270,7 +259,7 @@ async def test_i2c_loaded_over_host_spi(dut):
     rng = random.Random(249)
     slave = i2c.I2cSlave(address, read_data=[0x5A, 0x00, 0xFF],
                          stretch=lambda: rng.choice([0, 0, 0, 40]))
-    chip = await start(dut, Late(slave), {0: i2c.MASTER},
+    chip = await start(dut, slave, {0: i2c.MASTER},
                        uio_used=1 << i2c.SDA_PIN | 1 << i2c.SCL_PIN)
     await chip.write(OD, sum(1 << pin for pin in i2c.OPEN_DRAIN))
     await chip.write(RUN, 0x01)
