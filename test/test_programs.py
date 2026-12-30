@@ -317,7 +317,8 @@ async def test_i2c_loaded_over_host_spi(dut):
 @cocotb.test()
 async def test_swd_loaded_over_host_spi(dut):
     """TOP-PIN-004, TOP-PIN-006, TOP-LAT-003, HST-PGM-002, HST-MAP-004, HST-CTL-001,
-    HST-FIO-001, HST-FIO-002, HST-STA-001, HST-STA-002, SEQ-FIO-002, SEQ-FIO-003, SEQ-PIN-004,
+    HST-FIO-001, HST-FIO-002, HST-STA-001, HST-STA-002, PMM-MEM-001, PMM-LD-001, FIF-MEM-001,
+    FIF-MEM-002, FIF-BLK-001, FIF-STA-004, FIF-STA-005, SEQ-FIO-002, SEQ-FIO-003, SEQ-PIN-004,
     SEQ-PIN-012.
 
     The read program on sequencer 0 and the write program on sequencer 1, SWDIO on uio[0] and

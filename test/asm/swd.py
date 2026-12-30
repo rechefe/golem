@@ -15,6 +15,10 @@ has no data phase. Line reset and the JTAG-to-SWD sequence are not here.
 `WRITE`  TX: `write_words` (all three are taken whatever the ACK). RX: ACK, after the last clock.
 
 `ack_of` reads the ACK word: 1 OK, 2 WAIT, 4 FAULT, 7 no answer.
+
+Loaded with `Program.load_bursts` (HST-PGM-002, PMM-LD-001), one instruction memory each
+(PMM-MEM-001); words pass through that sequencer's own FIFOs, in order (FIF-MEM-001, FIF-MEM-002),
+and a `pull block` waits for the host's word (FIF-BLK-001).
 """
 
 from .assembler import assemble

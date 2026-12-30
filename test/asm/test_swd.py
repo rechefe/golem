@@ -52,7 +52,7 @@ def test_write_then_read(divider, t_co):
     """SEQ-ENC-003, SEQ-ENC-005, SEQ-EXE-001, SEQ-EXE-003, SEQ-FIO-002, SEQ-FIO-003, SEQ-IN-001,
     SEQ-IN-003, SEQ-JMP-002, SEQ-JMP-003, SEQ-MOV-002, SEQ-MOV-004, SEQ-OUT-001, SEQ-PIN-004,
     SEQ-PIN-012, SEQ-SET-001: request, turnarounds, ACK, data and parity, both directions, at
-    the latest clock-to-out the sample point allows."""
+    clock-to-out up to the latest the sample point allows."""
     target = swd.SwdTarget(t_co=t_co)
     b = bench(target, divider)
     rng = random.Random(322)
