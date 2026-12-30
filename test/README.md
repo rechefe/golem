@@ -66,8 +66,8 @@ program = assemble(source, OUT_BASE=8, OUT_WIDTH=1)   # words, config, labels
 program.load_bursts(0)                                # [(address, bytes), ...] for sequencer 0
 ```
 
-`asm/uart.py`, `asm/spi.py` and `asm/i2c.py` hold the UART, SPI and I2C programs, each with its
-pin assignment, host word format and a far-end model. `asm/bench.py` runs them on
+`asm/uart.py`, `asm/spi.py`, `asm/i2c.py` and `asm/swd.py` hold the UART, SPI, I2C and SWD programs,
+each with its pin assignment, host word format and a far-end model. `asm/bench.py` runs them on
 `seq_model.py`; the far ends see only pad levels, so they do not depend on the model.
 `test_programs.py` runs the same programs and far ends on the whole chip, loading them and moving
 their data over host SPI; it is part of the default bench (`test.py`'s).
