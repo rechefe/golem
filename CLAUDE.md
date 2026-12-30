@@ -64,9 +64,22 @@ the compile command instead of erroring):
 ```
 sudo apt-get install -y iverilog        # once per container
 python3 -m pip install pytest==8.4.2    # once per container, for the pytest targets
-PATH=/usr/bin:$PATH make ci             # or make sim: /usr/bin holds no Yosys, so formal still
-                                        # finds the suite's
-make emet-test                          # again, unprefixed, if the line above stopped there
+# the next line alone in one Bash call, with run_in_background: true
+{ PATH=/usr/bin:$PATH make ci; echo "ci-exit $?"; } > /tmp/ci.log 2>&1
+                                        # make sim alone takes the same PATH; /usr/bin holds no
+                                        # Yosys, so formal still finds the suite's
+make emet-test                          # again, unprefixed, if make ci stopped there
+```
+
+`make ci` needs `run_in_background` because it outlasts any foreground Bash call: `sim` and `formal`
+run one after the other and take 13 to 18 minutes together on CI's runners (measured 2026-12-30),
+while the call is killed at its 600000 ms maximum. Start `make formal sim` the same way. Do not
+edit the working tree while it runs: each target reads the files only when its turn comes. Wait in
+the foreground, with this call's timeout set to 600000, and repeat the wait until the output ends
+in a `ci-exit` line; until then you do not know whether it passed:
+
+```
+timeout 590 bash -c 'until grep -q "^ci-exit" /tmp/ci.log; do sleep 5; done'; tail -n 20 /tmp/ci.log
 ```
 
 The prefixed `make ci` runs every target and then fails at its last one, `emet-test`, on an
