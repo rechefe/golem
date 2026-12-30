@@ -1,6 +1,11 @@
 // Formal properties for golem_seq_array (spec/seq.md).
-// Black-box harness: every port of the DUT is mirrored as a harness input or output, no
-// internal signal is read, and every assertion is named after the requirement ID it checks.
+// Black-box harness: no internal signal is read, and every assertion is named after the
+// requirement ID it checks. Every DUT port is connected except the outputs cfg_q_s0..s3 and
+// pin_cfg_q, which only SEQ-RST-003 needs: seq_ref_props.v connects and checks them.
+// Each sequencer also has a seq_stall_ref (below) for SEQ-EXE-004 and SEQ-REG-001.
+// GOLEM_SEQ_MAC is defined by seq.sby where golem_seq_array has the MAC ports; without it the MAC
+// ports, their properties (SEQ-MAC-*, SEQ-JMP-005, SEQ-IRQ-004's irq_set) and the trap are left
+// out, until issue #301.
 `default_nettype none
 
 module seq_formal (
@@ -51,7 +56,9 @@ module seq_formal (
     input wire [45:0] cfg_wdata_s3,
     input wire [31:0] tx_data_s3,
     input wire        tx_empty_s3,
-    input wire        rx_full_s3,
+    input wire        rx_full_s3
+`ifdef GOLEM_SEQ_MAC
+    ,
 
     // The MAC ports (spec/seq.md, "Interface"), free within SEQ-MAC-001's bounds.
     input wire [ 7:0] irq_set,
@@ -82,7 +89,14 @@ module seq_formal (
     input wire [ 4:0] trap_pc_s3,
     input wire [ 1:0] chn_out_pins_s3,
     input wire        chn_in_bit_s3
+`endif
 );
+  // SEQ-REG-001, first Acceptance clause ("pc is 5 bits wide in the generated Verilog"):
+  // discharged by inspecting golem_seq_array's module header in src/golem.v (`output [4:0]
+  // pc_s0`..`pc_s3`), which these wires mirror. No assertion checks it, and Yosys only warns on
+  // a width mismatch. The third clause (who may write PC) is in seq_stall_ref; the second (each
+  // pc addresses its own instruction memory) is a fact of the chip's wiring, checked by
+  // test_seq_reg_001_each_pc_addresses_its_own_memory in test/test_top.py.
   wire [4:0] pc_s0, pc_s1, pc_s2, pc_s3;
   wire [3:0] stall_s0, stall_s1, stall_s2, stall_s3;
   wire tx_pop_s0, tx_pop_s1, tx_pop_s2, tx_pop_s3;
@@ -94,11 +108,13 @@ module seq_formal (
   wire [7:0] pin_oe;
   wire [7:0] irq_flags;
 
+`ifdef GOLEM_SEQ_MAC
   wire [15:0] pin_in;
   wire chn_out_s0, chn_out_s1, chn_out_s2, chn_out_s3;
   wire chn_out_bit_s0, chn_out_bit_s1, chn_out_bit_s2, chn_out_bit_s3;
   wire chn_in_s0, chn_in_s1, chn_in_s2, chn_in_s3;
   wire chn_in_pin_s0, chn_in_pin_s1, chn_in_pin_s2, chn_in_pin_s3;
+`endif
 
   golem_seq_array dut (
       .irq_host_clr(irq_host_clr),
@@ -175,6 +191,7 @@ module seq_formal (
       .maccfg_we_s3(maccfg_we_s3),
       .pin_out(pin_out),
       .pin_oe(pin_oe),
+`ifdef GOLEM_SEQ_MAC
       .claim_ref_s0(claim_ref_s0),
       .stf_we_s0(stf_we_s0),
       .trap_s0(trap_s0),
@@ -217,6 +234,7 @@ module seq_formal (
       .chn_in_pin_s3(chn_in_pin_s3),
       .irq_set(irq_set),
       .pin_in(pin_in),
+`endif
       .irq_flags(irq_flags)
   );
 
@@ -239,12 +257,16 @@ module seq_formal (
   // One-cycle-delayed copies of the signals SEQ-RST-001/004/005 pin at edge e+1, so a cover
   // can show each was dirty at edge e -- i.e. that the assertion below is not vacuously true
   // of a design that simply never sets these in the first place.
-  reg [4:0] pc_s0_d, pc_s1_d, pc_s2_d, pc_s3_d;
-  reg [13:0] pin_out_d;
-  reg [7:0] pin_oe_d;
-  reg [7:0] irq_flags_d;
-  reg [3:0] stall_s0_d;
-  reg tx_pop_s0_d, rx_push_s0_d, maccfg_we_s0_d;
+  // Initialised to 0 so that no dirty cover is discharged by a free power-up value of a shadow.
+  // The _dd copies of stall serve SEQ-RST-002: SEQ-EXE-004 has already zeroed stall at the
+  // clear edge itself, so an outstanding delay tick is visible one edge before it.
+  reg [4:0] pc_s0_d = 5'd0, pc_s1_d = 5'd0, pc_s2_d = 5'd0, pc_s3_d = 5'd0;
+  reg [13:0] pin_out_d = 14'd0;
+  reg [7:0] pin_oe_d = 8'd0;
+  reg [7:0] irq_flags_d = 8'd0;
+  reg [3:0] stall_s0_d = 4'd0, stall_s1_d = 4'd0, stall_s2_d = 4'd0, stall_s3_d = 4'd0;
+  reg [3:0] stall_s0_dd = 4'd0, stall_s1_dd = 4'd0, stall_s2_dd = 4'd0, stall_s3_dd = 4'd0;
+  reg tx_pop_s0_d = 1'b0, rx_push_s0_d = 1'b0, maccfg_we_s0_d = 1'b0;
   always @(posedge clock) begin
     pc_s0_d <= pc_s0;
     pc_s1_d <= pc_s1;
@@ -254,6 +276,13 @@ module seq_formal (
     pin_oe_d    <= pin_oe;
     irq_flags_d <= irq_flags;
     stall_s0_d  <= stall_s0;
+    stall_s1_d  <= stall_s1;
+    stall_s2_d  <= stall_s2;
+    stall_s3_d  <= stall_s3;
+    stall_s0_dd <= stall_s0_d;
+    stall_s1_dd <= stall_s1_d;
+    stall_s2_dd <= stall_s2_d;
+    stall_s3_dd <= stall_s3_d;
     tx_pop_s0_d    <= tx_pop_s0;
     rx_push_s0_d   <= rx_push_s0;
     maccfg_we_s0_d <= maccfg_we_s0;
@@ -349,6 +378,66 @@ module seq_formal (
     past_side_width_reserved_s3 <= side_width_reserved_s3;
   end
 
+  // SEQ-PIN-009/010: the value a sequencer reads on each input pin. pin_settled excludes the
+  // two edges after a clear, where TOP-RST-006 leaves the chain flip-flops unconstrained.
+  reg [12:0] chain1 = 13'd0, chain2 = 13'd0, iinv = 13'd0, sdepth = 13'd0;
+  reg past_clear2 = 1'b0;
+  always @(posedge clock) begin
+    chain1 <= prot_in;
+    chain2 <= chain1;
+    past_clear2 <= past_clear;
+    if (clear) begin
+      iinv   <= 13'd0;
+      sdepth <= 13'd0;
+    end else if (pin_cfg_we) begin
+      iinv   <= pin_cfg_wdata[34:22];
+      sdepth <= pin_cfg_wdata[47:35];
+    end
+  end
+  wire [15:0] pin_value = {3'b000, ((sdepth & chain1) | (~sdepth & chain2)) ^ iinv};
+  wire pin_settled = past_valid2 && !past_clear && !past_clear2;
+
+  seq_stall_ref ref_s0 (
+      .clock(clock), .clear(clear), .srst(srst_s0), .run(run_s0), .tick_en(tick_en_s0),
+      .instr(instr_s0), .cfg_we(cfg_we_s0), .cfg_wdata(cfg_wdata_s0),
+      .tx_empty(tx_empty_s0), .rx_full(rx_full_s0), .irq_flags(irq_flags),
+      .mac_flags(mac_flags), .pin_value(pin_value), .pin_settled(pin_settled),
+      .past_valid(past_valid), .past_valid3(past_valid3), .stall(stall_s0), .pc(pc_s0)
+`ifdef GOLEM_SEQ_MAC
+      , .claim_ref(claim_ref_s0), .trap(trap_s0), .trap_pc(trap_pc_s0)
+`endif
+  );
+  seq_stall_ref ref_s1 (
+      .clock(clock), .clear(clear), .srst(srst_s1), .run(run_s1), .tick_en(tick_en_s1),
+      .instr(instr_s1), .cfg_we(cfg_we_s1), .cfg_wdata(cfg_wdata_s1),
+      .tx_empty(tx_empty_s1), .rx_full(rx_full_s1), .irq_flags(irq_flags),
+      .mac_flags(mac_flags), .pin_value(pin_value), .pin_settled(pin_settled),
+      .past_valid(past_valid), .past_valid3(past_valid3), .stall(stall_s1), .pc(pc_s1)
+`ifdef GOLEM_SEQ_MAC
+      , .claim_ref(claim_ref_s1), .trap(trap_s1), .trap_pc(trap_pc_s1)
+`endif
+  );
+  seq_stall_ref ref_s2 (
+      .clock(clock), .clear(clear), .srst(srst_s2), .run(run_s2), .tick_en(tick_en_s2),
+      .instr(instr_s2), .cfg_we(cfg_we_s2), .cfg_wdata(cfg_wdata_s2),
+      .tx_empty(tx_empty_s2), .rx_full(rx_full_s2), .irq_flags(irq_flags),
+      .mac_flags(mac_flags), .pin_value(pin_value), .pin_settled(pin_settled),
+      .past_valid(past_valid), .past_valid3(past_valid3), .stall(stall_s2), .pc(pc_s2)
+`ifdef GOLEM_SEQ_MAC
+      , .claim_ref(claim_ref_s2), .trap(trap_s2), .trap_pc(trap_pc_s2)
+`endif
+  );
+  seq_stall_ref ref_s3 (
+      .clock(clock), .clear(clear), .srst(srst_s3), .run(run_s3), .tick_en(tick_en_s3),
+      .instr(instr_s3), .cfg_we(cfg_we_s3), .cfg_wdata(cfg_wdata_s3),
+      .tx_empty(tx_empty_s3), .rx_full(rx_full_s3), .irq_flags(irq_flags),
+      .mac_flags(mac_flags), .pin_value(pin_value), .pin_settled(pin_settled),
+      .past_valid(past_valid), .past_valid3(past_valid3), .stall(stall_s3), .pc(pc_s3)
+`ifdef GOLEM_SEQ_MAC
+      , .claim_ref(claim_ref_s3), .trap(trap_s3), .trap_pc(trap_pc_s3)
+`endif
+  );
+
   // ---------------------------------------------------------------------------
   // Requirements
   // ---------------------------------------------------------------------------
@@ -389,6 +478,12 @@ module seq_formal (
       SEQ_EXE_004_clear_s2: assert (stall_s2 == 4'b0000);
       SEQ_EXE_004_clear_s3: assert (stall_s3 == 4'b0000);
     end
+    // SEQ-EXE-004, the run = 0 clause of the same sentence, also same-edge. Its srst = 1 clause
+    // is SEQ_RST_007_stall_sX below.
+    if (!run_s0) SEQ_EXE_004_run_s0: assert (stall_s0 == 4'b0000);
+    if (!run_s1) SEQ_EXE_004_run_s1: assert (stall_s1 == 4'b0000);
+    if (!run_s2) SEQ_EXE_004_run_s2: assert (stall_s2 == 4'b0000);
+    if (!run_s3) SEQ_EXE_004_run_s3: assert (stall_s3 == 4'b0000);
 
     // SEQ-RST-007: at every edge at which srst = 1 is sampled, each run's first edge included,
     // that sequencer applies nothing -- its stall = 4'b0000 and its tx_pop, rx_push and
@@ -447,8 +542,8 @@ module seq_formal (
     // PC holds, a next-edge clause read against pc_sX_d the same way SEQ-EXE-002 reads it, so
     // it needs past_valid. This is decode-independent, like SEQ-ENC-001's domain check: it
     // holds whichever of the two causes set the bit, with no need to read src/idx/pol or which
-    // flag. Of SEQ-WAI-001's field decode only the macflag source is checked here
-    // (seq_mac_props); pin and irq stay with the cocotb comparison.
+    // flag. SEQ-WAI-001's blocking half -- which bit pol/src/idx select, and that the WAIT is
+    // applied once it matches -- is SEQ_EXE_004_cause's (seq_stall_ref, below).
     if (stall_s0[2]) begin
       SEQ_WAI_002_tx_pop_s0:   assert (!tx_pop_s0);
       SEQ_WAI_002_rx_push_s0:  assert (!rx_push_s0);
@@ -533,17 +628,45 @@ module seq_formal (
   // Covers: every property's trigger is reachable (non-vacuity).
   // ---------------------------------------------------------------------------
   always @(posedge clock) begin
-    if (past_valid && past_clear) begin
-      COVER_SEQ_RST_001_dirty_s0: cover (pc_s0_d != 5'd0);
-      COVER_SEQ_RST_004_dirty:    cover (pin_out_d != 14'd0 || pin_oe_d != 8'd0);
-      COVER_SEQ_RST_005_dirty:    cover (irq_flags_d != 8'h00);
-    end
     COVER_SEQ_EXE_004_dirty: cover (clear && stall_s0_d != 4'b0000);
+
+    // past_valid3: the SEQ-RST-006 anchor has been released, so each witness below is a state
+    // the design reached by executing, not one it powered up in.
+    if (past_valid3 && past_clear) begin
+      COVER_SEQ_RST_001_dirty_s0: cover (pc_s0_d != 5'd0);
+      COVER_SEQ_RST_001_dirty_s1: cover (pc_s1_d != 5'd0);
+      COVER_SEQ_RST_001_dirty_s2: cover (pc_s2_d != 5'd0);
+      COVER_SEQ_RST_001_dirty_s3: cover (pc_s3_d != 5'd0);
+
+      // SEQ-RST-002: a delay tick was outstanding one edge before the clear edge.
+      COVER_SEQ_RST_002_dirty_s0: cover (stall_s0_dd[1]);
+      COVER_SEQ_RST_002_dirty_s1: cover (stall_s1_dd[1]);
+      COVER_SEQ_RST_002_dirty_s2: cover (stall_s2_dd[1]);
+      COVER_SEQ_RST_002_dirty_s3: cover (stall_s3_dd[1]);
+
+      COVER_SEQ_RST_005_dirty:    cover (irq_flags_d != 8'h00);
+
+      // SEQ-RST-004: one cover per assertion, since the disjunction witnesses only one of them.
+      COVER_SEQ_RST_004_dirty:    cover (pin_out_d != 14'd0 || pin_oe_d != 8'd0);
+      COVER_SEQ_RST_004_dirty_pin_out: cover (pin_out_d != 14'd0);
+      COVER_SEQ_RST_004_dirty_pin_oe:  cover (pin_oe_d != 8'd0);
+    end
+
+    // SEQ-EXE-004, run = 0: a stall cause at the edge before, then tick_en = 0 (so stall[0]
+    // would be owed) with clear and srst both 0, so that run alone is what zeroes it.
+    COVER_SEQ_EXE_004_run_dirty_s0:
+      cover (past_valid3 && !clear && !srst_s0 && !run_s0 && !tick_en_s0 && stall_s0_d != 4'b0000);
+    COVER_SEQ_EXE_004_run_dirty_s1:
+      cover (past_valid3 && !clear && !srst_s1 && !run_s1 && !tick_en_s1 && stall_s1_d != 4'b0000);
+    COVER_SEQ_EXE_004_run_dirty_s2:
+      cover (past_valid3 && !clear && !srst_s2 && !run_s2 && !tick_en_s2 && stall_s2_d != 4'b0000);
+    COVER_SEQ_EXE_004_run_dirty_s3:
+      cover (past_valid3 && !clear && !srst_s3 && !run_s3 && !tick_en_s3 && stall_s3_d != 4'b0000);
 
     // SEQ-RST-007: the run's first edge (srst_s0 this edge, not yet past_srst_s0) finds pc,
     // stall, tx_pop, rx_push and maccfg_we dirty from the edge before, so the window and the
     // same-edge clause both clamp a value that was not already at rest.
-    if (past_valid && past_srst_s0) COVER_SEQ_RST_007_pc_dirty_s0: cover (pc_s0_d != 5'd0);
+    if (past_valid3 && past_srst_s0) COVER_SEQ_RST_007_pc_dirty_s0: cover (pc_s0_d != 5'd0);
     COVER_SEQ_RST_007_stall_dirty_s0: cover (srst_s0 && stall_s0_d != 4'b0000);
     COVER_SEQ_RST_007_fifo_dirty_s0:  cover (srst_s0 &&
       (tx_pop_s0_d || rx_push_s0_d || maccfg_we_s0_d));
@@ -591,6 +714,7 @@ module seq_formal (
   end
 
 
+`ifdef GOLEM_SEQ_MAC
   // ---------------------------------------------------------------------------
   // The MAC interface (SEQ-MAC-*)
   // ---------------------------------------------------------------------------
@@ -691,6 +815,7 @@ module seq_formal (
       .past_pin_cfg_we(past_pin_cfg_we), .past2_pin_cfg_we(past2_pin_cfg_we),
       .lower_quiet(!tick_en_s0 && !stf_we_s0 && !tick_en_s1 && !stf_we_s1 && !tick_en_s2 && !stf_we_s2)
   );
+`endif
 
 endmodule
 
@@ -883,4 +1008,253 @@ module seq_mac_props (
       instr[2:0] == 3'd7 && instr[7] && !claim_ref && mac_flags[7]);
   end
 
+endmodule
+
+// One sequencer's state as SEQ-EXE-004's table reads it, rebuilt from the port history by the
+// spec's own rules. Updates follow the design's stall = 0 as "applied", which the cause
+// assertion itself pins, so the two cannot drift apart unnoticed.
+module seq_stall_ref (
+    input wire        clock,
+    input wire        clear,
+    input wire        srst,
+    input wire        run,
+    input wire        tick_en,
+    input wire [15:0] instr,
+    input wire        cfg_we,
+    input wire [45:0] cfg_wdata,
+    input wire        tx_empty,
+    input wire        rx_full,
+    input wire [ 7:0] irq_flags,
+    input wire [ 7:0] mac_flags,
+    input wire [15:0] pin_value,
+    input wire        pin_settled,
+    input wire        past_valid,
+    input wire        past_valid3,
+    input wire [ 3:0] stall,
+    input wire [ 4:0] pc
+`ifdef GOLEM_SEQ_MAC
+    ,
+    input wire        claim_ref,
+    input wire        trap,
+    input wire [ 4:0] trap_pc
+`endif
+);
+  // Configuration registers, reset on clear only (SEQ-RST-003). A threshold of 0 means 32.
+  reg [2:0] side_width = 3'd0;
+  reg [4:0] pull_field = 5'd0, push_field = 5'd0;
+  reg autopull = 1'b0, autopush = 1'b0;
+  always @(posedge clock) begin
+    if (clear) begin
+      side_width <= 3'd0;
+      pull_field <= 5'd0;
+      push_field <= 5'd0;
+      autopull   <= 1'b0;
+      autopush   <= 1'b0;
+    end else if (cfg_we) begin
+      side_width <= cfg_wdata[30:28];
+      pull_field <= cfg_wdata[38:34];
+      push_field <= cfg_wdata[43:39];
+      autopull   <= cfg_wdata[44];
+      autopush   <= cfg_wdata[45];
+    end
+  end
+  wire [5:0] pull_thresh = {pull_field == 5'd0, pull_field};
+  wire [5:0] push_thresh = {push_field == 5'd0, push_field};
+
+  // Decode (SEQ-ENC-002, SEQ-ENC-007).
+  wire [2:0] opcode = instr[15:13];
+  wire reserved_width = side_width == 3'd6 || side_width == 3'd7;
+  reg reserved_field;
+  always @(*) begin
+    case (opcode)
+      3'd1: reserved_field = instr[6:5] == 2'd3;
+      3'd2: reserved_field = instr[7];
+      3'd3, 3'd7: reserved_field = instr[7:6] == 2'b11;
+      3'd5: reserved_field = instr[7:6] == 2'b11 || instr[4:3] == 2'd3 || instr[2:0] == 3'd7;
+      default: reserved_field = 1'b0;
+    endcase
+  end
+  wire reserved = reserved_width || reserved_field;
+
+  wire is_wait = !reserved && opcode == 3'd1;
+  wire is_in   = !reserved && opcode == 3'd2;
+  wire is_out  = !reserved && opcode == 3'd3;
+  wire is_push = !reserved && opcode == 3'd4 && !instr[7];
+  wire is_pull = !reserved && opcode == 3'd4 && instr[7];
+  wire mov_isr = !reserved && opcode == 3'd5 && instr[7:5] == 3'd4;
+  wire mov_osr = !reserved && opcode == 3'd5 && instr[7:5] == 3'd5;
+  wire irq_wait = !reserved && opcode == 3'd6 && !instr[7] && instr[6];
+
+  // SEQ-ENC-003/006: the delay field; none for JMP pin/macflag or a reserved SIDE_WIDTH.
+  wire jmp_pin_mac = opcode == 3'd0 && (instr[7:5] == 3'd6 || instr[7:5] == 3'd7);
+  wire [4:0] delay_field =
+      (reserved_width || jmp_pin_mac) ? 5'd0 : instr[12:8] & (5'h1f >> side_width);
+
+  // Sequencer state the table reads.
+  reg [4:0] delay = 5'd0;      // SEQ-EXE-003: delay ticks outstanding
+  // Its first tick edge has passed; positional, not tied to the word presented (SEQ-ENC-005).
+  reg presented = 1'b0;
+  reg [5:0] osc = 6'd32, isc = 6'd0;
+
+  // SEQ-REG-003/004/005/006, SEQ-FIO-002/003/004.
+  wire autopull_now =
+      !reserved && autopull && osc >= pull_thresh && !tx_empty && !is_pull && !mov_osr;
+  wire [5:0] osc_refilled = autopull_now ? 6'd0 : osc;
+  wire [6:0] count = {instr[4:0] == 5'd0, 1'b0, instr[4:0]};
+  wire [6:0] osc_sum = {1'b0, osc_refilled} + count;
+  wire [6:0] isc_sum = {1'b0, isc} + count;
+  wire pull_runs = is_pull && !(instr[6] && osc < pull_thresh);
+  wire push_runs = is_push && !(instr[6] && isc < push_thresh);
+  wire [5:0] osc_next =
+      is_out ? (osc_sum > 7'd32 ? 6'd32 : osc_sum[5:0]) :
+      ((pull_runs && !tx_empty) || mov_osr) ? 6'd0 : osc_refilled;
+  wire [5:0] isc_own =
+      is_in ? (isc_sum > 7'd32 ? 6'd32 : isc_sum[5:0]) :
+      (push_runs || mov_isr) ? 6'd0 : isc;
+  wire autopush_due = !reserved && autopush && isc_own >= push_thresh;
+  wire [5:0] isc_next = (autopush_due && !rx_full) ? 6'd0 : isc_own;
+
+  // SEQ-WAI-001/SEQ-JMP-005: flag 7 is claim_ref. SEQ-MAC-006: the trap edge. Without the ports,
+  // WAIT on flag 7 is left to the cocotb comparison and there is no trap.
+`ifdef GOLEM_SEQ_MAC
+  wire [7:0] flags = {claim_ref, mac_flags[6:0]};
+  wire flag7_unpinned = 1'b0;
+  wire trapping = !clear && !srst && run && trap;
+`else
+  wire [7:0] flags = mac_flags;
+  wire flag7_unpinned = 1'b1;
+  wire trapping = 1'b0;
+  wire [4:0] trap_pc = 5'd0;
+`endif
+
+  // The two blocking causes.
+  reg wait_bit;
+  always @(*) begin
+    case (instr[6:5])
+      2'd0: wait_bit = pin_value[instr[3:0]];
+      2'd1: wait_bit = irq_flags[instr[2:0]];
+      default: wait_bit = flags[instr[2:0]];
+    endcase
+  end
+  wire wait_blocked = (is_wait && wait_bit != instr[7]) ||
+      (irq_wait && (!presented || irq_flags[instr[5:3]]));
+  wire fifo_blocked =
+      (push_runs && instr[5] && rx_full) ||
+      (pull_runs && instr[5] && tx_empty) ||
+      (is_out && autopull && osc >= pull_thresh && tx_empty) ||
+      (autopush_due && rx_full);
+
+  // Where stall[2] cannot be decided from the ports: claim_ref where it has no port, and the
+  // chain stages just after a clear, which carry no required value (TOP-RST-006).
+  wire wait_unpinned =
+      (flag7_unpinned && is_wait && instr[6:5] == 2'd2 && instr[2:0] == 3'd7) ||
+      (is_wait && instr[6:5] == 2'd0 && !pin_settled);
+
+  wire [3:0] unblocked = fifo_blocked ? 4'b1000 : 4'b0000;
+  wire [3:0] expected =
+      !tick_en ? 4'b0001 : delay != 5'd0 ? 4'b0010 : wait_blocked ? 4'b0100 : unblocked;
+
+  wire running = !clear && !srst && run;
+
+  always @(posedge clock) begin
+    if (clear || srst) begin
+      delay     <= 5'd0;
+      presented <= 1'b0;
+      osc       <= 6'd32;
+      isc       <= 6'd0;
+    end else if (trapping) begin
+      // SEQ-MAC-006: the delay is dropped and the next tick edge is a first tick.
+      delay     <= 5'd0;
+      presented <= 1'b0;
+    end else if (run && tick_en) begin
+      if (delay != 5'd0) begin
+        delay <= delay - 5'd1;
+      end else if (stall == 4'b0000) begin
+        delay     <= delay_field;
+        presented <= 1'b0;
+        osc       <= osc_next;
+        isc       <= isc_next;
+      end else begin
+        presented <= 1'b1;
+      end
+    end
+  end
+
+  // SEQ-REG-001: what was sampled at the edge before, for the PC writer list.
+  reg past_reset = 1'b0, past_applied = 1'b0, past_trapping = 1'b0;
+  reg [4:0] past_trap_pc = 5'd0;
+  reg [2:0] past_opcode = 3'd0;
+  reg [4:0] past_addr = 5'd0, past_pc = 5'd0;
+  always @(posedge clock) begin
+    past_reset   <= clear || srst;
+    past_applied <= running && stall == 4'b0000;
+    past_trapping <= trapping;
+    past_trap_pc <= trap_pc;
+    past_opcode  <= opcode;
+    past_addr    <= instr[4:0];
+    past_pc      <= pc;
+  end
+
+  always @(posedge clock) begin
+    // SEQ-EXE-004, first paragraph: the first cause in the table that holds, and no bit on an
+    // applied edge.
+    if (running) begin
+      if (!tick_en || delay != 5'd0 || !wait_unpinned)
+        SEQ_EXE_004_cause: assert (stall == expected);
+      else
+        SEQ_EXE_004_cause_unpinned: assert (stall == 4'b0100 || stall == unblocked);
+    end
+
+    // SEQ-REG-001, third Acceptance clause: reset, SEQ-EXE-002, SEQ-JMP-001 and the deadline
+    // trap (SEQ-MAC-006, where it has a port) are PC's only writers.
+    if (past_valid) begin
+      if (past_reset) SEQ_REG_001_pc_reset: assert (pc == 5'd0);
+      else if (past_trapping) SEQ_REG_001_pc_trap: assert (pc == past_trap_pc);
+      else if (!past_applied) SEQ_REG_001_pc_hold: assert (pc == past_pc);
+      else if (past_opcode != 3'd0) SEQ_REG_001_pc_increment: assert (pc == past_pc + 5'd1);
+      else SEQ_REG_001_pc_jmp: assert (pc == past_addr || pc == past_pc + 5'd1);
+    end
+  end
+
+  wire witness = past_valid3 && running;
+  always @(posedge clock) begin
+    // Each cause, and each priority with a lower row holding at the same edge.
+    COVER_SEQ_EXE_004_applied: cover (witness && stall == 4'b0000);
+    COVER_SEQ_EXE_004_tick_over_wait: cover (witness && !tick_en && wait_blocked && stall == 4'b0001);
+    COVER_SEQ_EXE_004_delay_over_fifo:
+      cover (witness && tick_en && delay != 5'd0 && fifo_blocked && stall == 4'b0010);
+    COVER_SEQ_EXE_004_wait_over_fifo: cover (witness && fifo_blocked && stall == 4'b0100);
+    COVER_SEQ_EXE_004_wait_pin:
+      cover (witness && is_wait && instr[6:5] == 2'd0 && pin_settled && stall == 4'b0100);
+    COVER_SEQ_EXE_004_wait_irq: cover (witness && is_wait && instr[6:5] == 2'd1 && stall == 4'b0100);
+    COVER_SEQ_EXE_004_wait_macflag:
+      cover (witness && is_wait && instr[6:5] == 2'd2 && instr[2:0] != 3'd7 && stall == 4'b0100);
+    COVER_SEQ_EXE_004_wait_macflag7:
+      cover (witness && is_wait && instr[6:5] == 2'd2 && instr[2:0] == 3'd7 && stall == 4'b0100);
+    COVER_SEQ_EXE_004_irqwait_first:
+      cover (witness && irq_wait && !presented && !irq_flags[instr[5:3]] && stall == 4'b0100);
+    COVER_SEQ_EXE_004_irqwait_held:
+      cover (witness && irq_wait && presented && irq_flags[instr[5:3]] && stall == 4'b0100);
+    COVER_SEQ_EXE_004_irqwait_released:
+      cover (witness && irq_wait && presented && stall == 4'b0000);
+    COVER_SEQ_EXE_004_fifo_push: cover (witness && push_runs && stall == 4'b1000);
+    COVER_SEQ_EXE_004_fifo_pull: cover (witness && pull_runs && stall == 4'b1000);
+    COVER_SEQ_EXE_004_fifo_out_autopull: cover (witness && is_out && !autopush_due && stall == 4'b1000);
+    COVER_SEQ_EXE_004_fifo_autopush: cover (witness && is_in && autopush_due && stall == 4'b1000);
+
+`ifdef GOLEM_SEQ_MAC
+    COVER_SEQ_REG_001_pc_trap:
+      cover (past_valid3 && !past_reset && past_trapping && pc != 5'd0);
+`endif
+    COVER_SEQ_REG_001_pc_reset: cover (past_valid3 && past_reset && past_pc != 5'd0);
+    COVER_SEQ_REG_001_pc_hold: cover (past_valid3 && !past_reset && !past_applied && past_pc != 5'd0);
+    COVER_SEQ_REG_001_pc_increment:
+      cover (past_valid3 && !past_reset && past_applied && past_opcode != 3'd0 && past_pc != 5'd0);
+    COVER_SEQ_REG_001_pc_jmp_taken:
+      cover (past_valid3 && !past_reset && past_applied && past_opcode == 3'd0 &&
+             pc == past_addr && past_addr != past_pc + 5'd1);
+    COVER_SEQ_REG_001_pc_jmp_not_taken:
+      cover (past_valid3 && !past_reset && past_applied && past_opcode == 3'd0 &&
+             pc == past_pc + 5'd1 && past_addr != past_pc + 5'd1);
+  end
 endmodule

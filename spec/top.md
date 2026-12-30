@@ -7,12 +7,8 @@ directly on pins to prove the flow.
 
 Module name: `tt_um_rechefe_golem` (Tiny Tapeout standard ports).
 
-**Applicability during the transition.** The requirements below describe the top level once the
-host link (`HST-*`), the sequencer (`SEQ-*`) and the data path (`FIF-*`) blocks exist. Until
-they are instantiated the top level still carries the v1 gate wiring; see
-**Withdrawn requirements** at the end of this file for the criterion that sorts the
-requirements, exactly which five that wiring contradicts, and what may still be built against
-it.
+All the blocks these requirements name are instantiated on `main` since #294 (`db8ad91`). The
+requirements `main` does not meet are listed under **Status on `main`** at the end of this file.
 
 ## Interface
 
@@ -110,12 +106,30 @@ count in this directory is a count of `clk` cycles and converts to time at that 
 frequency this directory derives is derived from 48 MHz.
 
 **Acceptance**: `info.yaml` declares `clock_hz: 48000000`, `src/config.json` sets
-`CLOCK_PERIOD` to 20.833 ns **or shorter**, and the GDS closes timing at the period it sets.
+`CLOCK_PERIOD` to 20.833 ns **or shorter**, and the GDS closes timing at the period it sets:
+the static timing analysis of the routed layout reports a worst setup slack and a worst hold
+slack that are both at least 0 at **each** of the three corners `nom_fast_1p32V_m40C`,
+`nom_typ_1p20V_25C` and `nom_slow_1p08V_125C`.
 
 **Note**: the bound on `CLOCK_PERIOD` is an upper bound because `CLOCK_PERIOD` is the static
 timing constraint, not a declaration of operating speed. A longer period closes timing more
 easily and at a lower frequency, so any `CLOCK_PERIOD` above 20.833 ns leaves a chip that is
 not shown to run at 48 MHz; tightening it below 20.833 ns for margin is always conformant.
+
+**Note**: the slacks are read from the hardening run's own summary,
+`runs/wokwi/*-openroad-stapostpnr/summary.rpt` in the `GDS_logs` artifact of the `gds` workflow:
+one row per corner, columns *Setup Worst Slack* and *Hold Worst Slack*. A green `gds` job is not
+evidence for this clause. The flow fails the job on a setup violation at the typical corner
+alone (`TIMING_VIOLATION_CORNERS` is `*typ*`) and reports one at the slow or fast corner as a
+warning, so a layout that misses setup at the slow corner still hardens green.
+
+**Note**: all three corners and not the typical one, because nothing selects the parts or
+controls their supply and temperature. A layout that closes only at the typical corner shows
+48 MHz for a typical die at 1.20 V and 25 °C, and the Statement carries no such condition.
+
+**Note**: the summary's *Max Slew* and *Max Cap* counts are no part of this clause. They count
+pins over a cell library's transition and load limits, not paths short of slack. A run can
+therefore meet this clause and still report them.
 
 **Note**: 48 MHz and not 50 because USB low speed is 1.5 Mbit/s, which is exactly 32 cycles per
 bit at 48 MHz and 33.33 at 50. A fractional divider at 50 MHz places edges ±1.5 % of a bit time
@@ -194,20 +208,21 @@ block; there is no second, local or asynchronous reset anywhere (`TOP-CLK-003`).
 
 **Acceptance**: with the `rst_n` pad driven low for at least two cycles and then high, `clear`
 carries 1 during exactly the cycles two after each cycle in which the pad carried 0, every block
-is in its own reset state at the following edge (for the gate block, `UTX-RST-001`), and no
-block leaves reset earlier.
+is in its own reset state at the following edge, and no block leaves reset earlier. A block's
+reset state is what its own reset requirements say it is: `HST-RST-001` and `HST-RST-002`,
+`SEQ-RST-001` … `SEQ-RST-005`, `FIF-RST-001` and `FIF-RST-002`. The program memory has none
+(`PMM-RST-001`).
 
 **Note**: the floor of two pad-low cycles is a floor on this line's own stimulus and not on the
-Statement, whose per-cycle rule holds for a pad-low pulse of any length, one cycle included. Two
-is what this check needs to be a legal check: it reads a `UTX-*` check on the trace it presents,
-so that trace is a trace presented to a checker of the gate block, and `uart_tx.md`'s
-`UTX-RST-002` asks every such trace to carry `clear = 1` at two consecutive sampled edges before
-the first `UTX-*` check read on it. Two pad-low cycles `c` and `c+1` put `clear = 1` during
-cycles `c+2` and `c+3`, which is those two edges; one pad-low cycle puts `clear = 1` during one
-cycle only, so a harness built to the one-cycle floor would read `UTX-RST-001` on a trace
-`UTX-RST-002` leaves unanchored. The anchor needs the second cycle, the gate block's reset
-latency does not (`UTX-RST-001` reaches its reset state from one asserted edge), and this line
-asks for the anchor's floor because it is the larger of the two.
+Statement, whose per-cycle rule holds for a pad-low pulse of any length, one cycle included. It
+comes from `uart_tx.md`'s `UTX-RST-002`, which asks for `clear = 1` at two consecutive edges
+before any `UTX-*` check is read. It was set while the UART transmitter was wired into the top
+level. None of the blocks named above needs the second cycle to reset, so a check that also
+drives a one-cycle pulse is a stronger check of the same Statement.
+
+**Note**: this requirement is amended (2026-12-30, #332). Its Acceptance named `UTX-RST-001`, the
+reset of a block that is no longer in the chip, and now names the reset requirements of the
+blocks that are.
 
 **Note**: `rst_n` is an external input, so `TOP-SYN-001` applies to it and `clear` is `L_in` = 2
 cycles behind the pin on both edges. A requirement elsewhere in this directory that says
@@ -627,16 +642,11 @@ invert enabled and with it disabled (`TOP-SYN-005`). A check must name the path 
 `N` that path's own block states; no requirement in this file provides a path, so no check may
 assume `N` = 0.
 
-**Acceptance (`N`-free form, and the one that runs on the transitional top level)**: the
-pad-to-pad timing of a *fixed* core path shifts later by exactly `d` cycles when synchronisers
-are added to the inputs it reads, and by exactly 1 cycle when that `d` changes from 1 to 2 —
-a difference, which cancels `N` whatever it is. Concretely for the transitional top level: the
-gate wiring's `ui_in`/`uio_in[0]` → `uo_out[0]` frame timing, whose core path is
-`golem_uart_tx`'s own and is unchanged by the synchronisers, moves later by exactly
-`L_in + L_out` = 3 cycles and by nothing else once the registers and chains land; `L_out` = 1 is
-fixed independently by `TOP-LAT-001`'s netlist clause, so the measured shift of 3 gives
-`L_in` = 2. The `d` = 1 leg of both forms is checkable only once the depth configuration of
-`TOP-SYN-003` exists.
+**Acceptance (`N`-free form)**: through a core path from a protocol input pin to an output pin
+that costs the same number of cycles in both measurements, the pad-to-pad count with that input
+pin's depth at 2 is exactly 1 cycle more than with it at 1 (`TOP-SYN-003`). The difference cancels
+`N`, so a check in this form need not know it. This form checks the step between the two depths
+only; the absolute value of `L_in` comes from the first form.
 
 **Note**: the Acceptance is stated pad to pad because "the core reads it" is not observable at
 the chip boundary — a test sees a synchronised value only after an output register
@@ -652,9 +662,13 @@ in a Note, which is explanatory and never a check, and in ticks rather than cycl
 therefore has no stated `N` for a check to cite under the Acceptance above, and a check wanting
 it needs the `N`-free form or a `SEQ-*` Statement that states its cost. A test that runs it
 against a `d + 1` count measures `d + 3` and reports this requirement violated when `L_in` was
-exactly right, which is why a check must name its path rather than assume one. Today there is no
-such path at all: `uo_out[0]` and `uo_out[1]` carry the gate's `tx` and `ready` and every other
-output bit is tied to a constant. That is why the `N`-free form is the one a designer runs now.
+exactly right, which is why a check must name its path rather than assume one.
+
+**Note**: this requirement is amended (2026-12-30, #332). Its `N`-free form also compared the
+design with one that had no synchronisers, worked on the UART transmitter's path from
+`ui_in`/`uio_in[0]` to `uo_out[0]`. Neither that path nor a design without synchronisers exists
+any more. The comparison of the two depths is kept, and the first form, which `MOV pins, pins`
+now makes runnable at both depths, covers what the dropped comparison showed.
 
 ### TOP-LAT-003 — `t_co` = 1 cycle, budgeted for the far end
 
@@ -697,10 +711,9 @@ register of `TOP-LAT-001`, which is also the `L_out` already inside `L_rt` for t
 direction, counted once there and once again on the way back out. `N` is the observing path's
 own cost and is zero for no path this file provides.
 
-**Note**: this check needs both a far-end model and a core path that drives a pin and samples
-it, so it runs only once `SEQ-*` exists; the file's transition classification lists it as not
-yet instantiable for that reason. The sequencer program that provides the path states its `N`,
-and `L_rt` is then the measured count minus `N` minus `L_out`.
+**Note**: this check needs both a far-end model and a core path that drives a pin and samples it.
+`SEQ-PIN-013`'s `MOV pins, pins` is such an observing path and its `N` is 0. `L_rt` is then the
+measured count minus `N` minus `L_out`.
 
 **Note**: `L_rt` caps the pin rate only for a program loop that must contain the whole trip,
 and the ceilings follow from `L_rt` and the clock alone. A loop that drives one `SCK` level,
@@ -716,13 +729,52 @@ that use them and are proven there, not here.
 **Note**: `L_out` and `L_in` are ours to measure and `t_co` stays a stated assumption. The
 designer confirms the first two against the real silicon.
 
+## Status on `main`
+
+As of 2026-12-30 (`129b986`). This section reports; it requires nothing. The withdrawn
+requirement below is not counted.
+
+**Not met.** Some clause of the Acceptance is false of what is on `main`:
+
+| ID | How `main` fails it | Filed as |
+|---|---|---|
+| `TOP-CLK-001` | One clause: not every assertion in `formal/` proves unbounded. The `prove` task of `formal/emet/generated/emet_utx.sby` does not converge, and no `make` target or CI job runs it. The clock and netlist clauses are met. | #164 |
+| `TOP-CLK-002` | The third Acceptance clause fails at one corner of three. The hardening of `8a7486f` (run `52604828586`, 2026-12-29) has a worst setup slack of -8.07 ns at `nom_slow_1p08V_125C`, over 1177 violating endpoints, all register to register; it is +2.91 ns at `nom_typ_1p20V_25C` and +9.03 ns at `nom_fast_1p32V_m40C`. Hold is met at all three. The first two clauses are met (#102, `c634a04`). | #329 |
+| `TOP-LAT-003` | One clause: two far-end models in `test/` answer in the same cycle as the edge that drove them, on the reference-model bench. They are `SpiSlave` with `t_co` = 0 (`test/asm/test_spi.py`) and `I2cSlave` (`test/asm/test_i2c.py`). The whole-chip tests in `test/test_programs.py` keep the full cycle. The clause on sample points is met: the programs in `test/asm/` sample a far end's answer `L_rt` or more after the edge that asked for it. The I2C master's `WAIT` on the `SCL` it has just released starts polling sooner, but completes only once the pad has risen. | #335 |
+
+`TOP-CLK-002` was met until the design grew; its period did not change. While the top level held
+the UART transmitter alone, its third clause was met at all three corners: the first hardening at
+20.833 ns (`b048537`, run `50552054044`, 2026-12-19) and the last one before the
+whole chip was wired in (`ccdcadd`, run `52082384546`, 2026-12-27) both report a worst setup
+slack of +15.78 ns, at the slow corner, and a worst hold slack of +0.11 ns, at the fast one.
+#294 (`db8ad91`) wired the whole chip in, and both hardenings of `main` that completed since
+miss setup at the slow corner: `42b2201` (run `52267922940`, 2026-12-28) by 13.77 ns on the
+smaller 6x4 die, where it missed the typical corner by 0.72 ns too and so failed the job, and
+`8a7486f` by 8.07 ns on 8x4, where the job is green. `gds` does not run on pull requests, and
+its push runs on `main` do not always fire (#82 records one that did not), so this row speaks
+for the most recently hardened `main` and not for its head. It flips again when a hardening of
+`main` reports all six slacks at 0 or more, and it then cites that run's six slacks, not the
+job's conclusion.
+
+**No check yet.** `TOP-LAT-004`: nothing in `test/` or `formal/` measures the round trip, so
+whether `main` meets it is not known. Its parts, `TOP-LAT-001` and `TOP-LAT-002`, are checked.
+#334 asks for the test.
+
+**Met.** The other twenty-two: `TOP-CLK-003`, `TOP-CLK-004`, `TOP-RST-001` … `TOP-RST-007`,
+`TOP-ENA-001`, `TOP-PIN-002` … `TOP-PIN-006`, `TOP-SYN-001` … `TOP-SYN-005`, `TOP-LAT-001` and
+`TOP-LAT-002`. Their checks are `formal/top.sby`, which reads the netlist (`top_netlist.py`) and
+proves the reset values (`top_props.v`), and the cocotb tests in `test/test_top.py`. Each check
+names the IDs it covers. Two kinds of clause are read by inspection and by no tool: those on the
+text of `spec/` (`TOP-CLK-004`, `TOP-SYN-004`), and those on what no property may constrain
+(`TOP-RST-006`, `TOP-SYN-004`).
+
 ## Withdrawn requirements
 
 ### TOP-PIN-001 — Gate pin map — **Withdrawn 2026-12-13**
 
 Superseded by `TOP-PIN-002` … `TOP-PIN-006`. `spec/README.md` requires the ID to be marked
 **Withdrawn** with its date and never deleted or renumbered; keeping the text verbatim as well is
-this file's own choice, so a reader of the transitional wiring's citations can see what they cite:
+this file's own choice, so that an old citation of the ID can still be read:
 
 > **Statement**: The UART transmitter is wired as follows, with `divisor = 433`
 > (115200 baud at a 50 MHz clock).
@@ -740,169 +792,6 @@ this file's own choice, so a reader of the transitional wiring's citations can s
 > **Acceptance**: a byte presented on `ui_in` with `uio_in[0] = 1` appears on `uo_out[0]` as
 > an 8N1 frame at 434 cycles per bit.
 
-It existed to prove the Hardcaml → formal → GDS flow end to end. The ID is not reused and the
-gate wiring is not a live requirement: no new behaviour may be built against it, and the
+It existed to prove the Hardcaml → formal → GDS flow end to end. The wiring was removed from the
+RTL by #294 (`db8ad91`). The ID is not reused, no behaviour may be built against it, and the
 `UTX-*` requirements it exposed are checked at `golem_uart_tx`'s own ports.
-
-**What the transitional wiring cites while it lives.** `rtl/src/top.ml` and `test/test.py`
-describe the gate wiring and nothing else, so they cite this ID. Citing it with its marker —
-`TOP-PIN-001 (Withdrawn 2026-12-13)` — is how a reader tells transitional wiring from a live
-requirement, and as of 2026-12-25 both lanes do: `rtl/src/top.ml:29` and
-`test/test.py:28,112,179,214` carry the marker, the verifier's through #89 (`af75b1e`) and the
-designer's through #96 (`ad77ddd`). Retiming or re-dividing that wiring is a change *to*
-withdrawn wiring and not new behaviour: the 48 MHz divisor has landed (#102, commit `c634a04`,
-which reworded that comment without adding the marker), replacing `divisor = 433` / 434 cycles
-per bit above with `divisor = 417` / 418 cycles per bit, and citing this ID for the wiring and
-`TOP-CLK-002` for the frequency (`rtl/src/top.ml:29-31`). Both citations disappear when the
-wiring does.
-
-**One more citation moved with this file.** `test/test.py` cites `TOP-RST-001 / UTX-RST-001`
-for "after reset the line idles high and ready is set" (`test/test.py:167`). The reset half of
-`TOP-CLK-001` is `TOP-RST-001`, and that is the ID the test carries as of 2026-12-25: it was
-noted on #25, which closed on 2026-12-16 without landing it, and #89 landed it. That test's
-`TOP-RST-001` assertions are unchanged since — #30 added an `assert_emet_ok` call beside them
-and nothing else — and the file is the verifier's. `rtl/src/top.ml:107`'s `TOP-CLK-001` on
-`clock = i.clk` is still the right ID.
-
-The wiring may remain in the RTL until the `HST-*`, `SEQ-*` and `FIF-*` blocks are instantiated,
-so that `main` keeps a submittable GDS (`PLAN.md`). While it does, this file's 26 live
-requirements divide three ways, by this criterion:
-
-- **Contradicted by the gate wiring** — some clause of its check is runnable today and *fails*
-  because of that wiring. A clause that constrains which blocks may drive or read a named pin is
-  runnable today, because the gate drives and reads pins; a clause that constrains where a
-  missing block's port goes is not.
-- **Not yet instantiable** — every clause of its check either names a block that does not exist
-  or has nothing in the repository to range over, so running it today proves nothing. A clause
-  that can only pass vacuously is not a check.
-- **Checkable against the transitional top level**, and therefore designer work now rather than
-  later — at least one clause is runnable today and not vacuous.
-
-A requirement that qualifies under both the first and the third is listed as contradicted. Where
-only part of a check is runnable, the requirement sits in the bucket of its runnable part and the
-clause that waits is named below. The three buckets are disjoint and cover all 26.
-
-- **Contradicted by the gate wiring**, and so not checked until it is gone, five: `TOP-RST-004`,
-  whose `ATTN` pin carries the gate's `tx`, which idles high; `TOP-RST-007`, whose `uo_out[1]`
-  carries `golem_uart_tx`'s `ready` = `~busy` (`rtl/src/top.ml:122`, and
-  `src/golem.v:23346,23438` in the generated `golem_uart_tx` module), which is 1 out of reset —
-  the other five of its six pins carry 0 and conform, and it is the same `ready` wiring that
-  breaks `TOP-PIN-006`; `TOP-PIN-004`, whose `uio_out` and `uio_oe` are driven by the top
-  level's own registers holding a constant 0 (`rtl/src/top.ml:128-129`) rather than only by the
-  `SEQ-*` pin array; `TOP-PIN-005`, whose input-only protocol pins are read by the gate as
-  `data` (`rtl/src/top.ml:102`); and `TOP-PIN-006`, whose output-only protocol pins include
-  `uo_out[1]`, driven by `golem_uart_tx`'s `ready` (`rtl/src/top.ml:122`). The last three are
-  the same negative check in three directions — who may drive or read these pins — and the same
-  wiring breaks all of them.
-- **Not yet instantiable**, seven: `TOP-CLK-004`, `TOP-PIN-002`, `TOP-PIN-003`,
-  `TOP-SYN-004`, `TOP-SYN-005`, `TOP-LAT-003` and `TOP-LAT-004`. `TOP-PIN-003`'s check constrains
-  only where `HST-*`'s `attn` port goes, which is why it is here and not with `TOP-PIN-004` —
-  nothing about it is falsifiable before that block exists, even though `uo_out[0]` carries the
-  gate's `tx` (that is `TOP-RST-004`'s contradiction, already listed). `TOP-LAT-003` is here
-  rather than met: its prohibition on constraining `t_co` holds today only because there is no
-  far-end model in `test/` and no program that samples a just-driven pin, which is a vacuous
-  pass, not a check. `TOP-SYN-004` is here partly for a related reason: its first clause ("no
-  `TOP-*` property constrains the synchronised value of a pin during the cycle in which its depth
-  change takes effect") quantifies over an empty set — no `TOP-*` requirement has a property at
-  all, which `formal/emet/generated/traceability.md` records by listing every one of them as
-  `(none — prose Acceptance)`, and the two hand-written jobs in `formal/`, `uart_tx.sby` and
-  `uart_tx_props.v`, prove `UTX-*` only — on top of the depth configuration it waits on.
-  `TOP-RST-006` sat in this bucket until 2026-12-19, for the same empty-set reason in two of its
-  three clauses plus a netlist clause with no `rst_n` chain to inspect; #96 built the chain, so
-  that third clause now has two stages to read and the requirement moves to the bucket below.
-- **Checkable against the transitional top level**, fourteen: `TOP-CLK-001` … `TOP-CLK-003`,
-  `TOP-RST-001`, `TOP-RST-002`, `TOP-RST-003`, `TOP-RST-005`, `TOP-RST-006`, `TOP-ENA-001`,
-  `TOP-SYN-001`, `TOP-SYN-002`, `TOP-SYN-003`, `TOP-LAT-001` and `TOP-LAT-002`. Four are runnable
-  in part only: `TOP-SYN-003`'s reset default (every protocol pin behaves as depth 2 before any
-  configuration write) is runnable and its depth-1 selection is not; `TOP-LAT-002`'s `N`-free
-  form at `d` = 2 is runnable and its `d` = 1 leg is not — both wait on the depth configuration,
-  which is `SEQ-*`; `TOP-LAT-001`'s generated-Verilog clause (every output port driven directly
-  by a flip-flop, with no invert, open-drain or multiplexer cell after it) is runnable, while its
-  cocotb clause needs a core that writes a pin on command and waits on `SEQ-*` too; and
-  `TOP-RST-006`'s netlist clause (neither stage of the `rst_n` chain has a connected set, reset or
-  clock-enable pin) is runnable, while its two clauses quantifying over `TOP-*` properties still
-  range over the empty set named above. The one row below cites its runnable clause; the other
-  three are met on theirs. `TOP-LAT-001`'s first clause is stated on the *generated Verilog*, as
-  its Acceptance says, and not on the synthesised netlist: 22 of the 24 output registers fold to
-  ties under `yosys synth`, because each one's data input equals its reset value, so the two
-  readings differ materially and the Acceptance's is the one that holds. #57 reported that and
-  `rtl/src/top.ml:43-54` records it.
-
-Of that last group, this one requirement `main` does **not** meet as of 2026-12-25, listed
-rather than counted so it stays checkable against the repo. The row fails non-vacuously: it
-names something in the repository today that the requirement's check reads and rejects, which is
-what separates this table from the bucket above it.
-
-| ID | How `main` fails it | Filed as |
-|---|---|---|
-| `TOP-SYN-003` | Seven of the thirteen protocol input bits — `uio_in[7:1]` — reach no flip-flop at all, so none of those seven has a depth to select and none has the depth-2 reset default. The other six (`ui_in[7:3]` as the gate's `data` and `uio_in[0]` as its `valid`) have it, at `rtl/src/top.ml:101-103`. | unfiled |
-
-**Unfiled** means exactly that: as of 2026-12-25 no issue *asks* for the work that row needs,
-and this table names none. The column names the issue whose text asks for a row's work,
-which is why #52 and #80 are not in it: they ask the designer to *measure* `L_out` and `L_in`
-separately and report them — the constants in `TOP-LAT-001` and `TOP-LAT-002`, against RTL and
-GDS that exist — and ask for no chain, no `rst_n` chain, no depth default and no output register.
-
-That row's work is `TOP-SYN-003` in two parts: the chains on `uio_in[7:1]`, the seven of the
-thirteen protocol input bits nothing reads today, which #96 left to the pin array
-(`TOP-PIN-004`) because a chain on an unread input is dead logic synthesis removes
-(`rtl/src/top.ml:33-40` records that scoping); and the depth-1 selection, which is `SEQ-*`
-configuration state. Both are outside this file's lane, so they travel as an `agent:designer`
-issue with an `agent:verifier` issue for the same ID (`CLAUDE.md`, **Lanes**). Neither is filed
-yet; filing them is the orchestrator's **Plan ahead** step (`agents/orchestrator.md`, step 6),
-whose scope comes from requirements merged into `spec/` on `main` — which these now are, through
-#53.
-
-**The six rows that flipped to met, and what met each.** This table carried seven rows until
-2026-12-19. Six of them name work that has since landed on `main`; each is listed with the PR
-and merge commit that met it, so the flip stays as checkable as the row was.
-
-| ID | What `main` has now | Landed by |
-|---|---|---|
-| `TOP-CLK-002` | `info.yaml` declares `clock_hz: 48000000` and `src/config.json` sets `CLOCK_PERIOD: 20.833`. | #102, `c634a04` |
-| `TOP-RST-001` | `clear` is the depth-2 synchronised `rst_n`, inverted, so it follows the pad two cycles behind on both edges (`rtl/src/top.ml:92-97`). | #96, `ad77ddd` |
-| `TOP-SYN-001` | Every external input the core reads reaches it only through a chain whose first stage sits on the port (`rtl/src/top.ml:101-103`); `uio_in[7:1]`, which no path reads, forms no other path either. | #96, `ad77ddd` |
-| `TOP-SYN-002` | `rst_n` and `ui_in[2:0]` each have exactly two stages, from the generator constant `sync_depth = 2` that no configuration register can change (`rtl/src/top.ml:41,92-102`). | #96, `ad77ddd` |
-| `TOP-LAT-001` | All 24 output bits of the generated Verilog are flip-flop outputs with no cell between register and port, checked structurally rather than by cycle count (`rtl/src/top.ml:127-129`, expect test at `rtl/test/test_top.ml:68-96`). | #96, `ad77ddd` |
-| `TOP-LAT-002` | `L_in` = 2 from the shift the `N`-free form prescribes, with its pre-chain leg taken at `golem_uart_tx`'s own ports in the same design rather than from an older pad-to-pad measurement: the gate's core path costs `N` = 1 there, pad to pad costs 4, so the shift is 3 and `L_in` = 3 − `L_out` = 2 (`rtl/test/test_top.ml:160-181`). | #96, `ad77ddd` |
-
-Three of those rows need reading exactly. `TOP-CLK-002`'s third Acceptance clause — the GDS
-closing timing at the period `src/config.json` sets — has since been run at 20.833 ns and
-passes. Every `gds` run on `main` after the retarget landed reports a successful hardening job,
-from the first, on `b048537` (run `50552054044`, 2026-12-19 23:10), to the most recent, on
-`5161754` (run `51547370434`, 2026-12-24 08:38). The clause no longer rests on the inference
-this paragraph first carried it on — that a period which closes implies every longer one closes
-— and `504989b`'s hardening at `CLOCK_PERIOD` = 20 ns (run `50479472818`, 2026-12-19 11:03) is
-now corroboration rather than the evidence. The hardened commit trails `main`'s head: `gds`
-does not run on pull requests, and its push runs on `main` do not always fire (#82 records one
-that did not), so the clause is met on the most recently hardened `main` rather than on its
-head. `TOP-LAT-001` and `TOP-LAT-002` are met on their runnable clauses alone, as the bucket
-above says: the cocotb clause of the first and the `d` = 1 leg of the second still wait on
-`SEQ-*`. Both constants are measured against the generated Verilog; #80's PR #82 landed as
-`03184b2` and re-measures them against that same generated Verilog at 48 MHz, by the two expect
-tests, arguing the GDS case from the 20 ns post-PnR STA above rather than from a 48 MHz
-hardening run, which did not exist when it was written. So it corroborates these two rows
-rather than being what met them.
-
-`TOP-RST-006` needs the same care one bucket up: it is met **by construction**, and its netlist
-clause is unread. `Reg_spec.create ~clock:i.clk ()` on the `rst_n` chain
-(`rtl/src/top.ml:88-95`) connects no set, reset or clock-enable pin on either stage, which is
-what the clause asks, but nothing in the repository reads the *synthesised netlist* for those
-pins. Its evidence is the generator source, not a check that reads what the clause names.
-
-None of the five **contradicted** requirements flipped with them. What #96 registered and
-synchronised is the same gate wiring, and it clears `uo_out` to the gate's idle value (`tx` = 1,
-`ready` = 1) rather than to 0, so `uo_out[0]` still contradicts `TOP-RST-004` and `uo_out[1]`
-still contradicts `TOP-RST-007` and `TOP-PIN-006`.
-
-The other thirteen — `TOP-CLK-001` … `TOP-CLK-003`, `TOP-RST-001`, `TOP-RST-002`, `TOP-RST-003`,
-`TOP-RST-005`, `TOP-RST-006`, `TOP-ENA-001`, `TOP-SYN-001`, `TOP-SYN-002`, `TOP-LAT-001` and
-`TOP-LAT-002` — `main` meets today: the fourteen checkable against the transitional top level,
-less `TOP-SYN-003`.
-
-Meeting them moved the gate's waveform at the chip boundary later by `L_in` on its inputs
-and `L_out` on its outputs, and changed no `UTX-*` requirement: all of those are stated at
-`golem_uart_tx`'s own ports, which these registers sit outside. A top-level test that counts
-cycles from `ui_in` to `uo_out` is retimed by the same amounts — and that retiming is itself
-`TOP-LAT-002`'s `N`-free check, so the same measurement that keeps `test/test.py` passing is the
-one that proves `L_in` = 2.

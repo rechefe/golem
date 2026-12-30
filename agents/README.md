@@ -17,7 +17,7 @@ not this one.
 | `reviewer.yaml` | `workflow_dispatch` with a PR number, dispatched by `rework.yaml` once `ci` is green | `github-actions[bot]` | Grill a PR; its verdict is a required check. |
 | `ci.yaml` | every pull request that is not a draft, pushes to `main`, or `workflow_dispatch` | — | `rtl`, `sim`, `formal`. |
 | `rework.yaml` | `workflow_run` completed for `ci` | — | Half the loop: `ci` red sends an agent PR back to its agent, `ci` green sends it to the reviewer. The verdict half lives in `reviewer.yaml`. Acts only on branches `<role>/…` opened by `claude[bot]`. |
-| `gds.yaml` | `main`, nightly at 02:00 UTC, or `workflow_dispatch` — **not** pull requests | — | Hardening, precheck, gate-level test. About an hour on a 6x4 die, which is why no PR waits on it; run it by hand on a PR that plausibly moves area or timing. It must not be a required status check. Its `viewer` job deploys the layout to Pages with `pages: write` — the only *declared* write permission among the build workflows — and is guarded on `ref == refs/heads/main`. |
+| `gds.yaml` | `main`, nightly at 02:00 UTC, or `workflow_dispatch` — **not** pull requests | — | Hardening, precheck, gate-level test. Several hours on the 8x4 die, which is why no PR waits on it; run it by hand on a PR that plausibly moves area or timing. It must not be a required status check. Its `viewer` job deploys the layout to Pages with `pages: write` — the only *declared* write permission among the build workflows — and is guarded on `ref == refs/heads/main`. |
 | `docs.yaml` | PRs to `main`, `main`, nightly, or `workflow_dispatch` | — | The datasheet. `docs.yaml`, `fpga.yaml` and `gds.yaml`'s non-`viewer` jobs declare no `permissions:` block at all, so their token scope is the repository default rather than anything in the repo. (`setup.yaml` also takes `contents: write` and `issues: write` for its one-time job.) |
 | `setup.yaml` | `workflow_dispatch` only | — | Idempotent, not one-time: creates the label set and the `spec-provisional` branch everything else leans on. **Re-run it whenever a label is added to it**, or the workflow that uses that label will fail to apply it. |
 | `fpga.yaml` | `workflow_dispatch` only — `branches: none` disables its push trigger | — | iCE40UP5K bitstream, the stock Tiny Tapeout target. Never wired into the agent loop, and not the board `PLAN.md` names — see gap 5. |
@@ -290,7 +290,8 @@ The point of the separation: a failing property then tells the designer somethin
 spec**, not about the verifier's phrasing. When the two disagree, the disagreement is evidence
 that the spec is ambiguous — and the fix is a spec clarification, not a negotiation. This is
 why a change that touches both lanes needs **two issues**, one per role, for the same
-requirement IDs.
+requirement IDs, or three that merge in order when neither half passes CI without the other
+(`orchestrator.md` step 6).
 
 ## The spec agent has two doors
 
@@ -378,8 +379,8 @@ run on Sonnet and escalate to Opus on their third attempt. A harness run is disp
 
 CI is paced too. `ci` runs on every pull request that is not a draft — the blocked protocol
 leans on that, and all three role files tell an agent so — and on `main`, but `gds` — hardening plus
-precheck, about an hour on a 6x4 die — runs on `main`, nightly, and on manual
-`workflow_dispatch`, and **not on pull requests at all**: an hour of latency in every rework
+precheck, several hours on the 8x4 die — runs on `main`, nightly, and on manual
+`workflow_dispatch`, and **not on pull requests at all**: hours of latency in every rework
 round is the largest tax the loop can carry, and area and timing are properties of `main`
 rather than of one PR. It must therefore not be a required status check.
 

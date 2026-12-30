@@ -149,6 +149,7 @@ module tb_seq ();
       .maccfg_we_s3(maccfg_we_s3),
       .pin_out(pin_out),
       .pin_oe(pin_oe),
+`ifdef GOLEM_SEQ_MAC
       .claim_ref_s0(claim_ref_s0),
       .claim_ref_s1(claim_ref_s1),
       .claim_ref_s2(claim_ref_s2),
@@ -191,6 +192,7 @@ module tb_seq ();
       .chn_in_pin_s3(chn_in_pin_s3),
       .irq_set(irq_set),
       .pin_in(pin_in),
+`endif
       .irq_flags(irq_flags)
   );
 

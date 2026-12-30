@@ -260,6 +260,7 @@ module tb_fif_chip ();
       .maccfg_we_s3(maccfg_we_s3),
       .pin_out(pin_out),
       .pin_oe(pin_oe),
+`ifdef GOLEM_SEQ_MAC
       .claim_ref_s0(1'b0),
       .stf_we_s0(1'b0),
       .trap_s0(1'b0),
@@ -302,6 +303,7 @@ module tb_fif_chip ();
       .chn_in_pin_s3(chn_in_pin_s3),
       .irq_set(8'd0),
       .pin_in(),
+`endif
       .irq_flags(irq_flags)
   );
 

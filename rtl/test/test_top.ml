@@ -158,6 +158,39 @@ let%expect_test "a word goes host -> TX FIFO -> sequencer -> RX FIFO -> host" =
   [%expect {| (de ad be ef) |}]
 ;;
 
+(* #313: the gate that keeps unwritten (X at gate level) program words out of the decode of a
+   stopped sequencer. Two-state simulation has no X, so this reads the gated nets. *)
+let%expect_test "a stopped sequencer's instruction word is zero; a running one reads its \
+                 program"
+  =
+  let scope = Scope.create ~flatten_design:true () in
+  let sim = Sim.create ~config:Cyclesim.Config.trace_all (Top.create scope) in
+  let i = inputs sim in
+  i.ena := Bits.vdd;
+  i.ui_in := Bits.of_int ~width:8 (1 lsl csn_bit);
+  i.rst_n := Bits.vdd;
+  step sim 4;
+  List.iter [ 0; 1; 2; 3 ] ~f:(fun s -> load sim ~s [ irq_set 7 ]);
+  let show () =
+    let words =
+      List.init 4 ~f:(fun s ->
+        Cyclesim.lookup_node_or_reg_by_name sim (sprintf "instr_gated_s%d" s)
+        |> Option.value_exn
+        |> Cyclesim.Node.to_int
+        |> sprintf "%04x")
+    in
+    print_s [%sexp (words : string list)]
+  in
+  show ();
+  run sim 0b0101;
+  show ();
+  [%expect
+    {|
+    (0000 0000 0000 0000)
+    (c038 0000 c038 0000)
+    |}]
+;;
+
 (* Cycle 0 is the first cycle in which the pad carries the new value; the result is the first
    cycle in which [uio_out] does (TOP-LAT-002's pad-to-pad count, SEQ-PIN-013's d + 1). *)
 let pad_to_pad sim port ~pad ~out =
@@ -245,165 +278,6 @@ let%expect_test "rst_n low during cycle 0 has every output low from cycle 3, and
     cycle 2: uo_out=f7 uio_out=1f uio_oe=1f
     cycle 3: uo_out=00 uio_out=00 uio_oe=00
     uo_out=00 uio_out=00 uio_oe=00
-    |}]
-;;
-
-(* -- The MAC-assist units (spec/seq.md, "SEQ-MAC") ---------------------------------------- *)
-
-let wait_pin idx = (1 lsl 13) lor (1 lsl 7) lor idx
-let wait_macflag idx = (1 lsl 13) lor (1 lsl 7) lor (2 lsl 5) lor idx
-let jmp_x_dec addr = (2 lsl 5) lor addr
-let jmp_macflag i addr = ((0x10 lor i) lsl 8) lor (7 lsl 5) lor addr
-let in_pins_1 = (2 lsl 13) lor 1
-let out_pins_1 = (3 lsl 13) lor 1
-let mov_isr_mac_crc = (5 lsl 13) lor (4 lsl 5) lor 5
-let set_maccfg imm = (7 lsl 13) lor (5 lsl 5) lor imm
-
-(* Input pin 5 holds a loaded program at its [wait_pin 5] until the trace starts. *)
-let go sim = set_bit (inputs sim).uio_in ~bit:5 true
-
-(* [uio_out land mask], one hex digit a cycle, earliest first. *)
-let trace sim ~mask n =
-  let digits = Buffer.create n in
-  for _ = 1 to n do
-    Cyclesim.cycle sim;
-    let value = Bits.to_int !((outputs sim).uio_out) land mask in
-    Buffer.add_string digits (sprintf "%x" value)
-  done;
-  Buffer.contents digits
-;;
-
-let%expect_test "TDIV_INT slows one sequencer's ticks and no other's: the dividers drive tick_en" =
-  let sim = create_sim () in
-  let prog = [ set_pins 1; set_pins 0; jmp 0 ] in
-  load sim ~s:0 prog;
-  load sim ~s:2 prog;
-  write sim 0x21 [ 0x10 ];
-  write sim 0x31 [ 0x12 ];
-  write sim 0x50 [ 2 ];
-  write sim 0x52 [ 3 ];
-  run sim 0b101;
-  step sim 4;
-  print_endline (trace sim ~mask:1 27);
-  print_endline (trace sim ~mask:4 27);
-  [%expect
-    {|
-    100100100100100100100100100
-    000000444000000444000000444
-    |}]
-;;
-
-let%expect_test "OUT pins, 1 reaches the pins through the NRZI coder (SEQ-MAC-002)" =
-  let sim = create_sim () in
-  load sim ~s:0
-    [ wait_pin 5; set_maccfg 18; pull_block; set_x 7; out_pins_1; jmp_x_dec 4; jmp 6 ];
-  write sim 0x20 [ 0x20 ];
-  write sim 0x68 [ 0x01 ];
-  write sim 0x74 [ 0; 0; 0; 0x80 ];
-  run sim 1;
-  go sim;
-  print_endline (trace sim ~mask:3 26);
-  [%expect {| 00000001122112211221111111 |}]
-;;
-
-let%expect_test "IN pins, 1 takes the decoded bit and MOV reads the CRC of those bits \
-                 (SEQ-MAC-003)" =
-  let sim = create_sim () in
-  set_bit (inputs sim).uio_in ~bit:4 true;
-  load sim ~s:2
-    [ wait_pin 5
-    ; set_maccfg 27
-    ; set_x 7
-    ; in_pins_1
-    ; jmp_x_dec 3
-    ; push_block
-    ; mov_isr_mac_crc
-    ; push_block
-    ; jmp 8
-    ];
-  write sim 0x32 [ 0x14 ];
-  write sim 0x68 [ 0x01 ];
-  write sim 0x50 [ 2 ];
-  write sim 0x5A [ 0x01 ];
-  write sim 0x5B [ 0x01 ];
-  write sim 0x5C [ 0xA0 ];
-  write sim 0x6C [ 2 ];
-  run sim 0b100;
-  go sim;
-  step sim 30;
-  print_s [%sexp (List.map (read sim 0x7A 8) ~f:(sprintf "%02x") : string list)];
-  [%expect {| (fe 00 00 00 00 00 80 81) |}]
-;;
-
-let%expect_test "a stuffed bit reaches the pins while the program waits (SEQ-MAC-005)" =
-  let sim = create_sim () in
-  (* One bit every [B] = [BT] + 1 = 4 cycles: [OUT] with a delay of 2, then [JMP]. *)
-  load sim ~s:0 [ wait_pin 5; set_maccfg 20; pull_block; (2 lsl 8) lor out_pins_1; jmp 3 ];
-  write sim 0x20 [ 0x10 ];
-  write sim 0x55 [ 3 ];
-  write sim 0x67 [ 3 ];
-  write sim 0x74 [ 0xff; 0xff; 0xff; 0xff ];
-  run sim 1;
-  go sim;
-  print_endline (trace sim ~mask:1 40);
-  [%expect {| 0000001111111111110000111111111111000011 |}]
-;;
-
-let%expect_test "a deadline trap moves a blocked sequencer to TMR_TRAP and raises its IRQ \
-                 (SEQ-MAC-006)" =
-  let sim = create_sim () in
-  load sim ~s:1 [ set_maccfg 16; wait_pin 5; jmp 2; jmp 3; set_pins 1; jmp 5 ];
-  write sim 0x29 [ 0x11 ];
-  write sim 0x50 [ 1 ];
-  write sim 0x56 [ 200 ];
-  write sim 0x59 [ (3 lsl 5) lor 4 ];
-  run sim 0b10;
-  show sim;
-  step sim 200;
-  show sim;
-  print_s [%sexp (read sim 0x12 1 : int list)];
-  [%expect
-    {|
-    uo_out=00 uio_out=00 uio_oe=00
-    uo_out=00 uio_out=02 uio_oe=00
-    (8)
-    |}]
-;;
-
-let%expect_test "a sequencer reads its own refused claim as MAC flag 7, and not another's \
-                 (SEQ-JMP-005)" =
-  let sim = create_sim () in
-  load sim ~s:0 [ set_maccfg 2; wait_pin 5; jmp_macflag 7 4; jmp 3; set_pins 1; jmp 5 ];
-  load sim ~s:1 [ set_maccfg 2; jmp_macflag 7 3; jmp 2; set_pins 1; jmp 4 ];
-  write sim 0x21 [ 0x10 ];
-  write sim 0x29 [ 0x11 ];
-  run sim 0b01;
-  run sim 0b11;
-  go sim;
-  step sim 20;
-  show sim;
-  [%expect {| uo_out=00 uio_out=02 uio_oe=00 |}]
-;;
-
-let%expect_test "the packet detector reads the input pins: an SE0 ends a WAIT on EOP \
-                 (SEQ-MAC-004)" =
-  let sim = create_sim () in
-  set_bit (inputs sim).uio_in ~bit:6 true;
-  load sim ~s:0 [ wait_macflag 5; set_pins 1; jmp 2 ];
-  write sim 0x21 [ 0x10 ];
-  write sim 0x69 [ 0x76 ];
-  write sim 0x6B [ 4 ];
-  write sim 0x6A [ 0x80 ];
-  run sim 1;
-  step sim 20;
-  show sim;
-  set_bit (inputs sim).uio_in ~bit:6 false;
-  step sim 12;
-  show sim;
-  [%expect
-    {|
-    uo_out=00 uio_out=00 uio_oe=00
-    uo_out=00 uio_out=01 uio_oe=00
     |}]
 ;;
 

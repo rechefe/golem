@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Whole chip (PLAN.md Focus item 6): each UART, SPI and I2C program is loaded over the host SPI
+"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C and SWD program is loaded over the host SPI
 link into `tt_um_rechefe_golem`, run, and checked on the protocol pins against a far end, with
 the data moved through the host FIFO windows. Only the top's ports are used, so this also runs on
 the gate-level netlist (GATES=yes).
@@ -10,10 +10,11 @@ The chip has no tick generator yet: every clock is a tick, so a bit lasts `TICKS
 import random
 
 import cocotb
+import pytest
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge
 
-from asm import i2c, spi, uart
+from asm import i2c, spi, swd, uart
 
 CLOCK_NS = 20
 DEPTH = 4  # words per FIFO (fif.md)
@@ -246,17 +247,6 @@ async def test_spi_loaded_over_host_spi(dut):
     await chip.check_no_fifo_errors(0)
 
 
-class Late:
-    """TOP-LAT-003 for a far end that would answer in the cycle it sees an edge."""
-
-    def __init__(self, far):
-        self.far, self.pulls = far, {}
-
-    def cycle(self, driven):
-        pulls, self.pulls = self.pulls, self.far.cycle(driven)
-        return pulls
-
-
 @cocotb.test()
 async def test_i2c_loaded_over_host_spi(dut):
     """TOP-PIN-004, HST-PGM-002, HST-MAP-004, HST-CTL-001, HST-CTL-003, HST-FIO-001,
@@ -269,7 +259,7 @@ async def test_i2c_loaded_over_host_spi(dut):
     rng = random.Random(249)
     slave = i2c.I2cSlave(address, read_data=[0x5A, 0x00, 0xFF],
                          stretch=lambda: rng.choice([0, 0, 0, 40]))
-    chip = await start(dut, Late(slave), {0: i2c.MASTER},
+    chip = await start(dut, slave, {0: i2c.MASTER},
                        uio_used=1 << i2c.SDA_PIN | 1 << i2c.SCL_PIN)
     await chip.write(OD, sum(1 << pin for pin in i2c.OPEN_DRAIN))
     await chip.write(RUN, 0x01)
@@ -311,3 +301,71 @@ async def test_i2c_loaded_over_host_spi(dut):
     assert slave.events == ["S", (write, 0), (0x77, 0), "P"]
     assert rx == [write << 1, 0x77 << 1]
     await chip.check_no_fifo_errors(0)
+
+
+@cocotb.test()
+async def test_swd_loaded_over_host_spi(dut):
+    """TOP-PIN-004, TOP-PIN-006, TOP-LAT-003, HST-PGM-002, HST-MAP-004, HST-CTL-001,
+    HST-FIO-001, HST-FIO-002, HST-STA-001, HST-STA-002, PMM-MEM-001, PMM-LD-001, FIF-MEM-001,
+    FIF-MEM-002, FIF-BLK-001, FIF-STA-004, FIF-STA-005, SEQ-FIO-002, SEQ-FIO-003, SEQ-PIN-004,
+    SEQ-PIN-012.
+
+    The read program on sequencer 0 and the write program on sequencer 1, SWDIO on uio[0] and
+    SWCLK on uo_out[5]: writes and reads, then WAIT, FAULT, no answer and a wrong read parity."""
+    target = swd.SwdTarget(t_co=5)  # the latest the sample point allows with every clock a tick
+    chip = await start(dut, target, {0: swd.READ, 1: swd.WRITE}, uio_used=1 << swd.SWDIO_PIN,
+                       uo_used=1 << UO_BITS[swd.SWCLK_PIN - 8])
+    await chip.write(RUN, 0x03)
+    dp, ap = 0, 1
+
+    async def transfer(s, words, replies):
+        done, rises = len(target.idle), target.rises
+        await chip.push(s, words)
+        await chip.run_until(
+            lambda: len(target.idle) > done and target.idle[-1] == swd.IDLE_CLOCKS)
+        await chip.idle(100)
+        assert await chip.levels(s) == (0, replies)
+        return await chip.pop(s, replies), target.rises - rises
+
+    async def write(apndp, addr, data):
+        rx, rises = await transfer(1, swd.write_words(apndp, addr, data), 1)
+        return rx[0], rises
+
+    short = 8 + 1 + 3 + 1 + swd.IDLE_CLOCKS
+    full = short + 33
+    for apndp, addr, data in [(ap, 0x4, 0xDEADBEEF), (dp, 0x8, 0x00000001)]:
+        ack, rises = await write(apndp, addr, data)
+        swd.check_ack(ack)
+        assert target.regs[apndp, addr] == data and rises == full
+        rx, rises = await transfer(0, swd.read_words(apndp, addr), 3)
+        assert swd.read_data(rx) == data and rises == full
+    assert target.log[:2] == [(swd.request(ap, 0, 0x4), swd.OK), (swd.request(ap, 1, 0x4), swd.OK)]
+
+    target.t_co = 1
+    target.regs[ap, 0xC] = 0x5A5A0001
+    rx, _ = await transfer(0, swd.read_words(ap, 0xC), 3)
+    assert swd.read_data(rx) == 0x5A5A0001
+
+    for reply, seen in [(swd.WAIT, swd.WAIT), (swd.FAULT, swd.FAULT), (None, swd.NO_ANSWER)]:
+        target.acks = [reply, reply]
+        ack, rises = await write(ap, 0x4, 0x12345678)
+        assert swd.ack_of(ack) == seen and rises == short
+        assert target.regs[ap, 0x4] == 0xDEADBEEF, "a refused write changed the register"
+        rx, rises = await transfer(0, swd.read_words(ap, 0x4), 2)
+        assert swd.ack_of(rx[0]) == seen and rx[1] == 0 and rises == short
+        with pytest.raises(swd.SwdError, match="ACK"):
+            swd.read_data(rx)
+
+    target.bad_parity = True
+    rx, _ = await transfer(0, swd.read_words(ap, 0x4), 3)
+    assert rx[1] == 0xDEADBEEF
+    with pytest.raises(swd.SwdError, match="parity"):
+        swd.read_data(rx)
+
+    assert not target.write_errors
+    assert target.idle == [swd.IDLE_CLOCKS] * len(target.log)
+    assert target.shortest == {"low": 4, "high": 4}
+    assert await chip.read1(SSTAT + 0) == 0x22  # both stalled on an empty TX FIFO
+    assert await chip.read1(SSTAT + 2) == 0x22
+    assert await chip.read1(IRQ) == 0
+    await chip.check_no_fifo_errors(0, 1)

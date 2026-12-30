@@ -38,6 +38,7 @@ from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge, RisingEdge
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mac_ports import HAS_MAC  # noqa: E402
 from seq_model import SeqBlock  # noqa: E402
 
 CLOCK_NS = 20
@@ -95,9 +96,10 @@ async def run_minimal_repro(dut, tick_en_during_anchor: int):
     dut.prot_in.value = 0
     dut.pin_cfg_we.value = 0
     dut.pin_cfg_wdata.value = 0
-    # MAC inputs at their bypass values (SEQ-MAC-001).
-    dut.irq_set.value = 0
-    for s in range(4):
+    # MAC inputs at their bypass values (SEQ-MAC-001), where the netlist has the ports.
+    if HAS_MAC:
+        dut.irq_set.value = 0
+    for s in range(4) if HAS_MAC else ():
         for name in ("claim_ref", "stf_we", "trap", "trap_pc", "chn_out_pins_drv",
                      "chn_in_bit_drv"):
             getattr(dut, f"{name}_s{s}").value = 0

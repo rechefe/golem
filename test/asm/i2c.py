@@ -78,7 +78,8 @@ FAST_MODE_MIN = {"tLOW": 63, "tHIGH": 29, "tHD;STA": 29, "tSU;STA": 29, "tSU;STO
 class I2cSlave:
     """A slave at `address`. Reads return `read_data` in order; a write is ACKed up to
     `accept` data bytes. `stretch()` is called at each SCL fall and gives the number of cycles
-    the slave then holds SCL low."""
+    the slave then holds SCL low. What it does on SDA and SCL reaches the pads one cycle after
+    the cycle in which it sees the edge (TOP-LAT-003)."""
 
     def __init__(self, address, *, read_data=(), accept=None, stretch=lambda: 0):
         self.address = address
@@ -92,6 +93,7 @@ class I2cSlave:
         self.now = 0
         self.sda = self.scl = 1
         self.sda_out = 1
+        self.pulls = {}         # reaches the pads in the next cycle
         self.hold = 0
         self.scl_changed = 0
         self.started = None     # cycle of a START whose SCL fall is still due
@@ -120,6 +122,7 @@ class I2cSlave:
             pulls[SDA_PIN] = 0
         if self.hold:
             pulls[SCL_PIN] = 0
+        pulls, self.pulls = self.pulls, pulls
         return pulls
 
     def _time(self, name, since):

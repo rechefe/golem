@@ -362,7 +362,7 @@ instruction is applied, exactly one bit of `stall` is 1, and it is the first of 
 | `stall[0]` | tick | `tick_en = 0`. |
 | `stall[1]` | delay | A delay tick of `SEQ-EXE-003` is outstanding. |
 | `stall[2]` | wait | The presented instruction is a `WAIT` whose condition is false (`SEQ-WAI-002`), or an `IRQ` with `wait` = 1 at its own first tick edge or whose flag has not been cleared since (`SEQ-IRQ-003`). |
-| `stall[3]` | fifo | The presented instruction is a blocking FIFO access that cannot proceed (`SEQ-FIO-002`, `SEQ-FIO-003`, `SEQ-OUT-004`, `SEQ-REG-006`). |
+| `stall[3]` | fifo | The presented instruction is a blocking FIFO access that cannot proceed (`SEQ-FIO-002`, `SEQ-FIO-003`, `SEQ-OUT-004`), or is any instruction that a due autopush blocks (`SEQ-REG-006`). |
 
 At every edge at which an instruction is applied, and at every edge at which `clear = 1`,
 `srst = 1` or `run = 0` is sampled, `stall = 4'b0000`. No other condition stops a
@@ -1004,24 +1004,54 @@ word and the inner loop has no room for an explicit `PULL` (issue #10).
 
 ### SEQ-REG-006 — Autopush
 
-**Statement**: at the tick edge at which an instruction is applied, after that instruction's own
-effect on `ISR` and `isc`, a sequencer with `AUTOPUSH` = 1 whose `isc` is at or above
-`PUSH_THRESH` drives `rx_data` from `ISR`, asserts `rx_push`, and sets `ISR` and `isc` to 0, at
-that same edge — unless `rx_full` is 1, in which case the instruction that reached the threshold
-is **blocked** and is not applied at all (`SEQ-EXE-004`, `stall[3]`) until `rx_full` falls. With
-`AUTOPUSH` = 0 no such push occurs. Neither the push nor the block reaches an instruction with a
-reserved field at any `AUTOPUSH`, that instruction being a no-operation already
-(`SEQ-ENC-007`).
+**Statement**: autopush is **due** for the presented instruction at a tick edge at which
+`AUTOPUSH` = 1 and the value that instruction's own effect would leave in `isc` is at or above
+`PUSH_THRESH`. That value is `min(isc + n, 32)` for an `IN …, n`; 0 for a `MOV` whose `dst` is
+`isr` and for a `PUSH` that `SEQ-FIO-004` does not suppress; and `isc` as it stands for every other
+instruction. So autopush can be due for an instruction that shifts nothing into `ISR`, where a
+configuration write has lowered `PUSH_THRESH` or set `AUTOPUSH` with `isc` already that high.
+
+- **`rx_full` = 0**: at the tick edge at which an instruction for which autopush is due is applied,
+  the sequencer drives `rx_data` from `ISR` as that instruction's own effect leaves it, asserts
+  `rx_push`, and sets `ISR` and `isc` to 0.
+- **`rx_full` = 1**: the presented instruction for which autopush is due is **blocked** at that tick
+  edge, **whatever its opcode** and whether or not it changes `isc`. It is not applied at all, and
+  its stall cause is `stall[3]` unless an earlier row of `SEQ-EXE-004`'s table holds.
+
+Both the due test and `rx_full` are read afresh at every tick edge. The block adds to every other
+block in this file: where another requirement says that an instruction is applied at some tick edge,
+or that it does not block (`SEQ-WAI-001`, `SEQ-WAI-002`, `SEQ-OUT-004`, `SEQ-FIO-003`,
+`SEQ-FIO-004`, `SEQ-IRQ-003`), that instruction is still not applied at a tick edge at which this
+requirement blocks it. The one exception is an instruction with a reserved field: neither the push
+nor the block reaches it at any `AUTOPUSH`, that instruction being a no-operation already
+(`SEQ-ENC-007`). With `AUTOPUSH` = 0 no autopush is due.
 
 **Acceptance**: with `AUTOPUSH` = 1 and `PUSH_THRESH` = 8, a loop of `IN pins, 1` pushes one
 word per eight iterations with `rx_push` at the eighth; with the RX FIFO full the eighth `IN` is
 not applied, `pc` holds, `stall[3]` is 1, and the same `IN` is applied and pushes at the first
 tick edge after `rx_full` falls, having shifted its bit exactly once.
 
+With `isc` = 8 reached at `AUTOPUSH` = 0, `AUTOPUSH` = 1 and `PUSH_THRESH` = 8 then written, and
+`rx_full` = 1, each of these is presented in turn from that same state:
+
+- a `SET x, 1` at `X` = 0, a `WAIT` whose condition is true and a `pull ifempty block` with `osc` below
+  `PULL_THRESH` each hold `pc` with `stall[3]` = 1, `rx_push` = 0 and `X`, `ISR` and `isc`
+  unchanged; at the first tick edge at which `rx_full` is 0 each is applied, with `rx_push` = 1 at
+  that edge and `rx_data` = the `ISR` held over the stall, and `ISR` and `isc` are 0 after it;
+- a `WAIT` whose condition is false holds `pc` with `stall[2]` = 1 and `stall[3]` = 0;
+- a `MOV isr, null` is applied at its first tick edge with `rx_push` = 0, and a `push noblock` at
+  its first tick edge with the one `rx_push` that is its own (`SEQ-FIO-002`).
+
 **Note**: "not applied at all" rather than "applied, then the push blocks" is the whole of what
 makes a blocked autopush safe. An `IN` that shifted its bit and then waited would shift it twice
 if the stall were resolved by re-presenting the instruction, and `SEQ-EXE-001` allows an
 instruction to be applied at exactly one tick edge.
+
+**Note**: the block is on the presented instruction and not only on an `IN`, because the push is:
+an applied instruction for which autopush is due always pushes. Letting a `SET` through on a full
+RX FIFO would apply it without the push it owes. A program whose `AUTOPUSH` and `PUSH_THRESH` are
+written once, while `isc` is 0, never meets the case: the `IN` that takes `isc` to the threshold
+also empties it.
 
 **Note**: backpressure stalls and never drops, which is `FIF-*`'s decision (issue #12) read from
 this side.
@@ -1454,9 +1484,10 @@ depends on a register the program was using for something else.
 **Statement**: a `PUSH` with `ifx` = 1 whose `isc` is **below** `PUSH_THRESH` is applied and
 does nothing: no `rx_push`, no change to `ISR` or `isc`. A `PULL` with `ifx` = 1 whose `osc` is
 **below** `PULL_THRESH` is applied and does nothing: no `tx_pop`, no change to `OSR` or `osc`.
-Below its threshold neither instruction blocks, whatever `block` holds, and neither reads
-`rx_full` or `tx_empty`. At or above its threshold each behaves exactly as `SEQ-FIO-002` or
-`SEQ-FIO-003` requires, `block` included.
+Below its threshold neither instruction blocks on its own FIFO access, whatever `block` holds: that
+access is not attempted, so neither `rx_full` nor `tx_empty` is read for it. An autopush due at the
+edge of such a `PULL` still blocks it on a full RX FIFO (`SEQ-REG-006`). At or above its threshold
+each behaves exactly as `SEQ-FIO-002` or `SEQ-FIO-003` requires, `block` included.
 
 **Acceptance**: `push iffull block` with `isc` below the threshold advances `pc` in its own tick
 edge with `stall` = 0 and `rx_push` low even with the RX FIFO full; with the threshold met it

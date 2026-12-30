@@ -781,33 +781,6 @@ let%expect_test "run/srst/irq_flags/irq_host_clr wire straight into the real gol
         ; irq_host_clr = hst_o.irq_host_clr
         ; mac_flags = zero 8
         ; mac_crc = zero 32
-        (* SEQ-MAC-001: within its bounds, and no [OUT pins, 1] or [IN pins, 1] runs here, so
-           the chain inputs are not read. *)
-        ; claim_ref_s0 = gnd
-        ; claim_ref_s1 = gnd
-        ; claim_ref_s2 = gnd
-        ; claim_ref_s3 = gnd
-        ; chn_out_pins_s0 = zero 2
-        ; chn_out_pins_s1 = zero 2
-        ; chn_out_pins_s2 = zero 2
-        ; chn_out_pins_s3 = zero 2
-        ; stf_we_s0 = gnd
-        ; stf_we_s1 = gnd
-        ; stf_we_s2 = gnd
-        ; stf_we_s3 = gnd
-        ; chn_in_bit_s0 = gnd
-        ; chn_in_bit_s1 = gnd
-        ; chn_in_bit_s2 = gnd
-        ; chn_in_bit_s3 = gnd
-        ; trap_s0 = gnd
-        ; trap_s1 = gnd
-        ; trap_s2 = gnd
-        ; trap_s3 = gnd
-        ; trap_pc_s0 = zero 5
-        ; trap_pc_s1 = zero 5
-        ; trap_pc_s2 = zero 5
-        ; trap_pc_s3 = zero 5
-        ; irq_set = zero 8
         ; pin_cfg_we = gnd
         ; pin_cfg_wdata = zero 48
         }

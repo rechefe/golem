@@ -8,6 +8,7 @@ Only claims and `REF<s>` are observed here; the rest of MAC-RST-002 is golem_mac
 import cocotb
 
 from asm.assembler import assemble
+from mac_ports import HAS_MAC
 from test_programs import IRQ, RUN, start
 
 SRST = 0x11
@@ -60,7 +61,7 @@ async def claim(chip, run):
     return await chip.read1(IRQ)
 
 
-@cocotb.test()
+@cocotb.test(skip=not HAS_MAC)
 async def test_hst_ctl_002_srst_resets_mac_claims(dut):
     """HST-CTL-002, MAC-RST-002, MAC-CLM-003, MAC-CLM-004."""
     chip = await start(dut, NoFar(), {0: HOLDER, 1: CLAIMANT})
