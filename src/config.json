@@ -23,6 +23,17 @@
   "//": "IHP CMOS5L the signoff DRC is the KLayout SG13CMOS5L deck run by the precheck job.",
   "RUN_MAGIC_DRC": 0,
 
+  "//": "Wire RC for the placer's and resizer's estimates (kOhm and pF per um). The PDK sets none,",
+  "//": "and the LEF fallback is about half the capacitance and a seventh of the resistance that",
+  "//": "extraction measures on this die, so setup repair saw slack that did not exist (TOP-CLK-002).",
+  "LAYERS_RC": {
+    "*": {
+      "Metal2": { "res": 0.0034, "cap": 0.00018 },
+      "Metal3": { "res": 0.0034, "cap": 0.00018 },
+      "Metal4": { "res": 0.0034, "cap": 0.00018 }
+    }
+  },
+
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
