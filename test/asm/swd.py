@@ -226,7 +226,8 @@ class SwdTarget:
             if ack == OK and rnw:
                 value = self.regs.get(key, 0)
                 out = [value >> k & 1 for k in range(32)]
-                for level in out + [parity(value) ^ self.bad_parity]:
+                # The target counts ones itself: a shared `parity` would hide a wrong convention.
+                for level in out + [sum(out) & 1 ^ self.bad_parity]:
                     self._drive(level)
                     yield from self._released()
                 self._drive(None)
@@ -237,7 +238,7 @@ class SwdTarget:
                 if ack == OK:
                     data = yield from self._host_bits(33)
                     value = sum(b << k for k, b in enumerate(data[:32]))
-                    if data[32] == parity(value):
+                    if data[32] == sum(data[:32]) & 1:
                         self.regs[key] = value
                     else:
                         self.write_errors.append(value)
