@@ -14,7 +14,7 @@ from edge 2 on (`SEQ-RST-006` excludes edge 1), the same edge convention
 This file is where `PMM-MEM-002`'s "the reference model of `SEQ-EXE-006`, which reads its
 memory combinationally at the same edge, **agrees with the RTL** on `pc` and `instr` at every
 edge" clause is discharged: `_step` drives both with identical stimulus and compares
-`instr_s0` against `model_out["instr"][0]` at every edge it advances, the write edges of a
+`pc_s0` and `instr_s0` against the model at every edge it advances, the write edges of a
 reload included. No model-only test can check that clause -- `test_seq_model.py`'s
 `test_pmm_mem_002_*` checks the model's combinational read against an independently written
 program, which is the Statement, not the agreement -- and no DUT-only test can either.
