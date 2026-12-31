@@ -161,6 +161,10 @@ def line_bits(packet):
     return states + [SE0, SE0, J]
 
 
+def stuffed_bits(packet):
+    return len(line_bits(packet)) - 8 * (len(packet) + 1) - 3
+
+
 class Host:
     """The far end: sends packets and records what the device drives back."""
 
@@ -196,7 +200,7 @@ class Host:
             self._seen = []
         level = J
         if self.wire:
-            previous, level = level, self.wire.pop(0)
+            level = self.wire.pop(0)
             if level == SE0:
                 self.eop_end = -1
             elif level == J and self.eop_end == -1:

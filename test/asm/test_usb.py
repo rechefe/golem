@@ -17,8 +17,9 @@ from .usb import ACK, BIT, DATA0, DATA1, NAK, OUT, SETUP, Host
 ADDR, ENDP = 0x15, 0x3
 TOKEN = usb.token(OUT, ADDR, ENDP)
 IRQ_DONE, IRQ_BAD = 1 << 2, 1 << 3
-# The third payload is stuffed inside the data and across into the CRC16.
-PAYLOADS = [b"", b"\x01\x02\x03\x04\x05\x06\x07\x08", b"\xff\xff\xff\xff", b"\x00\x7e\xfc\x3f"]
+# (payload, whether its packet has stuffed bits)
+PAYLOADS = [(b"", False), (b"\x01\x02\x03\x04\x05\x06\x07\x08", False),
+            (b"\xff\xff\xff\xff", True), (b"\x00\x7e\xfc\x3f", True)]
 
 
 class MacSeqBlock:
@@ -93,14 +94,13 @@ def check_deadline(turnaround):
     assert 2 * BIT <= turnaround <= 7.5 * BIT, f"answered {turnaround / BIT} bit times after EOP"
 
 
-@pytest.mark.parametrize("payload", PAYLOADS, ids=bytes.hex)
-def test_mac_crc_004_good_crc_is_acknowledged(payload):
+@pytest.mark.parametrize("payload,stuffed", PAYLOADS, ids=[p.hex() for p, _ in PAYLOADS])
+def test_mac_crc_004_good_crc_is_acknowledged(payload, stuffed):
     """MAC-CRC-004, MAC-FLG-001, MAC-CLK-002, MAC-STF-004, MAC-COD-002: ACK in time."""
     host = Host()
     bench = UsbBench(host)
     data = usb.data_packet(DATA0, payload)
-    if payload and payload[0] != 1:
-        assert len(usb.line_bits(data)) > 8 * (len(data) + 1) + 3, "no stuffed bit in this case"
+    assert (usb.stuffed_bits(data) > 0) == stuffed
     bench.transaction(data)
     assert [p for p, _ in host.replies] == [bytes([ACK])]
     check_deadline(host.replies[0][1])
@@ -129,9 +129,9 @@ def test_mac_flg_001_bad_crc_is_not_answered(flip):
     usb.token(OUT, ADDR ^ 1, ENDP), usb.token(OUT, ADDR, ENDP ^ 1), usb.token(SETUP, ADDR, ENDP),
     TOKEN[:2] + bytes([TOKEN[2] ^ 0x80]),
 ], ids=["address", "endpoint", "pid", "crc5"])
-def test_mac_clk_005_other_token_is_not_answered(token):
-    """MAC-CLK-005, MAC-CLK-002: a token that is not the expected one, CRC5 included, is skipped
-    along with its data packet."""
+def test_seq_jmp_002_other_token_is_not_answered(token):
+    """SEQ-JMP-002, MAC-CLK-002, MAC-CLK-005: a token that is not the expected one, CRC5
+    included, is skipped along with its data packet."""
     host = Host()
     bench = UsbBench(host)
     data = usb.data_packet(DATA0, b"\xa5")
