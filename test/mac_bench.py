@@ -98,8 +98,8 @@ class Bench:
             await self.cfg(0x55, bt)
         if load is not None:
             await self.cfg(0x56, load & 0xFF, load >> 8 & 0xFF, load >> 16)
-        if trap is not None:
-            await self.cfg(0x59, irq << 5 | trap)
+        if trap is not None or irq:
+            await self.cfg(0x59, irq << 5 | (trap or 0))
         if crc is not None:
             await self.cfg(0x5A, crc)
         for addr, value in ((0x5B, poly), (0x5D, init), (0x5F, res)):
