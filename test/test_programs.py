@@ -444,7 +444,7 @@ async def test_jtag_loaded_over_host_spi(dut):
 @cocotb.test(skip=not HAS_MAC)
 async def test_onewire_loaded_over_host_spi(dut):
     """TOP-PIN-004, HST-PGM-002, HST-MAP-004, HST-CTL-001, HST-CTL-003, HST-FIO-001,
-    HST-FIO-002, HST-STA-001, HST-STA-002, MAC-CLK-001, MAC-CLK-003, MAC-MAP-001, SEQ-PIN-007,
+    HST-FIO-002, HST-STA-001, HST-STA-002, MAC-CLK-001, MAC-MAP-001, SEQ-PIN-007,
     SEQ-FIO-002, SEQ-FIO-003.
 
     DQ on uio[0], open drain, at one tick per us of a 48 MHz clock: a reset on an empty bus, then
