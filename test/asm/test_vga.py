@@ -96,9 +96,9 @@ def late_vsync(trace):
         trace[cycle][1] = level
 
 
-def colour_at(line, clock):
+def colour_at(line, clock, colour=63):
     def fault(trace):
-        trace[at(line, clock)][2] = 63
+        trace[at(line, clock)][2] = colour
     return fault
 
 
@@ -113,6 +113,7 @@ def colour_at(line, clock):
     (colour_at(TOP - 1, FIRST), "vertical blanking"),
     (colour_at(TOP + TINY.v_visible, FIRST), "vertical blanking"),
     (colour_at(TOP, FIRST + 1), "inside a pixel"),
+    (colour_at(TOP, FIRST + 1, 0), "inside a pixel"),
 ])
 def test_the_monitor_fails_each_fault(fault, message):
     trace = ideal()

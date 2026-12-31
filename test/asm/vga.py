@@ -244,17 +244,20 @@ class Monitor:
         # Line 0 of a frame is the first visible one, v_sync + v_back lines after VSYNC falls.
         top = frames[0] + (t.v_sync + t.v_back) * t.line
         ends = [change[0] for change in self.changes[1:]] + [self.end]
+        before = 0
         for (start, _, _, colour), end in zip(self.changes, ends):
-            if not colour:
+            changed, before = colour != before, colour
+            if not (colour or changed):
                 continue
             k = bisect_right(lines, start) - 1
             assert k >= 0, f"colour before the first HSYNC, cycle {start}"
             offset = start - lines[k]
             row = (lines[k] - top) // t.line % t.lines
             assert row < t.v_visible, f"colour in vertical blanking, cycle {start}, line {row}"
-            assert first - TOLERANCE <= offset and end - lines[k] <= last + TOLERANCE, \
+            assert not colour or (first - TOLERANCE <= offset
+                                  and end - lines[k] <= last + TOLERANCE), \
                 f"colour in horizontal blanking, cycles {offset}..{end - lines[k]} of line {row}"
-            assert (offset - first) % CLOCKS_PER_PIXEL == 0, \
+            assert not changed or (offset - first) % CLOCKS_PER_PIXEL == 0, \
                 f"colour changed inside a pixel, cycle {start}"
         return len(lines), len(frames)
 
