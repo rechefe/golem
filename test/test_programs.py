@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C, SWD, JTAG, VGA, 1-Wire and WS2812 program
-is loaded over the host SPI link into `tt_um_rechefe_golem`, run, and checked on the protocol pins
-against a far end, with the data moved through the host FIFO windows. Only the top's ports are used,
-so this also runs on the gate-level netlist (GATES=yes).
+"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C, SWD, JTAG, VGA, 1-Wire, WS2812 and NEC
+infrared program is loaded over the host SPI link into `tt_um_rechefe_golem`, run, and checked on the
+protocol pins against a far end, with the data moved through the host FIFO windows. Only the top's
+ports are used, so this also runs on the gate-level netlist (GATES=yes).
 
-Every clock is a tick, so a bit lasts `TICKS_PER_BIT` clocks, except in the 1-Wire test, which sets
-the sequencer's tick divider (MAC-CLK-001).
+Every clock is a tick, so a bit lasts `TICKS_PER_BIT` clocks, except in the 1-Wire and NEC tests,
+which set the MAC units' tick dividers (MAC-CLK-001).
 """
 
 import os
@@ -14,9 +14,10 @@ import random
 import cocotb
 import pytest
 from cocotb.clock import Clock
-from cocotb.triggers import FallingEdge
+from cocotb.triggers import FallingEdge, Timer, ValueChange
+from cocotb.utils import get_sim_time
 
-from asm import i2c, jtag, onewire, spi, swd, uart, vga, ws2812
+from asm import i2c, jtag, nec, onewire, spi, swd, uart, vga, ws2812
 from mac_ports import HAS_MAC
 
 CLOCK_NS = 20
@@ -577,3 +578,95 @@ async def test_ws2812_loaded_over_host_spi(dut):
     assert await chip.read1(SSTAT) == 0x22  # stalled on the empty TX FIFO
     assert await chip.read1(IRQ) == 0
     await chip.check_no_fifo_errors(0)
+
+
+NEC_UO = UO_BITS[nec.TX_PIN - 8]
+
+
+@cocotb.test(skip=not HAS_MAC)
+async def test_nec_loaded_over_host_spi(dut):
+    """TOP-PIN-004, TOP-PIN-006, HST-PGM-002, HST-MAP-004, HST-CTL-001, HST-FIO-001, HST-FIO-002,
+    HST-STA-001, HST-STA-002, MAC-CLK-001, MAC-MAP-001, SEQ-IRQ-002, SEQ-JMP-004,
+    SEQ-FIO-002, SEQ-FIO-003.
+
+    The NEC transmitter on sequencer 0 (uo_out[5]) and the receiver on sequencer 1 (uio[1]) run at
+    once, with both dividers and the far end's T scaled down (a transmitter tick is 2 clocks, a
+    receiver tick 8): two frames out; frames, a repeat code and a bad inverted byte in."""
+    far = nec.Far(nec.Receiver(171 * 2, 8 * 2), nec.Transmitter(16 * 8))
+    chip = await start(dut, far, {0: nec.TX, 1: nec.RX}, uo_used=1 << NEC_UO)
+    for addr, data in nec.dividers(0, 1, tx=(2, 0), rx=(8, 0)):
+        await chip.write(addr, *data)
+    await chip.write(RUN, 0x03)
+    await chip.idle(100)
+
+    sent = [(0x04, 0x08), (0xA5, 0x3C)]
+    await chip.push(0, [nec.frame_word(a, c) for a, c in sent])
+    far.tx.frame(nec.unpack(nec.frame_word(0x9A, 0xBC)))
+    far.tx.repeat()
+    far.tx.frame((0x04, 0xFB, 0x08, 0xF6))  # the fourth byte is not ~0x08
+    far.tx.frame(nec.unpack(nec.frame_word(0x00, 0xFF)))
+    pulses = len(sent) * (342 + 33 * 21)
+    await chip.run_until(lambda: len(far.rx.pulses) == pulses and not far.tx.busy, limit=200_000)
+    await chip.idle(1000)
+
+    assert far.rx.frames() == [nec.unpack(nec.frame_word(a, c)) for a, c in sent]
+    assert await chip.levels(1) == (0, 3)
+    assert await chip.pop(1, 3) == [
+        nec.frame_word(0x9A, 0xBC), nec.REPEAT, nec.frame_word(0x00, 0xFF)]
+    assert await chip.read1(IRQ) == 1 << nec.BAD_IRQ
+    await chip.write(IRQ, 1 << nec.BAD_IRQ)
+    assert await chip.read1(IRQ) == 0
+    # Stalled on the empty TX FIFO and on `wait`; between two ticks the cause reads as tick.
+    assert await chip.read1(SSTAT + 0) in (0x22, 0x06)
+    assert await chip.read1(SSTAT + 2) in (0x12, 0x06)
+    await chip.check_no_fifo_errors(0, 1)
+
+
+class NoFarEnd:
+    def cycle(self, driven):
+        return {}
+
+
+# Skipped on the gate-level netlist only for its length: 700 000 clocks.
+@cocotb.test(skip=not HAS_MAC or os.getenv("GATES") == "yes")
+async def test_nec_at_the_real_rate(dut):
+    """MAC-CLK-001, MAC-MAP-001, SEQ-EXE-001, SEQ-EXE-003: with the divider values computed for a
+    48 MHz clock the chip sends the leader as 9 ms of 38 kHz carrier and 4.5 ms of space, and
+    receives a repeat code with NEC's times, at once. A whole frame takes minutes to simulate.
+
+    Only the pads that change are touched, so the Python side does not run once a clock."""
+    chip = await start(dut, NoFarEnd(), {0: nec.TX, 1: nec.RX}, uo_used=1 << NEC_UO)
+    for addr, data in nec.dividers(0, 1):
+        await chip.write(addr, *data)
+    await chip.push(0, [nec.frame_word(0x04, 0x08)])
+    receiver, remote = nec.Receiver(), nec.Transmitter()
+
+    async def watch():
+        while True:
+            await ValueChange(dut.uo_out)
+            now = round(get_sim_time("ns") / CLOCK_NS)
+            receiver.edge(now, int(dut.uo_out.value) >> NEC_UO & 1)
+
+    watcher = cocotb.start_soon(watch())
+    await chip.write(RUN, 0x03)
+    await FallingEdge(dut.clk)
+
+    remote.repeat(gap=4)    # 25 T, so it ends after the transmitter's first bit has started
+    idle = int(dut.uio_in.value)
+    assert idle >> nec.RX_PIN & 1
+    while remote.busy:
+        level, cycles = remote.segments[0]
+        dut.uio_in.value = idle if level else idle & ~(1 << nec.RX_PIN)
+        await Timer(cycles * CLOCK_NS, unit="ns")
+        remote.level(cycles)
+    await chip.idle(100)
+    watcher.cancel()
+
+    receiver.pulses = [pulse for pulse in receiver.pulses if pulse[1] is not None]
+    (leader, pulses), (first_bit, _) = receiver.bursts()[:2]
+    assert pulses == 342
+    assert abs((first_bit - leader) / (24 * nec.UNIT) - 1) < 0.01
+    assert await chip.levels(1) == (0, 1)
+    assert await chip.pop(1, 1) == [nec.REPEAT]
+    assert await chip.read1(IRQ) == 0
+    await chip.check_no_fifo_errors(0, 1)
