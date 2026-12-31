@@ -252,7 +252,7 @@ class Mac:
             out[f"claim_ref_s{s}"] = self.ref[s]
             out[f"trap_s{s}"] = int(self.trap(s))
             out[f"trap_pc_s{s}"] = self.c.tmr_trap[s]
-            # With no sample at this edge, what the decoder shows in SE0 is not specified.
+            # With no `IN` at this edge, MAC-CHN-002 in SE0 is an open question (#347).
             if self.dir[s] and self.cod_owner == s and self.se0_sample(s, i) and not i.chn_in[s]:
                 del out[f"chn_in_bit_s{s}"]
         return out

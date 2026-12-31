@@ -43,6 +43,16 @@ async def boot(dut, run=0xF):
     return b
 
 
+async def write_from_park(b, writes):
+    """`maccfg` writes `{s: value}` at the first running edge, a tick edge (MAC-CLK-003)."""
+    b.i.run = [0] * N
+    await b.clock()
+    b.i.run = [1] * N
+    for s, value in writes.items():
+        b.put_maccfg(s, value)
+    await b.clock()
+
+
 def flag(out, k):
     return out["mac_flags"] >> k & 1
 
@@ -266,8 +276,9 @@ async def test_mac_cfg_002_reset(dut):
             await b.out_bit(0, bit)
         b.i.pin_in = 1  # K: SOP
         await b.clocks(3)
+        b.i.chn_out_bit[0] = 1
         out = await b.peek()
-        assert out["mac_crc"] != 0xBEEF and out["chn_out_pins_s0"] & 1 == out["chn_out_pins_s0"]
+        assert out["mac_crc"] != 0xBEEF and out["chn_out_pins_s0"] & 1 == 1
         assert flag(out, 4)
         return start
 
@@ -505,11 +516,24 @@ async def test_mac_clm_004_release(dut):
 async def test_mac_clm_005_new_owner_finds_a_clean_unit(dut):
     """MAC-CLM-005: LV, run count and STFERR start clean; an owner's re-claim keeps them."""
     b = await boot(dut)
+    await b.cfg(0x67, 1)
+    await b.maccfg(0, STUFF | DIR)
+    await b.in_bit(0, 1)
+    b.i.chn_in_pin[0] = 1  # a stuffed 1
+    await b.clocks(3)
+    assert flag(await b.peek(), 6)
+    await b.maccfg(0, STUFF | DIR)  # re-claim
+    assert flag(await b.peek(), 6)
+    await b.maccfg(0, 0)
+    await b.maccfg(1, STUFF)
+    assert not flag(await b.peek(), 6)
+
+    b = await boot(dut)
     await b.cfg(0x67, 3)
     await b.maccfg(0, STUFF | CODER)
     for bit in (0, 1, 1):
         await b.out_bit(0, bit)
-    await b.maccfg(0, STUFF | CODER)  # re-claim: LV = 1 and the pending stall stay
+    await b.maccfg(0, STUFF | CODER)  # re-claim: LV = 1 and run count 2 stay
     b.i.chn_out_bit[0] = 1
     assert (await b.peek())["chn_out_pins_s0"] == 1
     await b.out_bit(0, 1)
@@ -667,11 +691,13 @@ async def test_mac_clk_006_tick_en_reads_no_input(dut):
         seen.add(before)
         for name in ("clear", "cfg_we", "pin_in", "cfg_addr", "cfg_wdata"):
             getattr(dut, name).value = rng.getrandbits(1)
-        for name in ("run", "srst", "maccfg_we", "chn_out", "chn_in", "chn_in_pin"):
-            getattr(dut, f"{name}_s0").value = rng.getrandbits(1)
-        dut.maccfg_data_s0.value = rng.getrandbits(5)
+        for s in range(N):
+            for name in ("run", "srst", "maccfg_we", "chn_out", "chn_out_bit", "chn_in",
+                         "chn_in_pin"):
+                getattr(dut, f"{name}_s{s}").value = rng.getrandbits(1)
+            getattr(dut, f"maccfg_data_s{s}").value = rng.getrandbits(5)
         await Timer(1, unit="ns")
-        assert b.get("tick_en_s0") == before
+        assert [b.get(f"tick_en_s{s}") for s in range(N)] == [before, 1, 1, 1]
         b.driven = {}
         await b.clock()
     assert seen == {0, 1}
@@ -750,9 +776,19 @@ async def test_mac_clk_005_eop(dut):
     await b.maccfg(0, RESET)
     for _ in range(100):
         assert not flag(await b.clock(), 5)
-    await b.cfg(0x6B, 63)  # a longer EOP_LEN in the same stretch gives no second one
+    # A longer EOP_LEN, not yet reached, gives no second one; DET_EN = 0 ends no stretch.
+    b = await detector(dut)
+    b.i.pin_in = SE0_PINS
+    await b.clocks(20)
+    assert flag(await b.peek(), 5)
+    await b.maccfg(0, RESET)
+    await b.cfg(0x6B, 40)
+    await b.cfg(0x6A, 0)
+    await b.cfg(0x6A, 0x80)
+    assert b.m.lc < 40
     for _ in range(100):
         assert not flag(await b.clock(), 5)
+    assert b.m.lc == 63  # LC passed the new EOP_LEN inside the stretch
 
     b = await detector(dut, tdiv=4)
     b.i.pin_in = SE0_PINS
@@ -777,7 +813,7 @@ async def test_mac_clk_005_eop(dut):
 
 @cocotb.test()
 async def test_mac_clk_007_se0_sample_is_not_data(dut):
-    """MAC-CLK-007: inside SE0 the CRC, LV, run count and STFERR hold; with `DET_EN` = 0 not."""
+    """MAC-CLK-007: a chain bit in SE0 leaves the CRC, LV and run count; with `DET_EN` = 0 not."""
     for det_en in (1, 0):
         b = await detector(dut, bt=0, eop_len=0)
         await b.setup(0, poly=0x8005, init=0xFFFF)
@@ -798,6 +834,61 @@ async def test_mac_clk_007_se0_sample_is_not_data(dut):
             assert (await b.peek())["tick_en_s0"] == 0
         else:
             assert after != crc and taken == [0, 1]
+
+
+@cocotb.test()
+async def test_mac_clk_007_se0_stuffed_bit(dut):
+    """MAC-CLK-007: a stuffed bit received in SE0 sets no `STFERR` and leaves `LV`."""
+    for det_en in (1, 0):
+        for level in (0, 1):  # `LV` = 0: a level of 0 would decode to 1, one of 1 would move `LV`
+            b = await detector(dut, bt=7, eop_len=0)
+            await b.cfg(0x6A, det_en << 7)
+            await b.cfg(0x67, 1)
+            await b.maccfg(0, RESET | STUFF | CODER | DIR)
+            assert await b.in_bit(0, 0) == 1  # completes the run: r(B) is 8 edges on
+            b.i.chn_in_pin[0] = level ^ 1
+            await b.clocks(7)
+            b.i.pin_in, b.i.chn_in_pin[0] = SE0_PINS, level
+            assert b.m.stall == ("pending", 0) and b.m.raw(0)  # this edge is r(B)
+            await b.clock()
+            b.i.pin_in, b.i.chn_in_pin[0] = J_PINS, level ^ 1
+            await b.clocks(10)
+            assert flag(await b.peek(), 6) == (not det_en and level == 0)
+            assert await b.in_bit(0, 0) == bool(det_en or level == 0)
+
+
+@cocotb.test()
+async def test_mac_clk_007_se0_sample_restarts_the_phase(dut):
+    """MAC-CLK-007: a sample in SE0 makes `PH` 0, seen through a resync with `p` = 2."""
+    for stuffed in (0, 1):
+        b = await divider(dut, 4)
+        await b.setup(0, bt=7, rs=3)
+        await b.cfg(0x69, 0x10)  # D+ = pin 0, D- = pin 1
+        await b.cfg(0x6A, 0x80)
+        await b.cfg(0x67, 1)
+        await b.maccfg(0, DIR | STUFF * stuffed)
+        await tick_edges(b, 0, 10)  # `PH` saturated at `B`
+        if stuffed:
+            b.i.pin_in = J_PINS
+            await b.in_bit(0, 1)  # edge k, completes the run; r(n) = k + 4n
+            await b.clocks(31)
+            b.i.pin_in = SE0_PINS
+            assert b.m.stall == ("pending", 0) and b.m.raw(0)  # this edge is r(B)
+            await b.clock()
+            await b.clocks(8)  # r(B+1), r(B+2), both inside the stall
+        else:
+            b.i.pin_in = SE0_PINS
+            await b.in_bit(0, 1)
+            await tick_edges(b, 0, 2)
+        await b.clock()
+        b.i.pin_in = 1 << 3  # still SE0
+        await b.clock()  # edge t
+        t, seen = b.edge, []
+        for _ in range(28):
+            if (await b.clock())["tick_en_s0"]:
+                seen.append(b.edge - t)
+        # Owed ticks at t+1 and t+2; in the stuffed case the stall takes five raw ticks first.
+        assert seen == ([16, 20, 24, 28] if stuffed else [1, 2, 4, 8, 12, 16, 20, 24, 28]), seen
 
 
 @cocotb.test()
@@ -843,6 +934,40 @@ async def test_mac_clk_008_what_clears_sop_and_eop(dut):
     for level in (J_PINS, J_PINS, K_PINS, K_PINS, K_PINS):
         b.i.pin_in = level
         assert not flag(await b.clock(), 4)
+
+
+@cocotb.test()
+async def test_mac_clk_008_the_event_wins(dut):
+    """MAC-CLK-008: a `reset`, a claim or a chain bit at the SOP's edge, a `reset` at the EOP's."""
+    for what in ("reset", "claim", 0, 1):  # 0, 1: the level an `IN` samples at that edge
+        b = await detector(dut, bt=0, eop_len=3)
+        await b.cfg(0x67, 6)
+        if what != "claim":
+            await b.maccfg(0, STUFF | CODER | DIR)
+        b.i.pin_in = K_PINS
+        await b.clock()  # the transition
+        if what == "reset":
+            b.put_maccfg(0, RESET | STUFF | CODER | DIR)
+        elif what == "claim":
+            b.put_maccfg(0, STUFF | CODER | DIR)
+        else:
+            b.i.chn_in[0], b.i.chn_in_pin[0] = 1, what
+        assert not flag(await b.peek(), 4)
+        await b.clock()  # the start of packet
+        assert flag(await b.peek(), 4), what
+        seen = []
+        for _ in range(5):
+            assert await b.in_bit(0, 1) == 1, what  # LV = D+ = 1
+            seen.append((await b.peek())["tick_en_s0"])
+        assert seen == [1, 1, 1, 1, 0], (what, seen)  # run count 1
+
+    b = await detector(dut, bt=0, eop_len=3)
+    b.i.pin_in = SE0_PINS
+    await b.clocks(3)  # LC = 2
+    b.put_maccfg(0, RESET)
+    assert not flag(await b.peek(), 5)
+    await b.clock()  # the end of packet
+    assert flag(await b.peek(), 5)
 
 
 # ---- CRC ---------------------------------------------------------------------------------------
@@ -1008,6 +1133,24 @@ async def test_mac_stf_001_stall_of_one_bit_time(dut):
     await b.out_bit(0, 1)
     seen = [(await b.clock())["stf_we_s0"] for _ in range(20)]
     assert seen == [0] * 7 + [1] + [0] * 12
+
+
+@cocotb.test()
+async def test_mac_stf_001_bt_is_read_twice(dut):
+    """MAC-STF-001: `BT` is read at `k` and at `r(B)`; a write at another time moves nothing."""
+    # The edge after `k` at which `BT` = 1 is written, and the edges withheld.
+    for at, stall in ((2, range(8, 10)), (8, range(8, 16)), (10, range(8, 16))):
+        b = await boot(dut)
+        await b.setup(0, bt=7)
+        await b.cfg(0x67, 1)
+        await b.maccfg(0, STUFF)
+        await b.out_bit(0, 1)  # edge k
+        for n in range(1, 24):
+            if n == at:
+                b.i.cfg_addr, b.i.cfg_wdata, b.i.cfg_we = 0x55, 1, 1
+            out = await b.clock()
+            assert out["stf_we_s0"] == (n == 8), (at, n)
+            assert out["tick_en_s0"] == (n not in stall), (at, n)
 
 
 @cocotb.test()
@@ -1291,7 +1434,7 @@ async def test_mac_tmr_001_long_deadline(dut):
 async def test_mac_tmr_002_counts_clock_cycles(dut):
     """MAC-TMR-002: the same trap edge whatever the divider, the stalls and a park do."""
     for tdiv, stuff, park in ((0, 0, 0), (65535, 0, 0), (1, 1, 0), (1, 0, 30), (7, 1, 30)):
-        b = await boot(dut)
+        b = await boot(dut, run=0)
         await b.setup(0, tdiv=tdiv, load=90, bt=7)
         await b.cfg(0x67, stuff)
         b.put_maccfg(0, RESET | STUFF)  # the first running edge is a tick
@@ -1421,7 +1564,7 @@ async def busy_config(b):
     await b.cfg(0x6C, 1)
 
 
-async def probe(b, rng, edges):
+async def probe(b, rng, edges, watch=lambda b: None):
     """Random programs on the sequencers' side, in lockstep with the model."""
     i = b.i
     held, left = 0, 0
@@ -1444,6 +1587,7 @@ async def probe(b, rng, edges):
                     i.chn_out[s] = 1
                 elif r < 0.46:
                     i.chn_in[s] = 1
+        watch(b)  # the edge's inputs, before the strobes drop
         await b.clock()
 
 
@@ -1459,19 +1603,16 @@ async def test_mac_map_001_every_address(dut):
             await b.cfg(0x50, msel)
             await b.cfg(addr, 0xFF)
             rng = random.Random(addr)
-            for s in range(N):
-                b.put_maccfg(s, RESET | CRC_EN | (s & 1))
-            await b.clock()
+            await write_from_park(b, {s: RESET | CRC_EN | (s & 1) for s in range(N)})
             await probe(b, rng, 30)
             b.i.clear = 1
             await b.clock()
             await busy_config(b)
             await b.cfg(0x50, msel)
             await b.cfg(addr, 0xFF)
-            b.put_maccfg(0, RESET | CRC_EN | STUFF | CODER | (msel & 1))
-            for s in range(1, N):
-                b.put_maccfg(s, RESET | CRC_EN | (s & 1))
-            await b.clock()
+            writes = {s: RESET | CRC_EN | (s & 1) for s in range(N)}
+            writes[0] = RESET | CRC_EN | STUFF | CODER | (msel & 1)
+            await write_from_park(b, writes)
             await probe(b, rng, 60)
     for addr in (0x00, 0x10, 0x4F, 0x70, 0x7F):  # outside the region
         await b.cfg(addr, 0xFF)
@@ -1634,8 +1775,18 @@ async def test_mac_random_lockstep(dut):
     writes, parks and resets. The counters are its covers: each names a case that was reached."""
     reached = dict.fromkeys(
         ("grant", "refused", "stall", "stf_we", "stferr", "sop", "eop", "trap", "two_irqs",
-         "parked_trap", "parked_stall", "owe_early", "owe_late", "se0_sample", "crcok_moves",
-         "srst_owner", "cfg_while_running"), 0)
+         "parked_trap", "parked_stall", "owe_early", "owe_late", "se0_chain_bit",
+         "se0_stuffed_bit", "crcok_moves", "srst_owner", "cfg_while_running"), 0)
+
+    def se0_samples(b):
+        m, i = b.m, b.i
+        q = m.c.det_src
+        if not (m.dir[q] and m.se0_sample(q, i)):
+            return
+        reached["se0_chain_bit"] += i.chn_in[q]
+        reached["se0_stuffed_bit"] += bool(
+            m.stf_owner == q and m.stall == ("pending", 0) and m.running(q, i) and m.raw(q))
+
     rng = random.Random(280)
     b = await boot(dut)
     for episode in range(150):
@@ -1648,16 +1799,19 @@ async def test_mac_random_lockstep(dut):
             if rng.random() < 0.02:
                 i.run[rng.randrange(N)] ^= 1
             if rng.random() < 0.004:
-                i.srst[rng.randrange(N)] = 1
-                reached["srst_owner"] += i.srst[m.stf_owner or 0]
+                s = rng.randrange(N)
+                i.srst[s] = 1
+                reached["srst_owner"] += s in (m.stf_owner, m.cod_owner)
             if rng.random() < 0.03:
                 i.cfg_we, i.cfg_addr = 1, rng.randrange(0x4C, 0x74)
                 i.cfg_wdata = rng.choice((0, 1, 2, rng.getrandbits(8)))
                 reached["cfg_while_running"] += 1
             before = (m.stf_owner, m.cod_owner, m.sop, m.eop, m.stferr, list(m.ref), m.mac_flags())
-            await probe(b, rng, 1)
+            await probe(b, rng, 1, se0_samples)
             out = b.out
-            reached["grant"] += (m.stf_owner, m.cod_owner) != before[:2]
+            reached["grant"] += any(
+                new is not None and new != old
+                for new, old in zip((m.stf_owner, m.cod_owner), before[:2]))
             reached["sop"] += m.sop > before[2]
             reached["eop"] += m.eop > before[3]
             reached["stferr"] += m.stferr > before[4]
@@ -1672,7 +1826,5 @@ async def test_mac_random_lockstep(dut):
                 reached["parked_stall"] += not i.run[s] and m.withholding(s)
                 reached["owe_early"] += m.owe[s] > 0
                 reached["owe_late"] += m.owe[s] < 0
-            reached["se0_sample"] += any(
-                m.se0_sample(s, i) and m.cod_owner == s and m.dir[s] for s in range(N))
     dut._log.info("reached: %s", reached)
     assert all(reached.values()), reached

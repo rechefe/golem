@@ -63,6 +63,9 @@ class Bench:
     async def clock(self):
         """One edge. Returns the outputs sampled at it, then drops the one-edge strobes."""
         out = await self.peek()
+        for s in range(N):  # MAC-CFG-001, **Definitions**: a `maccfg` write is a tick edge
+            if self.i.maccfg_we[s] and not self.i.clear:
+                assert self.i.run[s] and self.m.tick_en(s), f"harness: maccfg off a tick, s={s}"
         self.dut.clock.value = 1
         await Timer(5, unit="ns")
         self.dut.clock.value = 0
