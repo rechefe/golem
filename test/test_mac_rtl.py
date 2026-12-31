@@ -545,3 +545,663 @@ async def test_mac_clm_006_one_coder(dut):
         assert (await b.peek())[f"claim_ref_s{s}"] == 1
         assert await coder_owners(b) == [2]
 
+
+# ---- time base ---------------------------------------------------------------------------------
+
+async def tick_edges(b, s, n):
+    """The next `n` edges at which `tick_en` of `s` is 1."""
+    edges = []
+    while len(edges) < n:
+        if (await b.clock())[f"tick_en_s{s}"]:
+            edges.append(b.edge)
+    return edges
+
+
+def gaps(edges):
+    return [y - x for x, y in zip(edges, edges[1:])]
+
+
+async def divider(dut, tdiv, frac=0):
+    b = await boot(dut, run=0)
+    await b.setup(0, tdiv=tdiv, frac=frac)
+    b.i.run[0] = 1
+    return b
+
+
+@cocotb.test()
+async def test_mac_clk_001_fractional_divider(dut):
+    """MAC-CLK-001: period `I + F/256`, the accumulator's carry, and writes to and from 0."""
+    b = await divider(dut, 4)
+    assert gaps(await tick_edges(b, 0, 20)) == [4] * 19
+    b = await divider(dut, 52, 21)
+    g = gaps(await tick_edges(b, 0, 300))
+    assert set(g) == {52, 53}
+    assert all(sum(g[k:k + 256]) == 13333 for k in range(len(g) - 255))
+    b = await divider(dut, 0, 200)
+    assert gaps(await tick_edges(b, 0, 20)) == [1] * 19
+
+    b = await divider(dut, 0, 128)
+    await b.clocks(5)
+    await b.cfg(0x52, 4)
+    g = gaps(await tick_edges(b, 0, 9))  # the first tick is the one that reads 4
+    assert g == [4, 5] * 4, g
+    await b.cfg(0x52, 0)
+    await b.clocks(10)
+    assert gaps(await tick_edges(b, 0, 10)) == [1] * 9
+
+    # 4 -> 0 -> 4 inside one period: ACC is not cleared, and 128 stays in it.
+    b = await divider(dut, 4, 128)
+    await tick_edges(b, 0, 3)  # the third tick left ACC = 128
+    await b.cfg(0x52, 0)
+    await b.cfg(0x52, 4)
+    g = gaps(await tick_edges(b, 0, 9))
+    assert g == [5, 4] * 4, g
+
+
+@cocotb.test()
+async def test_mac_clk_003_where_the_phase_starts(dut):
+    """MAC-CLK-003: the first running edge is a tick, after `clear` and after any park."""
+    b = await divider(dut, 12, 0)
+    await b.clock()
+    e = b.edge
+    assert b.out["tick_en_s0"] == 1
+    assert await tick_edges(b, 0, 2) == [e + 12, e + 24]
+    for before, parked in ((1, 1), (5, 3), (11, 40), (12, 2)):
+        await tick_edges(b, 0, 1)
+        await b.clocks(before)
+        b.i.run[0] = 0
+        await b.clocks(parked)
+        b.i.run[0] = 1
+        await b.clock()
+        e = b.edge
+        assert b.out["tick_en_s0"] == 1
+        assert await tick_edges(b, 0, 2) == [e + 12, e + 24]
+
+
+async def resync(dut, p, stop_divider=False):
+    """A sample, then a transition seen at edge `t` with `PH` = `p` after it. The raw ticks'
+    offsets from `t`, up to the 16th edge."""
+    b = await divider(dut, 4)
+    await b.setup(0, bt=7, rs=3)
+    await b.maccfg(0, DIR)
+    await b.in_bit(0, 0)
+    await tick_edges(b, 0, p)  # `PH` = `p`, saturating at `B` = 8
+    await b.clock()
+    b.i.pin_in = 1 << 3
+    await b.clock()  # edge t
+    t, seen = b.edge, []
+    if stop_divider:
+        b.i.cfg_addr, b.i.cfg_wdata, b.i.cfg_we = 0x52, 0, 1  # read as 0 from edge t+2 on
+    for k in range(1, 18):
+        if (await b.clock())["tick_en_s0"]:
+            seen.append(b.edge - t)
+    return seen
+
+
+@cocotb.test()
+async def test_mac_clk_004_resync(dut):
+    """MAC-CLK-004: the Acceptance's ticks for `p` = 2, 4, 6, 8, and 7 with the divider stopped."""
+    cases = {
+        2: [1, 2, 4, 8, 12, 16],
+        6: [12, 16],
+        4: [4, 8, 12, 16],
+        8: [4, 8, 12, 16],
+    }
+    for p, want in cases.items():
+        got = [k for k in await resync(dut, p) if k <= 16]
+        assert got == want, (p, got)
+    got = await resync(dut, 7, stop_divider=True)
+    assert got == list(range(5, 18)), got
+
+
+@cocotb.test()
+async def test_mac_clk_006_tick_en_reads_no_input(dut):
+    """MAC-CLK-006: no input of the cycle reaches `tick_en` (lockstep checks the conjunction)."""
+    b = await boot(dut)
+    await b.setup(0, tdiv=3, bt=1, rs=0, load=11)
+    await b.cfg(0x67, 1)
+    await b.maccfg(0, RESET | STUFF)
+    await b.out_bit(0, 1)
+    rng = random.Random(9)
+    seen = set()
+    for _ in range(60):
+        before = (await b.peek())["tick_en_s0"]
+        seen.add(before)
+        for name in ("clear", "cfg_we", "pin_in", "cfg_addr", "cfg_wdata"):
+            getattr(dut, name).value = rng.getrandbits(1)
+        for name in ("run", "srst", "maccfg_we", "chn_out", "chn_in", "chn_in_pin"):
+            getattr(dut, f"{name}_s0").value = rng.getrandbits(1)
+        dut.maccfg_data_s0.value = rng.getrandbits(5)
+        await Timer(1, unit="ns")
+        assert b.get("tick_en_s0") == before
+        b.driven = {}
+        await b.clock()
+    assert seen == {0, 1}
+
+
+# ---- detector ----------------------------------------------------------------------------------
+
+J_PINS, K_PINS, SE0_PINS = 2, 1, 0  # D+ = pin 0, D- = pin 1, IDLE = 0
+
+
+async def detector(dut, *, tdiv=0, bt=7, eop_len=10, src=0):
+    b = await boot(dut)
+    await b.setup(src, tdiv=tdiv, bt=bt, rs=0)
+    await b.cfg(0x69, 0x10)
+    await b.cfg(0x6A, 0x80 | src)
+    await b.cfg(0x6B, eop_len)
+    b.i.pin_in = J_PINS
+    await b.clocks(3)
+    return b
+
+
+@cocotb.test()
+async def test_mac_clk_002_sop(dut):
+    """MAC-CLK-002: a USB SYNC at 32 cycles a bit."""
+    b = await detector(dut, tdiv=4)
+    await b.maccfg(0, RESET | STUFF | CODER | DIR)
+    await b.clocks(100)
+    for level in (K_PINS, J_PINS) * 3:
+        b.i.pin_in = level
+        for _ in range(32):
+            assert not flag(await b.clock(), 4)
+    b.i.pin_in = K_PINS
+    assert not flag(await b.clock(), 4)  # edge t
+    for k in range(1, 50):
+        assert flag(await b.clock(), 4) == (k == 49), k
+    await b.to_tick(0)
+    assert await b.in_bit(0, 1) == 1  # LV took D+ = 1, the level of K
+    await b.maccfg(0, RESET | STUFF | CODER | DIR)
+    assert not flag(await b.peek(), 4)
+    for level in (J_PINS, K_PINS, K_PINS, J_PINS, K_PINS, K_PINS, K_PINS):
+        b.i.pin_in = level
+        for _ in range(32):
+            assert not flag(await b.clock(), 4)
+
+    # USB counts SYNC's last 1: after SOP the run count is 1, so five more ones stall.
+    b = await detector(dut, bt=0)
+    await b.cfg(0x67, 6)
+    await b.maccfg(0, STUFF | CODER | DIR)
+    b.i.pin_in = K_PINS
+    await b.clocks(3)
+    assert flag(await b.peek(), 4)
+    seen = []
+    for _ in range(5):
+        assert await b.in_bit(0, 1) == 1
+        seen.append((await b.peek())["tick_en_s0"])
+    assert seen == [1, 1, 1, 1, 0]
+
+
+@cocotb.test()
+async def test_mac_clk_005_eop(dut):
+    """MAC-CLK-005: one EOP per stretch of SE0, and a reset of `q` ends the stretch."""
+    for length, want in ((9, 0), (10, 0), (11, 1), (16, 1), (1000, 1)):
+        b = await detector(dut)
+        rises, before = 0, 0
+        for k in range(length + 20):
+            b.i.pin_in = SE0_PINS if k < length else J_PINS
+            now = flag(await b.clock(), 5)
+            rises += now and not before
+            before = now
+        assert rises == want, (length, rises)
+
+    b = await detector(dut)
+    b.i.pin_in = SE0_PINS
+    await b.clocks(20)
+    assert flag(await b.peek(), 5)
+    await b.maccfg(0, RESET)
+    for _ in range(100):
+        assert not flag(await b.clock(), 5)
+    await b.cfg(0x6B, 63)  # a longer EOP_LEN in the same stretch gives no second one
+    for _ in range(100):
+        assert not flag(await b.clock(), 5)
+
+    b = await detector(dut, tdiv=4)
+    b.i.pin_in = SE0_PINS
+    await b.clocks(60)
+    assert flag(await b.peek(), 5)
+    b.i.srst[1] = 1
+    await b.clock()
+    for _ in range(45):
+        assert flag(await b.clock(), 5)
+    b.i.srst[0] = 1
+    await b.clock()  # edge e
+    e = b.edge
+    for _ in range(37):
+        assert not flag(await b.clock(), 5), b.edge - e
+    assert flag(await b.clock(), 5) and b.edge == e + 38
+    await b.maccfg(0, RESET)
+    b.i.srst[1] = 1
+    await b.clock()
+    for _ in range(60):
+        assert not flag(await b.clock(), 5)
+
+
+@cocotb.test()
+async def test_mac_clk_007_se0_sample_is_not_data(dut):
+    """MAC-CLK-007: inside SE0 the CRC, LV, run count and STFERR hold; with `DET_EN` = 0 not."""
+    for det_en in (1, 0):
+        b = await detector(dut, bt=0, eop_len=0)
+        await b.setup(0, poly=0x8005, init=0xFFFF)
+        await b.cfg(0x6A, det_en << 7)
+        await b.cfg(0x67, 3)
+        await b.maccfg(0, RESET | CRC_EN | STUFF | CODER | DIR)
+        await b.in_bit(0, 1)  # LV = 1, decoded 0
+        await b.in_bit(0, 1)
+        await b.in_bit(0, 1)  # run count 2
+        crc = (await b.peek())["mac_crc"]
+        b.i.pin_in = SE0_PINS
+        taken = [await b.in_bit(0, 0), await b.in_bit(0, 0)]
+        after = (await b.peek())["mac_crc"]
+        b.i.pin_in = J_PINS
+        if det_en:
+            assert taken == [0, 0] and after == crc
+            assert await b.in_bit(0, 1) == 1  # LV still 1, run count still 2: this is the third
+            assert (await b.peek())["tick_en_s0"] == 0
+        else:
+            assert after != crc and taken == [0, 1]
+
+
+@cocotb.test()
+async def test_mac_clk_008_what_clears_sop_and_eop(dut):
+    """MAC-CLK-008: each clear, the event beating a `reset` at its own edge."""
+    async def both(dut):
+        b = await detector(dut, bt=0, eop_len=3)
+        b.i.pin_in = K_PINS
+        await b.clocks(3)
+        assert flag(await b.peek(), 4) and not flag(await b.peek(), 5)
+        return b
+
+    for eop in (0, 1):
+        for how in ("reset", "det_en", "srst", "clear"):
+            b = await both(dut)
+            if eop:
+                b.i.pin_in = SE0_PINS
+                await b.clocks(6)
+                assert flag(await b.peek(), 5) and not flag(await b.peek(), 4)
+            if how == "reset":
+                await b.maccfg(1, RESET)
+                assert (await b.peek())["mac_flags"] & 0x30
+                await b.maccfg(0, RESET)
+            elif how == "det_en":
+                await b.cfg(0x6A, 0)
+                await b.clock()
+            elif how == "srst":
+                b.i.srst[0] = 1
+                await b.clock()
+            else:
+                b.i.clear = 1
+                await b.clock()
+            assert (await b.peek())["mac_flags"] & 0x30 == 0, how
+
+    b = await detector(dut, bt=0)
+    b.i.pin_in = K_PINS
+    await b.clock()  # the transition
+    b.put_maccfg(0, RESET)
+    await b.clock()  # the start of packet and the write at one edge
+    assert flag(await b.peek(), 4)
+    # ACT outlives a `reset`: no new SOP until an end of packet.
+    await b.maccfg(0, RESET)
+    for level in (J_PINS, J_PINS, K_PINS, K_PINS, K_PINS):
+        b.i.pin_in = level
+        assert not flag(await b.clock(), 4)
+
+
+# ---- CRC ---------------------------------------------------------------------------------------
+
+async def crc_run(b, bits, *, poly, init, refin, res=0):
+    await b.setup(0, crc=refin, poly=poly, init=init, res=res)
+    await b.maccfg(0, RESET | CRC_EN)
+    for bit in bits:
+        await b.out_bit(0, bit)
+    return (await b.peek())["mac_crc"]
+
+
+@cocotb.test()
+async def test_mac_crc_001_the_step(dut):
+    """MAC-CRC-001: the Acceptance's four vectors."""
+    b = await boot(dut)
+    lsb, msb = bits_lsb(CHECK), bits_msb(CHECK)
+    assert await crc_run(b, lsb, poly=0xA001, init=0xFFFF, refin=1) == 0x4B37
+    assert await crc_run(b, lsb, poly=0x8005, init=0xFFFF, refin=0) == 0xECD2
+    assert await crc_run(b, msb, poly=0x1021, init=0, refin=0) == 0x31C3
+    assert await crc_run(b, lsb, poly=0x0014, init=0x001F, refin=1) == 0x0006
+
+
+@cocotb.test()
+async def test_mac_crc_002_initial_value(dut):
+    """MAC-CRC-002: `CRC_INIT` is loaded by a `reset` write and by nothing else."""
+    b = await boot(dut)
+    await b.setup(0, init=0x1234)
+    assert (await b.peek())["mac_crc"] == 0
+    for value in (0, CRC_EN, CODER, 0):
+        await b.maccfg(0, value)
+        assert (await b.peek())["mac_crc"] == 0
+    for value in (RESET, RESET | CRC_EN):
+        await b.setup(0, init=0x1234 + value)
+        await b.maccfg(1, RESET)  # another's
+        assert (await b.peek())["mac_crc"] != 0x1234 + value
+        await b.maccfg(0, value)
+        assert (await b.peek())["mac_crc"] == 0x1234 + value
+    await b.setup(0, init=0xAAAA)
+    await b.clocks(20)
+    assert (await b.peek())["mac_crc"] == 0x1234 + RESET + CRC_EN
+
+
+@cocotb.test()
+async def test_mac_crc_003_mac_crc(dut):
+    """MAC-CRC-003: reflect and complement, zero-extended, of the sequencer `CRC_SEL` names."""
+    b = await boot(dut)
+    for s, init in enumerate((0x4B37, 0x0001, 0x00F0, 0x8000)):
+        await b.setup(s, init=init)
+        await b.maccfg(s, RESET)
+    for xorout, refout, want in ((0, 0, 0x4B37), (0, 1, 0xECD2), (1, 0, 0xB4C8), (1, 1, 0x132D)):
+        await b.setup(0, crc=xorout << 2 | refout << 1)
+        assert (await b.peek())["mac_crc"] == want
+    await b.setup(0, crc=0)
+    for s, want in enumerate((0x4B37, 0x0001, 0x00F0, 0x8000)):
+        await b.cfg(0x6C, s)
+        assert (await b.peek())["mac_crc"] == want
+
+
+@cocotb.test()
+async def test_mac_crc_004_residue_match(dut):
+    """MAC-CRC-004: payload plus complemented CRC leaves the residue; a flipped bit does not."""
+    b = await boot(dut)
+    payload = bits_lsb(b"Golem")
+    cases = (  # poly, init, refin, width, residue
+        (0xA001, 0xFFFF, 1, 16, 0xB001),
+        (0x0014, 0x001F, 1, 5, 0x0006),
+        (0x8005, 0xFFFF, 0, 16, 0x800D),
+        (0x2800, 0xF800, 0, 5, 0x6000),
+    )
+    for poly, init, refin, width, residue in cases:
+        r = crc_of(payload, poly, init, refin)
+        if refin:
+            tail = [(r >> k & 1) ^ 1 for k in range(width)]
+        else:
+            tail = [(r >> (15 - k) & 1) ^ 1 for k in range(width)]
+        good = payload + tail
+        await crc_run(b, good, poly=poly, init=init, refin=refin, res=residue)
+        out = await b.peek()
+        assert out["mac_crc"] == residue and flag(out, 0), hex(residue)
+        await b.setup(0, crc=refin | 6)  # REFOUT and XOROUT do not reach the flag
+        assert flag(await b.peek(), 0)
+        for flip in (0, 17, len(good) - 1):
+            bad = list(good)
+            bad[flip] ^= 1
+            await crc_run(b, bad, poly=poly, init=init, refin=refin, res=residue)
+            assert not flag(await b.peek(), 0)
+
+
+@cocotb.test()
+async def test_mac_crc_005_width(dut):
+    """MAC-CRC-005 at `CRC_W` = 16: 16-bit registers, and `0x61` ... `0x66` reserved.
+
+    The `CRC_W` = 32 half needs a netlist `src/golem.v` does not hold; see the PR."""
+    b = await boot(dut)
+    await b.setup(0, poly=0xA001, init=0xFFFF, res=0x4B37)
+    await b.cfg(0x61, *[0xFF] * 6)
+    await b.maccfg(0, RESET | CRC_EN)
+    assert (await b.peek())["mac_crc"] == 0xFFFF
+    await b.setup(0, crc=1)
+    for bit in bits_lsb(CHECK):
+        await b.out_bit(0, bit)
+    out = await b.peek()
+    assert out["mac_crc"] == 0x4B37 and flag(out, 0)
+
+
+# ---- stuffer -----------------------------------------------------------------------------------
+
+async def stuffed_run(dut, tdiv=1, value=STUFF, park=()):
+    """`STF_LEN` = 6, `B` = 8, `OUT` every 8 raw ticks. Returns the bench at the edge `e+40`."""
+    b = await boot(dut)
+    await b.setup(0, tdiv=tdiv, bt=7)
+    await b.cfg(0x67, 6)
+    await b.maccfg(0, value)
+    for k in range(6):
+        if k:
+            await ticks(b, 0, 7)
+        await b.out_bit(0, 1)
+    return b
+
+
+@cocotb.test()
+async def test_mac_stf_001_stall_of_one_bit_time(dut):
+    """MAC-STF-001: the Acceptance's edges, for `TDIV_INT` = 1 and 4 and across a park."""
+    b = await stuffed_run(dut)
+    e40 = b.edge
+    for k in range(1, 16):
+        out = await b.clock()
+        assert out["tick_en_s0"] == (k < 8) and out["stf_we_s0"] == (k == 8), k
+    await b.clock()
+    assert b.out["tick_en_s0"] == 1 and b.edge == e40 + 16
+
+    b = await stuffed_run(dut, tdiv=4)
+    e = b.edge
+    raw = 0
+    while raw < 16:
+        out = await b.clock()
+        if (b.edge - e) % 4:
+            assert out["tick_en_s0"] == 0 and out["stf_we_s0"] == 0
+            continue
+        raw += 1
+        assert out["tick_en_s0"] == (raw < 8 or raw == 16), raw
+        assert out["stf_we_s0"] == (raw == 8), raw
+
+    b = await stuffed_run(dut)
+    await b.clocks(7)
+    b.i.run[0] = 0
+    for _ in range(10):  # edges e+48 to e+57
+        out = await b.clock()
+        assert out["tick_en_s0"] == 0 and out["stf_we_s0"] == 0
+    b.i.run[0] = 1
+    for k in range(58, 67):
+        out = await b.clock()
+        assert out["stf_we_s0"] == (k == 58) and out["tick_en_s0"] == (k == 66), k
+
+    # A second run completing before r(B) restarts the count.
+    b = await boot(dut)
+    await b.setup(0, bt=7)
+    await b.cfg(0x67, 1)
+    await b.maccfg(0, STUFF)
+    await b.out_bit(0, 1)
+    await ticks(b, 0, 3)
+    await b.out_bit(0, 1)
+    seen = [(await b.clock())["stf_we_s0"] for _ in range(20)]
+    assert seen == [0] * 7 + [1] + [0] * 12
+
+
+@cocotb.test()
+async def test_mac_stf_002_what_completes_a_run(dut):
+    """MAC-STF-002: the 6th and 12th of twelve ones, broken runs, 5 and 0."""
+    async def completes(stf_len, bits):
+        b = await boot(dut)
+        await b.cfg(0x67, stf_len)
+        await b.maccfg(0, STUFF)
+        at = []
+        for k, bit in enumerate(bits, 1):
+            await b.out_bit(0, bit)
+            if not (await b.peek())["tick_en_s0"]:
+                at.append(k)
+        return at
+
+    assert await completes(6, [1] * 12) == [6, 12]
+    assert await completes(6, [1, 1, 1, 1, 1, 0] * 4) == []
+    assert await completes(5, [1] * 9) == [5]
+    assert await completes(0, [1] * 40) == []
+
+    # The count stops at 7 and `STF_LEN` is read at each bit.
+    b = await boot(dut)
+    await b.maccfg(0, STUFF)
+    for _ in range(20):
+        await b.out_bit(0, 1)
+    await b.cfg(0x67, 7)
+    await b.out_bit(0, 1)
+    assert (await b.peek())["tick_en_s0"] == 0
+
+
+@cocotb.test()
+async def test_mac_stf_003_transmitting_a_stuffed_bit(dut):
+    """MAC-STF-003: a coded 0 on the pins at `r(B)`, not taken by the CRC."""
+    b = await stuffed_run(dut, value=STUFF | CODER | CRC_EN)
+    level = 0  # six ones from LV = 0 leave the line where it was
+    crc = (await b.peek())["mac_crc"]
+    for k in range(1, 17):
+        out = await b.clock()
+        assert out["mac_crc"] == crc
+        assert out["stf_we_s0"] == (k == 8)
+        if k == 8:
+            assert out["chn_out_pins_s0"] & 1 == level ^ 1
+
+
+@cocotb.test()
+async def test_mac_stf_004_receiving_a_stuffed_bit(dut):
+    """MAC-STF-004: the bit is decoded and dropped; a 1 sets `STFERR`."""
+    async def six(b):
+        await b.cfg(0x67, 6)
+        await b.maccfg(0, STUFF | CODER | DIR)
+        for _ in range(6):
+            assert await b.in_bit(0, 0) == 1  # an unchanged level is a 1
+
+    b = await boot(dut)
+    await six(b)
+    b.i.chn_in_pin[0] = 0  # a seventh one
+    assert not flag(await b.clock(), 6)
+    assert flag(await b.clock(), 6)
+    assert await b.in_bit(0, 0) == 1  # reception goes on
+    await b.maccfg(0, DIR)  # released: STFERR stands
+    assert flag(await b.peek(), 6)
+    await b.maccfg(1, STUFF)  # a new owner's unit start clears it
+    assert not flag(await b.peek(), 6)
+
+    b = await boot(dut)
+    await six(b)
+    b.i.chn_in_pin[0] = 1  # the stuffed 0
+    await b.clocks(3)
+    assert not flag(await b.peek(), 6)
+    assert await b.in_bit(0, 1) == 1  # decoded against the dropped bit's level
+
+    for clear_by in ("reset", "srst"):
+        b = await boot(dut)
+        await six(b)
+        await b.clocks(3)
+        assert flag(await b.peek(), 6)
+        b.i.srst[1] = 1
+        await b.clock()
+        assert flag(await b.peek(), 6)
+        if clear_by == "reset":
+            await b.maccfg(0, RESET | STUFF)
+        else:
+            b.i.srst[0] = 1
+            await b.clock()
+        assert not flag(await b.peek(), 6)
+
+
+@cocotb.test()
+async def test_mac_stf_005_only_the_instruction_tick(dut):
+    """MAC-STF-005: the same run with and without stuffing agrees on all else."""
+    async def run(stf_len):
+        b = await boot(dut)
+        await b.setup(1, tdiv=3, frac=77)
+        await b.setup(2, load=40)
+        await b.setup(0, bt=7, load=60)
+        await b.cfg(0x67, stf_len)
+        await b.maccfg(2, RESET)
+        await b.maccfg(0, RESET | STUFF)
+        seen = []
+        for _ in range(6):
+            await b.out_bit(0, 1)
+        for _ in range(80):
+            out = await b.clock()
+            own = out["tick_en_s0"]
+            seen.append((own, [out[f"tick_en_s{s}"] for s in (1, 2, 3)],
+                         [out[f"trap_s{s}"] for s in range(N)]))
+        return seen
+
+    with_stall, without = await run(6), await run(0)
+    assert [x[1:] for x in with_stall] == [x[1:] for x in without]
+    assert sum(x[0] for x in without) - sum(x[0] for x in with_stall) == 8
+
+
+@cocotb.test()
+async def test_mac_stf_006_no_tick_inside_a_stall(dut):
+    """MAC-STF-006: whatever the inputs do, the first tick edge after the run is `r(2B)`.
+
+    The blocked instruction itself is the sequencer's (`SEQ-EXE-004`, `SEQ-WAI-002`)."""
+    b = await stuffed_run(dut)
+    await b.clocks(7)
+    rng = random.Random(16)
+    for _ in range(8):  # r(B) ... r(2B-1)
+        b.i.pin_in = rng.getrandbits(16)
+        b.i.chn_in_pin[0], b.i.chn_out_bit[0] = rng.getrandbits(1), rng.getrandbits(1)
+        assert (await b.clock())["tick_en_s0"] == 0
+    assert (await b.clock())["tick_en_s0"] == 1
+
+
+@cocotb.test()
+async def test_mac_stf_007_what_cancels_a_stall(dut):
+    """MAC-STF-007: a release, a `reset` and a start of packet cancel; a trap does not."""
+    for value in (0, RESET | STUFF):
+        b = await boot(dut)
+        await b.setup(0, bt=7)
+        await b.cfg(0x67, 1)
+        await b.maccfg(0, STUFF)
+        await b.out_bit(0, 1)
+        await b.maccfg(0, value)  # at r1
+        for _ in range(30):
+            out = await b.clock()
+            assert out["tick_en_s0"] == 1 and out["stf_we_s0"] == 0
+
+    b = await detector(dut)  # a start of packet inside the stall
+    await b.cfg(0x67, 1)
+    await b.maccfg(0, STUFF | CODER | DIR)
+    await b.in_bit(0, 0)  # pending
+    b.i.pin_in = K_PINS
+    ticked = [(await b.clock())["tick_en_s0"] for _ in range(40)]
+    assert flag(await b.peek(), 4)
+    assert ticked[:7] == [1] * 7 and ticked[7:12] == [0] * 5 and ticked[14:] == [1] * 26, ticked
+
+    b = await boot(dut)
+    await b.setup(0, bt=7, load=50)
+    await b.cfg(0x67, 6)
+    await b.maccfg(0, RESET | STUFF)  # edge w
+    w = b.edge
+    for k in range(6):
+        if k:
+            await ticks(b, 0, 7)
+        await b.out_bit(0, 1)
+    assert b.edge == w + 41
+    for k in range(1, 17):
+        out = await b.clock()
+        assert out["trap_s0"] == (k == 9), k  # r(B) + 1
+        assert out["tick_en_s0"] == (k < 8 or k == 16), k
+
+
+# ---- coder -------------------------------------------------------------------------------------
+
+SYNC_PINS = [1, 2, 1, 2, 1, 2, 1, 1]  # chn_out_pins: KJKJKJKK as {D-, D+}
+
+
+@cocotb.test()
+async def test_mac_cod_001_nrzi_encoding(dut):
+    """MAC-COD-001: `0x80` after a `reset` is USB low speed's SYNC."""
+    b = await boot(dut)
+    await b.cfg(0x68, 1)
+    await b.maccfg(0, CODER)
+    await b.out_bit(0, 0)  # disturb LV
+    await b.maccfg(0, RESET | CODER)
+    assert [await b.out_bit(0, bit) for bit in bits_lsb(b"\x80")] == SYNC_PINS
+    await b.cfg(0x68, 3)  # IDLE = 1: the same from the other level
+    await b.maccfg(0, RESET | CODER)
+    assert [await b.out_bit(0, bit) for bit in bits_lsb(b"\x80")] == [p ^ 3 for p in SYNC_PINS]
+
+
+@cocotb.test()
+async def test_mac_cod_002_nrzi_decoding(dut):
+    """MAC-COD-002: those levels decode to `0x80`."""
+    b = await boot(dut)
+    await b.maccfg(0, RESET | CODER | DIR)
+    got = [await b.in_bit(0, pins & 1) for pins in SYNC_PINS]
+    assert got == bits_lsb(b"\x80"), got
+
