@@ -46,7 +46,7 @@ def test_crc8():
 @pytest.mark.parametrize("timing", SLAVES)
 def test_read_rom(timing):
     """SEQ-ENC-003, SEQ-EXE-001, SEQ-EXE-003, SEQ-FIO-002, SEQ-FIO-003, SEQ-IN-001,
-    SEQ-IN-003, SEQ-JMP-003, SEQ-MOV-004, SEQ-OUT-001, SEQ-OUT-003, SEQ-PIN-007, SEQ-SET-001:
+    SEQ-JMP-003, SEQ-MOV-004, SEQ-OUT-001, SEQ-OUT-003, SEQ-PIN-007, SEQ-SET-001:
     reset, presence, Read ROM and 64 bits back, at both ends of every slave time."""
     slave = Ds18b20(**timing)
     rx = run(bench(slave), onewire.read_rom_words())

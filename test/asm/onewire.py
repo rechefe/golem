@@ -27,6 +27,7 @@ MAC_CONFIG = (0x50, (0, 0, CYCLES_PER_US, 0))
 
 MASTER = assemble("""
 .program onewire_master
+    set pins, 1             ; OD keeps DQ's value 0 all the same            SEQ-PIN-007
 next:
     pull block              ;                                               SEQ-FIO-003
     out x, 1                ; bit 0: reset                                  SEQ-OUT-001
