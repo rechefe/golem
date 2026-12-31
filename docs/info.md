@@ -6,7 +6,9 @@ behaviour is specified in `spec/`.
 
 The chip has an SPI slave (mode 0) for the host, 32 words of program memory and a TX and an RX
 FIFO per sequencer, and an array of 13 input and 14 output protocol pins that every sequencer
-can reach. The MAC units (CRC, bit stuffing, line coding) are not connected in this build.
+can reach. MAC-assist units give each sequencer a fractional tick divider, a deadline timer and a
+CRC, and share one bit stuffer, NRZI coder and packet detector. The host configures them at
+addresses `0x50` to `0x6F`; out of reset they are bypassed and a tick is a clock cycle.
 
 | Pins | Use |
 |------|-----|

@@ -3,12 +3,11 @@
    Per sequencer: the fractional tick divider with resync, the deadline timer and the CRC. Once:
    the bit stuffer and the NRZI coder (claimable) and the SOP/EOP detector (MAC-CLM-006).
 
-   Ports follow spec/mac.md's Interface table, the dagger-marked ones included, with each
+   Ports follow spec/mac.md's Interface table, with each
    *per sequencer* signal split into [_s0]..[_s3] as fif.ml does (N = 4 is hard-coded).
    [CRC_W] is the [?crc_w] argument of [create] (MAC-CRC-005).
 
-   Generated to src/golem.v as its own top-level circuit and not instantiated in the chip top:
-   the peers' halves of the dagger signals are spec/mac.md's "Open points". *)
+   top.ml wires it to golem_seq_array (SEQ-MAC-001..006) and golem_hst. *)
 
 open! Core
 open! Hardcaml
