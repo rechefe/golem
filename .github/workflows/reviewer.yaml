@@ -526,7 +526,7 @@ jobs:
             fi
             # A merge made with GITHUB_TOKEN starts no `push` run, so `main` would never be
             # checked after an agent merge. A dispatch is the one event that token can start.
-            # `gds` stays on its daily cron: it takes about an hour and area and timing are
+            # `gds` stays on its daily cron: it takes several hours and area and timing are
             # properties of `main`, not of one merge.
             for wf in ci.yaml docs.yaml; do gh workflow run "$wf" -R "$R" --ref main || true; done
             # The spec batch is squash-merged, so `spec-provisional` would keep its old commits

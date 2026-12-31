@@ -18,9 +18,12 @@ it covers, as `CLAUDE.md` asks of every check.
 
 from __future__ import annotations
 
+import itertools
 import random
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -47,6 +50,10 @@ def jmp_pin(pol, i, cond=6, addr=0):
     operand = ((cond & 0x7) << 5) | (addr & 0x1F)
     field = ((pol & 1) << 4) | (i & 0x7)  # {pol, -, i[2:0]} in instr[12:8]
     return (0 << 13) | (field << 8) | operand
+
+
+def jmp_macflag(pol, i, addr=0):
+    return jmp_pin(pol, i, cond=7, addr=addr)
 
 
 def wait(pol, src, idx, side=0, delay=0, side_width=0):
@@ -895,6 +902,112 @@ def test_seq_reg_006_blocks_an_instruction_that_did_not_itself_raise_isc():
     assert out2["rx_push"][0] == 1 and out2["pc"][0] == 9 and b.state[0].x == 1
 
 
+HELD_ISR = 22 << 24  # SEQ-IN-001 at ISR_DIR = 0: Y's low 8 bits land at the top.
+
+
+def autopush_due_block(instr):
+    """SEQ-REG-006's Acceptance state: `isc` = 8 reached at AUTOPUSH = 0 (and `osc` = 0, below
+    PULL_THRESH), then AUTOPUSH = 1 and PUSH_THRESH = 8 written. `instr` is next, at pc 3; the
+    two words after it read back `ISR` and `isc`."""
+    b = new_block({0: [setop(3, 22), ins(2, 8), mov(5, 0, 6), instr, ins(2, 7), ins(2, 1)]})
+    for _ in range(3):
+        step1(b)
+    st = b.state[0]
+    assert (st.pc, st.x, st.isr, st.isc, st.osc) == (3, 0, HELD_ISR, 8, 0)
+    b.cfg[0].AUTOPUSH, b.cfg[0].PUSH_THRESH = 1, 8
+    return b
+
+
+def assert_blocked(b, out, cause):
+    st = b.state[0]
+    assert (out["pc"][0], out["stall"][0]) == (3, cause)
+    assert (out["rx_push"][0], out["tx_pop"][0]) == (0, 0)
+    assert (st.x, st.isr, st.isc, st.osc) == (0, HELD_ISR, 8, 0)
+
+
+def assert_applied_with_autopush(b, out):
+    st = b.state[0]
+    assert (out["pc"][0], out["stall"][0], out["tx_pop"][0]) == (4, 0, 0)
+    assert (out["rx_push"][0], out["rx_data"][0]) == (1, HELD_ISR)
+    assert (st.isr, st.isc) == (0, 0)
+
+
+def assert_isr_and_isc_were_emptied(b):
+    """Seven more bits do not reach the threshold, the eighth does, and nothing older is left."""
+    assert step1(b)["rx_push"][0] == 0
+    out = step1(b)
+    assert (out["rx_push"][0], out["rx_data"][0]) == (1, HELD_ISR)
+
+
+@pytest.mark.parametrize("instr, x_after, flags_after", [
+    (setop(2, 1), 1, 0),            # set x, 1
+    (wait(0, 1, 0), 0, 0),          # wait 0, irq, 0: true
+    (pull(ifx=1, block=1), 0, 0),   # pull ifempty block, below PULL_THRESH
+    (jmp(0, 4), 0, 0),
+    (jmp(2, 4), MASK32, 0),         # jmp x--
+    (out(2, 1), 0, 0),              # out x, 1
+    (irq(0, 0, 2), 0, 0b100),       # irq set 2
+    (mov(2, 0, 2), 22, 0),          # mov x, y
+], ids=["set", "wait_true", "pull_ifempty", "jmp", "jmp_x_dec", "out", "irq_set", "mov"])
+def test_seq_reg_006_due_autopush_blocks_whatever_the_opcode(instr, x_after, flags_after):
+    """SEQ-REG-006: with autopush due and `rx_full` = 1 no opcode is applied; both are read
+    afresh at every tick edge, and the release applies the instruction with the one push."""
+    b = autopush_due_block(instr)
+    full = {"rx_full": [1] * N, "tx_empty": [0] * N, "tx_data": [0xA5A5A5A5] * N}
+    free = {**full, "rx_full": [0] * N}
+    for _ in range(3):
+        assert_blocked(b, step1(b, **full), STALL_FIFO)
+        assert b.irq_flags == [0] * FLAGS
+    assert_blocked(b, step1(b, tick_en=[0] * N, **free), STALL_TICK)  # not a tick edge.
+    assert_blocked(b, step1(b, **full), STALL_FIFO)  # full again at the next tick edge.
+    assert_applied_with_autopush(b, step1(b, **free))
+    assert b.state[0].x == x_after
+    assert sum(bit << i for i, bit in enumerate(b.irq_flags)) == flags_after
+    assert_isr_and_isc_were_emptied(b)
+
+
+def test_seq_reg_006_false_wait_reports_wait_then_blocks_once_true():
+    """SEQ-REG-006 with SEQ-EXE-004's order: a false WAIT is `stall[2]`, not `stall[3]`, at
+    either `rx_full`; once true, SEQ-WAI-002 would apply it and the due autopush still blocks."""
+    b = autopush_due_block(wait(1, 2, 0))  # wait 1, macflag, 0
+    for full in (1, 1, 0):
+        assert_blocked(b, step1(b, rx_full=[full] * N, mac_flags=0), STALL_WAIT)
+    assert_blocked(b, step1(b, rx_full=[1] * N, mac_flags=1), STALL_FIFO)
+    assert_applied_with_autopush(b, step1(b, mac_flags=1))
+    assert_isr_and_isc_were_emptied(b)
+
+
+def test_seq_reg_006_blocks_irq_wait_after_its_flag_is_cleared():
+    """SEQ-REG-006 over SEQ-IRQ-003: the flag is written at the first tick edge and, once it is
+    cleared, the instruction is still not applied while the due autopush finds `rx_full` = 1."""
+    b = autopush_due_block(irq(0, 1, 2))  # irq set 2 wait
+    full = {"rx_full": [1] * N}
+    for host_clr in (0, 0, 0b100):
+        assert_blocked(b, step1(b, irq_host_clr=host_clr, **full), STALL_WAIT)
+    for _ in range(2):
+        assert_blocked(b, step1(b, **full), STALL_FIFO)
+        assert b.irq_flags[2] == 0
+    assert_applied_with_autopush(b, step1(b))
+    assert b.irq_flags[2] == 0
+    assert_isr_and_isc_were_emptied(b)
+
+
+@pytest.mark.parametrize("instr, pushes, rx_data", [
+    (mov(4, 0, 6), 0, None),        # mov isr, null: its own effect leaves isc = 0.
+    (push(block=0), 1, HELD_ISR),   # push noblock: the one rx_push is its own (SEQ-FIO-002).
+], ids=["mov_isr_null", "push_noblock"])
+def test_seq_reg_006_no_autopush_due_for_an_instruction_that_empties_isr(instr, pushes, rx_data):
+    """SEQ-REG-006: autopush is not due where the instruction's own effect leaves `isc` below
+    the threshold, so a full RX FIFO does not block it."""
+    b = autopush_due_block(instr)
+    result = step1(b, rx_full=[1] * N)
+    assert (result["pc"][0], result["stall"][0], result["rx_push"][0]) == (4, 0, pushes)
+    if pushes:
+        assert result["rx_data"][0] == rx_data
+    assert (b.state[0].isr, b.state[0].isc) == (0, 0)
+    assert_isr_and_isc_were_emptied(b)
+
+
 def test_seq_reg_007_osre_predicate():
     """SEQ-REG-007: `!osre` is true exactly when osc < PULL_THRESH, reading osc after any
     same-edge autopull."""
@@ -1382,22 +1495,37 @@ def test_seq_mov_004_operations():
 # =====================================================================
 
 
-def test_seq_irq_001_and_002_set_and_clear_every_flag():
+def irq_block(programs):
+    """Each program applies from its word 0 and then parks on a jump to itself."""
+    return new_block({s: list(prog) + [jmp(0, len(prog))] * (WORDS - len(prog))
+                      for s, prog in programs.items()})
+
+
+def test_seq_irq_002_set_and_clear_at_edge_e_and_e_plus_1():
+    """SEQ-IRQ-002: the flag holds its starting value at the write's edge `e` and the written one
+    at `e+1`, the other seven the same at both, over every flag, starting value and both
+    backgrounds. The value at `e` is read by sequencer 3's `wait`, which blocks there exactly
+    where the write changes the flag (`SEQ-IRQ-004`: a write is read from the next edge)."""
     for i in range(FLAGS):
-        b = new_block({0: [irq(0, 0, i)] + [jmp(0, 0)] * (WORDS - 1)})
-        out = step1(b)
-        assert out["irq_flags"][i] == 1
-        assert sum(out["irq_flags"]) == 1
-        b2 = new_block({0: [irq(1, 0, i)] + [jmp(0, 0)] * (WORDS - 1)})
-        b2.irq_flags[i] = 1
-        out2 = step1(b2)
-        assert out2["irq_flags"][i] == 0
+        for clear_bit, before in ((0, 0), (1, 1), (0, 1), (1, 0)):
+            after = 1 - clear_bit
+            for others in (0, 1):
+                case = (i, clear_bit, before, others)
+                b = irq_block({0: [irq(clear_bit, 0, i)], 3: [wait(after, 1, i)]})
+                b.irq_flags = [before if k == i else others for k in range(FLAGS)]
+                at_e = step1(b, run=[1, 0, 0, 1])
+                assert at_e["stall"][3] == (STALL_WAIT if before != after else 0), case
+                assert at_e["irq_flags"] == [after if k == i else others for k in range(FLAGS)], case
+                assert at_e["pc"][0] == 1 and at_e["stall"][0] == 0, case  # applied at e.
+                if before != after:
+                    at_next = step1(b, run=[1, 0, 0, 1])
+                    assert at_next["stall"][3] == 0 and at_next["pc"][3] == 1, case
 
 
 def test_seq_irq_001_every_sequencer_reaches_every_flag():
     """SEQ-IRQ-001: each of the N sequencers sets and clears each of the eight flags, with the
-    other seven unchanged at both edges (SEQ-IRQ-002), and each observes a flag another
-    sequencer set -- no flag is reachable by one sequencer only."""
+    other seven the same at edge `e+1` as at edge `e` (SEQ-IRQ-002), and each observes a flag
+    another sequencer set -- no flag is reachable by one sequencer only."""
     for s in range(N):
         run = [1 if t == s else 0 for t in range(N)]
         for i in range(FLAGS):
@@ -1425,10 +1553,15 @@ def test_seq_irq_001_every_sequencer_reaches_every_flag():
 def test_seq_irq_003_wait_sets_at_first_tick_blocks_until_cleared():
     """SEQ-IRQ-003: irq set i wait sets the flag at its first tick edge, blocks (stall[2])
     whatever the flag held there, holds until cleared, and does not repeat the write."""
-    b = new_block({0: [irq(0, 1, 3, delay=2)] + [jmp(0, 0)] * (WORDS - 1)})
-    out1 = step1(b)
+    b = new_block({0: [irq(0, 1, 3, delay=2)] + [jmp(0, 0)] * (WORDS - 1),
+                   3: [wait(1, 1, 3)] + [jmp(0, 1)] * (WORDS - 1)})
+    b.irq_flags = [0] * FLAGS
+    both = [1, 0, 0, 1]
+    out1 = step1(b, run=both)
+    assert out1["stall"][3] == STALL_WAIT  # the flag reads 0 at edge e, the write's own ...
     assert out1["irq_flags"][3] == 1 and out1["stall"][0] == 0b0100 and out1["pc"][0] == 0
-    out2 = step1(b)
+    out2 = step1(b, run=both)
+    assert out2["stall"][3] == 0 and out2["pc"][3] == 1  # ... and 1 at edge e+1.
     assert out2["stall"][0] == 0b0100  # still blocked.
     # The host clears it, through the input SEQ-IRQ-004 gives rather than by poking the flag:
     # the wait reads the flag pre-edge, so this edge is still blocked and the clear lands at it.
@@ -1463,28 +1596,29 @@ def test_seq_irq_004_host_clear_and_set_wins():
 
 def test_seq_irq_005_set_beats_another_sequencers_clear():
     """SEQ-IRQ-005: where two sequencers write one flag at one edge and the writes disagree,
-    the flag becomes 1 -- for every `k`, with the clearing sequencer both the lower- and the
-    higher-numbered of the two, and with the clearing sequencer's PC advancing at that edge as
-    it would have with no conflict. The outcome is by write value alone, never by index."""
-    for k in range(FLAGS):
-        for setter, clearer in ((0, 1), (1, 0)):
-            b = new_block({setter: [irq(0, 0, k)] + [jmp(0, 0)] * (WORDS - 1),
-                           clearer: [irq(1, 0, k)] + [jmp(0, 0)] * (WORDS - 1)})
-            o = b.step(clear=0, run=[1, 1, 0, 0], tick_en=[1] * N, prot_in={}, **IDLE)
-            assert o["irq_flags"][k] == 1 and sum(o["irq_flags"]) == 1, (k, setter)
-            assert o["pc"][clearer] == 1 and o["stall"][clearer] == 0, (k, setter)
-            assert o["pc"][setter] == 1 and o["stall"][setter] == 0, (k, setter)
-
-    # The `irq set k wait` variant, with a third sequencer clearing k at the same edge: the
-    # flag still becomes 1, and the waiting sequencer's pc instead holds with stall[2] = 1.
-    k = 3
-    b2 = new_block({0: [irq(0, 1, k)] + [jmp(0, 0)] * (WORDS - 1),
-                    1: [irq(1, 0, k)] + [jmp(0, 0)] * (WORDS - 1),
-                    2: [irq(1, 0, k)] + [jmp(0, 0)] * (WORDS - 1)})
-    o2 = b2.step(clear=0, run=[1, 1, 1, 0], tick_en=[1] * N, prot_in={}, **IDLE)
-    assert o2["irq_flags"][k] == 1 and sum(o2["irq_flags"]) == 1
-    assert o2["stall"][0] == STALL_WAIT and o2["pc"][0] == 0
-    assert o2["pc"][1] == 1 and o2["pc"][2] == 1  # both clears were applied.
+    the flag reads 0 at that edge `e` and 1 at `e+1`, from a cleared start -- for every `k`, the
+    clearing sequencer lower- and higher-numbered, a plain or `wait` set, with and without a
+    second clearer, the clearing PC advancing at `e`. The value at `e` is read by sequencer 3's
+    `wait 1, irq k`, blocked there and released at `e+1`."""
+    for k, (setter, clearer), wait_bit, third in itertools.product(
+            range(FLAGS), ((0, 1), (1, 0)), (0, 1), (False, True)):
+        case = (k, setter, wait_bit, third)
+        programs = {setter: [irq(0, wait_bit, k)], clearer: [irq(1, 0, k)], 3: [wait(1, 1, k)]}
+        if third:
+            programs[2] = [irq(1, 0, k)]
+        b = irq_block(programs)
+        b.irq_flags = [0] * FLAGS  # the cleared start: from 1, a mere hold would also read 1.
+        run = [1, 1, int(third), 1]
+        o = step1(b, run=run)
+        assert o["stall"][3] == STALL_WAIT, case
+        assert o["irq_flags"] == [int(j == k) for j in range(FLAGS)], case
+        assert o["pc"][clearer] == 1 and o["stall"][clearer] == 0, case
+        assert o["pc"][setter] == 1 - wait_bit, case
+        assert o["stall"][setter] == (STALL_WAIT if wait_bit else 0), case
+        if third:
+            assert o["pc"][2] == 1 and o["stall"][2] == 0, case
+        o_next = step1(b, run=run)
+        assert o_next["stall"][3] == 0 and o_next["pc"][3] == 1, case
 
     # Three-way, with a host clear of the same flag at the same edge: SEQ-IRQ-004 and
     # SEQ-IRQ-005 give the same answer, 1, so no third rule is needed.
@@ -2257,3 +2391,289 @@ def test_pmm_par_004_reload_writes_no_state_but_instruction_memory():
 
     step1(b)  # RUN[0] rises: the reloaded program's word 0 (`mov y, x`) is applied first.
     assert b.state[0].y == 11  # reads the X the reload did not touch, not a clobbered one.
+
+
+# =====================================================================
+# SEQ-MAC: the sequencer's side of the MAC units
+# =====================================================================
+
+ONLY0 = [1, 0, 0, 0]
+
+
+def per_seq(value, s=0):
+    """A per-sequencer input: `value` for sequencer `s`, 0 for the others."""
+    return [value if k == s else 0 for k in range(N)]
+
+
+def block0(words, **cfg):
+    return new_block({0: words + [jmp(0, 0)] * (WORDS - len(words))}, {0: cfg})
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"trap": ONLY0, "tick_en": ONLY0},
+    {"stf_we": ONLY0, "tick_en": ONLY0, "chn_out_pins": [0] * N},
+    {"stf_we": ONLY0, "tick_en": [0] * N, "chn_out_pins": [0] * N, "run": [0] * N},
+    {"stf_we": ONLY0, "tick_en": [0] * N, "chn_out_pins": [0] * N, "srst": ONLY0},
+])
+def test_seq_mac_001_model_refuses_inputs_outside_the_bounds(kwargs):
+    """SEQ-MAC-001: trap and stf_we come with tick_en = 0, and stf_we only at clear = 0,
+    srst = 0, run = 1."""
+    b = block0([])
+    with pytest.raises(AssertionError, match="SEQ-MAC-001"):
+        step1(b, **kwargs)
+
+
+@pytest.mark.parametrize("v", [0, 1])
+@pytest.mark.parametrize("pins", [0, 1, 2, 3])
+@pytest.mark.parametrize("width", [0, 1, 3])
+def test_seq_mac_002_out_pins_1_takes_chn_out_pins(v, pins, width):
+    """SEQ-MAC-002: an OUT pins, 1 presents its bit on chn_out_bit and its group takes
+    chn_out_pins, whatever OUT_WIDTH is."""
+    b = block0([out(0, 1)], OUT_WIDTH=width)
+    b.state[0].osr, b.state[0].osc = 0xFFFFFFFE | v, 0
+    b.pin_value[:4] = [1 - (pins & 1), 1 - (pins >> 1), 1, 1]
+    before = list(b.pin_value[:4])
+    o = step1(b, chn_out_pins=per_seq(pins))
+    assert (o["chn_out"][0], o["chn_out_bit"][0]) == (1, v)
+    want = [pins & 1, pins >> 1, 0][:width] + before[width:]
+    assert [(o["pin_out"] >> i) & 1 for i in range(4)] == want
+    assert b.state[0].osc == 1
+
+
+def test_seq_mac_002_bypass_is_zero_and_chn_out_bit():
+    """SEQ-MAC-001/SEQ-MAC-002: the bypass value of chn_out_pins is {0, chn_out_bit}."""
+    b = block0([out(0, 1)], OUT_WIDTH=2)
+    b.state[0].osr, b.state[0].osc = 1, 0
+    b.pin_value[1] = 1
+    assert step1(b)["pin_out"] == 0b01
+
+
+def test_seq_mac_002_blocked_out_presents_the_bit_once():
+    """SEQ-MAC-002: an OUT pins, 1 blocked on autopull keeps chn_out 0, and the edge that
+    refills presents the first bit of the new word."""
+    b = block0([out(0, 1)], AUTOPULL=1, OUT_WIDTH=1)
+    for _ in range(3):
+        o = step1(b)
+        assert (o["chn_out"][0], o["stall"][0]) == (0, STALL_FIFO)
+    o = step1(b, tx_empty=[0] * N, tx_data=[1] * N)
+    assert (o["chn_out"][0], o["chn_out_bit"][0], o["tx_pop"][0]) == (1, 1, 1)
+
+
+@pytest.mark.parametrize("word,cfg", [
+    (out(0, 2), {}), (out(2, 1), {}), (setop(0, 1), {}), (mov(0, 0, 1), {}),
+    (out(0, 1), {"SIDE_WIDTH": 6}),
+])
+def test_seq_mac_002_other_writes_bypass_the_chain(word, cfg):
+    """SEQ-MAC-002/SEQ-ENC-007: no other instruction drives chn_out or reads chn_out_pins."""
+    b = block0([word], OUT_WIDTH=2, SET_WIDTH=2, **cfg)
+    b.state[0].osr, b.state[0].osc, b.state[0].x = 1, 0, 1
+    o = step1(b, chn_out_pins=per_seq(2))
+    assert o["chn_out"] == [0] * N
+    assert o["pin_out"] & 0b10 == 0
+
+
+def steady_pin0(b, level, **kw):
+    """Holds pad 0 at `level` until both chain stages carry it, without ticking."""
+    for _ in range(2):
+        step1(b, prot_in={0: level}, tick_en=[0] * N, **kw)
+
+
+@pytest.mark.parametrize("isr_dir", [0, 1])
+@pytest.mark.parametrize("bit", [0, 1])
+@pytest.mark.parametrize("level", [0, 1])
+def test_seq_mac_003_in_pins_1_takes_chn_in_bit(isr_dir, bit, level):
+    """SEQ-MAC-003: ISR takes chn_in_bit whatever the pin reads, and so does the word an
+    autopush drives at that edge."""
+    b = block0([ins(0, 1)], IN_WIDTH=1, ISR_DIR=isr_dir, AUTOPUSH=1, PUSH_THRESH=1)
+    steady_pin0(b, level)
+    o = step1(b, prot_in={0: level}, chn_in_bit=per_seq(bit))
+    assert (o["chn_in"][0], o["chn_in_pin"][0]) == (1, level)
+    assert o["rx_push"][0] == 1
+    assert o["rx_data"][0] == (bit if isr_dir else bit << 31)
+
+
+def test_seq_mac_003_blocked_in_and_bypass():
+    """SEQ-MAC-003/SEQ-MAC-001: chn_in is 1 only at the edge that applies the IN, and the
+    bypass value of chn_in_bit is chn_in_pin."""
+    b = block0([ins(0, 1)], IN_WIDTH=1, ISR_DIR=1, AUTOPUSH=1, PUSH_THRESH=1)
+    steady_pin0(b, 1)
+    for _ in range(3):
+        o = step1(b, prot_in={0: 1}, rx_full=[1] * N)
+        assert (o["chn_in"][0], o["stall"][0]) == (0, STALL_FIFO)
+    o = step1(b, prot_in={0: 1})
+    assert (o["chn_in"][0], o["rx_data"][0]) == (1, 1)
+
+
+@pytest.mark.parametrize("word,cfg", [
+    (ins(0, 2), {}), (ins(2, 1), {}), (mov(2, 0, 0), {}), (ins(0, 1), {"SIDE_WIDTH": 6}),
+])
+def test_seq_mac_003_other_reads_bypass_the_chain(word, cfg):
+    """SEQ-MAC-003/SEQ-ENC-007: IN pins with n != 1, IN from a register, MOV from pins and a
+    reserved instruction leave chn_in at 0 and ignore chn_in_bit."""
+    b = block0([word], IN_WIDTH=2, ISR_DIR=1, **cfg)
+    b.state[0].y = 0
+    steady_pin0(b, 0)
+    o = step1(b, chn_in_bit=per_seq(1))
+    assert o["chn_in"][0] == 0
+    assert (b.state[0].isr, b.state[0].x) == (0, 0)
+
+
+def test_seq_mac_003_chn_in_pin_follows_the_pin_while_parked():
+    """SEQ-MAC-003: chn_in_pin is bit 0 of the IN value at every edge, run = 0 included, and
+    0 at IN_WIDTH = 0."""
+    b = block0([], IN_BASE=3, IN_WIDTH=1)
+    for width in (1, 0):
+        b.cfg[0].IN_WIDTH = width
+        for _ in range(3):
+            o = step1(b, prot_in={3: 1}, run=[0] * N)
+        assert o["chn_in_pin"][0] == width
+
+
+@pytest.mark.parametrize("sdepth", [0, 1])
+@pytest.mark.parametrize("iinv", [0, 1])
+def test_seq_mac_004_pin_in_is_the_synchronised_inverted_pin(sdepth, iinv):
+    """SEQ-MAC-004: a pad value carried during cycle c reads on pin_in at edge c + d + 1, at its
+    own index only, inverted by IINV, whatever IN_BASE and IN_WIDTH are."""
+    d = 1 if sdepth else 2
+    for i in range(13):
+        b = block0([], IN_BASE=5, IN_WIDTH=2)
+        b.pin_cfg.SDEPTH[i], b.pin_cfg.IINV[i] = sdepth, iinv
+        idle = 0 if not iinv else 1 << i
+        # The call for edge e samples cycle e - 1, so a pulse in call 0 reads at call d.
+        seen = [step1(b, prot_in={i: int(k == 0)})["pin_in"] for k in range(d + 2)]
+        assert seen == [idle ^ (1 << i if k == d else 0) for k in range(d + 2)]
+
+
+@pytest.mark.parametrize("side_width", [0, 6])
+@pytest.mark.parametrize("pins", [0, 1, 2, 3])
+def test_seq_mac_005_stuffer_writes_the_out_group(pins, side_width):
+    """SEQ-MAC-005/SEQ-PIN-012: the write of an OUT pins, 1 with chn_out_pins and nothing else,
+    at a reserved SIDE_WIDTH too, held afterwards."""
+    b = block0([out(0, 8)], OUT_WIDTH=3, SIDE_WIDTH=side_width)
+    b.state[0].osr, b.state[0].osc = 0x5A, 0
+    b.pin_value[:4] = [1 - (pins & 1), 1 - (pins >> 1), 1, 1]
+    o = step1(b, tick_en=[0] * N, stf_we=ONLY0, chn_out_pins=per_seq(pins))
+    want = pins | 0b1000
+    assert o["pin_out"] == want
+    assert (o["pc"][0], o["stall"][0], o["chn_out"][0]) == (0, STALL_TICK, 0)
+    assert (b.state[0].osr, b.state[0].osc, o["pin_oe"]) == (0x5A, 0, 0)
+    assert step1(b, tick_en=[0] * N)["pin_out"] == want
+
+
+@pytest.mark.parametrize("other,want", [(0, 0), (2, 1)])
+def test_seq_mac_005_stuffer_write_ranks_by_sequencer_index(other, want):
+    """SEQ-PIN-006/SEQ-MAC-005: the stuffer's write for sequencer 1 loses to sequencer 0's SET
+    pins and beats sequencer 2's."""
+    prog = [setop(0, 0)] + [jmp(0, 1)] * (WORDS - 1)
+    b = new_block({other: prog}, {other: {"SET_WIDTH": 1}, 1: {"OUT_WIDTH": 1}})
+    o = step1(b, run=[int(k in (1, other)) for k in range(N)],
+              tick_en=[int(k != 1) for k in range(N)],
+              stf_we=per_seq(1, 1), chn_out_pins=per_seq(1, 1))
+    assert o["pin_out"] & 1 == want
+
+
+TRAP_CASES = {
+    # name: (instruction, config, state, step inputs, stall seen before the trap)
+    "wait": (wait(1, 0, 0, side_width=1), {}, {}, {}, STALL_WAIT),
+    "push": (push(block=1, side_width=1), {}, {"isr": 7, "isc": 3}, {"rx_full": [1] * N},
+             STALL_FIFO),
+    "pull": (pull(block=1, side_width=1), {}, {}, {}, STALL_FIFO),
+    "autopull": (out(2, 4, side_width=1), {"AUTOPULL": 1}, {"osc": 32}, {}, STALL_FIFO),
+    "autopush": (ins(2, 32, side_width=1), {"AUTOPUSH": 1}, {}, {"rx_full": [1] * N},
+                 STALL_FIFO),
+    "irq_wait": (irq(0, 1, 3, side_width=1), {}, {}, {}, STALL_WAIT),
+    "delay": (setop(3, 1, delay=5, side_width=1), {}, {}, {}, 0),
+    "between_ticks": (setop(2, 1, side_width=1), {}, {}, {"tick_en": [0] * N}, STALL_TICK),
+}
+
+
+@pytest.mark.parametrize("name", list(TRAP_CASES))
+def test_seq_mac_006_trap_abandons_the_presented_instruction(name):
+    """SEQ-MAC-006: PC takes trap_pc, the instruction and its delay are dropped, registers
+    stand, no strobe rises, and the next tick edge is the new instruction's first."""
+    word, cfg, state, inputs, stall = TRAP_CASES[name]
+    prog = [word] + [jmp(0, 0, side_width=1)] * (WORDS - 1)
+    prog[9] = setop(3, 3, side=1, side_width=1)
+    b = block0(prog, SIDE_WIDTH=1, SIDE_BASE=13, **cfg)
+    for k, v in dict({"x": 5, "osr": 0xABCD, "isr": 0x1234, "osc": 4, "isc": 2}, **state).items():
+        setattr(b.state[0], k, v)
+    assert step1(b, **inputs)["stall"][0] == stall
+    regs = lambda: tuple(getattr(b.state[0], f) for f in ("x", "y", "osr", "isr", "osc", "isc"))
+    before = regs()
+    o = step1(b, **dict(inputs, tick_en=[0] * N, trap=ONLY0, trap_pc=per_seq(9)))
+    assert (o["pc"][0], o["stall"][0]) == (9, STALL_TICK)
+    assert all(o[k][0] == 0 for k in ("tx_pop", "rx_push", "maccfg_we", "chn_out", "chn_in"))
+    assert regs() == before
+    o = step1(b, rx_full=[0] * N)
+    assert (o["pc"][0], o["stall"][0], b.state[0].y) == (10, 0, 3)
+    assert (o["pin_out"] >> 13) & 1 == 1
+
+
+def test_seq_mac_006_trap_to_own_address_is_a_new_first_tick():
+    """SEQ-MAC-006/SEQ-IRQ-003: a blocked `irq set k wait` trapped to itself writes its flag
+    again at the next tick edge."""
+    b = block0([irq(0, 1, 3)])
+    step1(b)
+    o = step1(b, tick_en=[0] * N, trap=ONLY0, trap_pc=[0] * N, irq_host_clr=1 << 3)
+    assert o["irq_flags"][3] == 0
+    o = step1(b)
+    assert (o["irq_flags"][3], o["stall"][0]) == (1, STALL_WAIT)
+
+
+def test_seq_mac_006_trap_waits_for_run_and_loses_to_srst():
+    """SEQ-MAC-006: while run = 0 PC holds, the first edge with run = 1 is the trap edge; srst
+    decides over trap."""
+    b = block0([mov(3, 0, 2)])
+    trap = {"tick_en": [0] * N, "trap": ONLY0, "trap_pc": per_seq(9)}
+    for _ in range(3):
+        assert step1(b, run=[0] * N, **trap)["pc"][0] == 0
+    assert step1(b, **trap)["pc"][0] == 9
+    assert step1(b, srst=ONLY0, **trap)["pc"][0] == 0
+
+
+@pytest.mark.parametrize("pol", [0, 1])
+@pytest.mark.parametrize("i", range(8))
+def test_seq_jmp_005_wai_001_flag_7_is_the_sequencers_own_claim_ref(i, pol):
+    """SEQ-JMP-005/SEQ-WAI-001: flags 0..6 are mac_flags[i]; flag 7 is the sequencer's own
+    claim_ref, and neither mac_flags[7] nor another sequencer's claim_ref moves it."""
+    for s in range(N):
+        for value in (0, 1):
+            # Everything that is not the selected bit carries its complement.
+            if i < 7:
+                mac_flags, claim_ref = (value << i) | ((0xFF ^ (1 << i)) * (1 - value)), [1 - value] * N
+            else:
+                mac_flags, claim_ref = 0xFF * (1 - value), [1 - value] * N
+                claim_ref[s] = value
+            run = per_seq(1, s)
+            b = new_block({s: [jmp_macflag(pol, i, addr=9)] + [jmp(0, 1)] * (WORDS - 1)})
+            o = step1(b, run=run, mac_flags=mac_flags, claim_ref=claim_ref)
+            assert o["pc"][s] == (9 if value == pol else 1)
+            b = new_block({s: [wait(pol, 2, i)] + [jmp(0, 1)] * (WORDS - 1)})
+            o = step1(b, run=run, mac_flags=mac_flags, claim_ref=claim_ref)
+            assert o["stall"][s] == (0 if value == pol else STALL_WAIT)
+
+
+@pytest.mark.parametrize("k", range(FLAGS))
+def test_seq_irq_004_005_irq_set_is_a_writer_that_sets(k):
+    """SEQ-IRQ-004/SEQ-IRQ-005: irq_set sets the flag, beats a host clear and an applied `irq
+    clear`, leaves the other flags alone, and loses to reset."""
+    b = block0([])
+    o = step1(b, run=[0] * N, irq_set=1 << k)
+    assert o["irq_flags"] == [int(j == k) for j in range(FLAGS)]
+    b = block0([])
+    assert step1(b, run=[0] * N, irq_set=1 << k, irq_host_clr=0xFF)["irq_flags"][k] == 1
+    b = block0([irq(1, 0, k)])
+    o = step1(b, irq_set=1 << k)
+    assert (o["irq_flags"][k], o["pc"][0]) == (1, 1)
+    o = b.step(clear=1, run=[0] * N, tick_en=[0] * N, prot_in={}, irq_set=1 << k, **IDLE)
+    assert o["irq_flags"] == [0] * FLAGS
+
+
+@pytest.mark.parametrize("word", [out(0, 1), ins(0, 1)])
+def test_seq_rst_007_srst_holds_the_chain_strobes_low(word):
+    """SEQ-RST-007: chn_out and chn_in are 0 while srst = 1."""
+    b = block0([word], OUT_WIDTH=1, IN_WIDTH=1)
+    o = step1(b, srst=ONLY0)
+    assert (o["chn_out"][0], o["chn_in"][0]) == (0, 0)
+    o = step1(b)
+    assert o["chn_out"][0] + o["chn_in"][0] == 1

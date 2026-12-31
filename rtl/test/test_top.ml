@@ -158,6 +158,39 @@ let%expect_test "a word goes host -> TX FIFO -> sequencer -> RX FIFO -> host" =
   [%expect {| (de ad be ef) |}]
 ;;
 
+(* #313: the gate that keeps unwritten (X at gate level) program words out of the decode of a
+   stopped sequencer. Two-state simulation has no X, so this reads the gated nets. *)
+let%expect_test "a stopped sequencer's instruction word is zero; a running one reads its \
+                 program"
+  =
+  let scope = Scope.create ~flatten_design:true () in
+  let sim = Sim.create ~config:Cyclesim.Config.trace_all (Top.create scope) in
+  let i = inputs sim in
+  i.ena := Bits.vdd;
+  i.ui_in := Bits.of_int ~width:8 (1 lsl csn_bit);
+  i.rst_n := Bits.vdd;
+  step sim 4;
+  List.iter [ 0; 1; 2; 3 ] ~f:(fun s -> load sim ~s [ irq_set 7 ]);
+  let show () =
+    let words =
+      List.init 4 ~f:(fun s ->
+        Cyclesim.lookup_node_or_reg_by_name sim (sprintf "instr_gated_s%d" s)
+        |> Option.value_exn
+        |> Cyclesim.Node.to_int
+        |> sprintf "%04x")
+    in
+    print_s [%sexp (words : string list)]
+  in
+  show ();
+  run sim 0b0101;
+  show ();
+  [%expect
+    {|
+    (0000 0000 0000 0000)
+    (c038 0000 c038 0000)
+    |}]
+;;
+
 (* Cycle 0 is the first cycle in which the pad carries the new value; the result is the first
    cycle in which [uio_out] does (TOP-LAT-002's pad-to-pad count, SEQ-PIN-013's d + 1). *)
 let pad_to_pad sim port ~pad ~out =

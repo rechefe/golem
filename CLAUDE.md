@@ -1,6 +1,6 @@
 # Golem
 
-A reprogrammable protocol-emulator ASIC (Tiny Tapeout, IHP 130nm CMOS5L, 6x4 tiles), built by
+A reprogrammable protocol-emulator ASIC (Tiny Tapeout, IHP 130nm CMOS5L, 8x4 tiles), built by
 a team of agents. Decisions, milestones and the definition of done are in `PLAN.md`.
 
 ## Your role
@@ -64,9 +64,22 @@ the compile command instead of erroring):
 ```
 sudo apt-get install -y iverilog        # once per container
 python3 -m pip install pytest==8.4.2    # once per container, for the pytest targets
-PATH=/usr/bin:$PATH make ci             # or make sim: /usr/bin holds no Yosys, so formal still
-                                        # finds the suite's
-make emet-test                          # again, unprefixed, if the line above stopped there
+# the next line alone in one Bash call, with run_in_background: true
+{ PATH=/usr/bin:$PATH make ci; echo "ci-exit $?"; } > /tmp/ci.log 2>&1
+                                        # make sim alone takes the same PATH; /usr/bin holds no
+                                        # Yosys, so formal still finds the suite's
+make emet-test                          # again, unprefixed, if make ci stopped there
+```
+
+`make ci` needs `run_in_background` because it outlasts any foreground Bash call: `sim` and `formal`
+run one after the other and take 13 to 18 minutes together on CI's runners (measured 2026-12-30),
+while the call is killed at its 600000 ms maximum. Start `make formal sim` the same way. Do not
+edit the working tree while it runs: each target reads the files only when its turn comes. Wait in
+the foreground, with this call's timeout set to 600000, and repeat the wait until the output ends
+in a `ci-exit` line; until then you do not know whether it passed:
+
+```
+timeout 590 bash -c 'until grep -q "^ci-exit" /tmp/ci.log; do sleep 5; done'; tail -n 20 /tmp/ci.log
 ```
 
 The prefixed `make ci` runs every target and then fails at its last one, `emet-test`, on an
@@ -104,6 +117,29 @@ returns 0 only if it polls in that gap. Ignore the hint `gh pr create` prints ab
 listen`: event subscriptions are not enabled for this account, and the call fails with HTTP 403
 (all measured 2026-12-25).
 
+## Push before the run's token expires
+
+`git push` and `gh` use a token that dies one hour after your run starts, while the run itself
+may go on. From then on they fail with `Bad credentials`: a finished proof that was only
+committed locally was lost this way (run 52405173823). `ps -o etime= -C claude` prints how long
+your run has been going. Your role file lists the push last; do not leave the first one for then:
+
+- **No PR yet, or a draft**: within 30 minutes, commit what you have and push it, opening the PR
+  with `gh pr create --draft` and a body that says what is still missing. Push again after every
+  step. A draft gets no `ci` run and no review, so once the work is complete and `make ci` is
+  green, finish the body and run `gh pr ready <n>`.
+- **A PR that is open and not a draft**: push each fix when it is complete, not before. Every
+  push there starts `ci`, and a red one dispatches another run.
+- **`spec-provisional`**: push finished edits only, each as soon as it is done.
+
+By 50 minutes have the last push, `gh pr ready` and your issue comment done. If the work will not
+be complete by then, push what you have and, while the token still works, follow "When the issue
+cannot be done as written" in your role file, with what is left as the blocker. If the token is
+already dead and work is unpushed, do not push with another token from the environment: such a push
+left PR #157 with its `ci` held at `action_required`, and it never merged. Return
+`outcome: blocked` with your findings, and how to redo the work, in `reason`: the workflow posts
+that on the issue for you.
+
 ## Continuing a branch you did not cut
 
 A retry, a rework or a cleared `[blocked]` draft puts you on an existing branch, and that
@@ -139,6 +175,15 @@ prerequisite that has reached no other branch. Then cut `<role>/<issue>-<slug>` 
 `gh pr create` picks that head as your base, so pass `--base main` here too. Your diff then
 carries the other PR's work as well as yours, so the body says which requirement IDs this round
 touched and which it carries over.
+
+When that head is another role's, this works only if its PR can merge before yours: a diff that
+touches another role's lane is refused before review, so yours waits until that PR has merged
+and you have merged `main` in (PR #201), and one PR holding both roles' halves never lands (PR
+#300). If neither half passes CI without the other (new RTL ports the harnesses in `test/` must
+connect, an RTL fix that makes an `expect_fail` test pass), do not ask the other role to combine
+them. They land in stages, the verifier's half first: `agents/orchestrator.md` step 6. If your
+issue names no stage, push your own half as the `[blocked]` draft and say in the blocker that it
+needs staging.
 
 ## Working rules
 

@@ -41,7 +41,7 @@ Read the failing job's log and trace. Decide which of three it is:
 
 ## Area and timing
 
-The budget is 6x4 tiles at 50 MHz. Prefer SRAM macros over flip-flop arrays for memories
+The budget is 8x4 tiles at 48 MHz. Prefer SRAM macros over flip-flop arrays for memories
 larger than 64 bits. A change that grows cell count by more than 10% says so in the PR body.
 
 ## When the issue cannot be done as written

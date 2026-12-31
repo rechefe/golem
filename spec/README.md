@@ -46,7 +46,7 @@ deleted or renumbered.
   Statements here that are not block behaviour: "Why `top.md` is prose" enumerates shapes a
   `TOP-*` Statement takes today which are none of these three and none of them a behaviour of the
   block either — netlist and generated-source checks, flow config, pin maps, and a latency stated
-  as a difference between two designs. What decides any one requirement is the five tests in
+  as a difference between two configurations. What decides any one requirement is the five tests in
   "Which check a requirement gets", applied to the Statement it has; a shape not named here is
   decided by them too, and finding one is not a licence to write a Statement that names nothing
   the block or its environment does. A requirement whose *check* is a constraint on the harness
@@ -171,9 +171,9 @@ instruction words `clear` does not reach, anchored instead by what the harness o
 of the trace wrote there. `top.md` states none, and that is not an omission: its own reset
 requirements are checked **from any state** with `clear` sampled at a named edge (`TOP-RST-002`'s
 Acceptance line is the pattern), and the sub-block checks its other Acceptance lines read are
-anchored by their own blocks' requirements — which is why `TOP-RST-001`'s line drives two pad-low
-cycles, `UTX-RST-002`'s floor seen through the `rst_n` synchroniser. `hst.md` states none for the
-first of those reasons alone: every check in it that turns on a reset state is stated from any
+anchored by their own blocks' requirements. `TOP-RST-001`'s line drives two pad-low cycles, which
+is `UTX-RST-002`'s floor seen through the `rst_n` synchroniser, from when the UART transmitter was
+in the top level. `hst.md` states none for the first of those reasons alone: every check in it that turns on a reset state is stated from any
 state with `clear` sampled at a named edge (`HST-RST-001`, `HST-RST-002`, `HST-CTL-001`), and the
 transfers its framing checks read are opened inside the presented trace by a fall of `csn`
 (`HST-FRM-001`) rather than by a state a harness must establish before edge 1.
@@ -190,8 +190,7 @@ justifies; a longer run than the floor is open to any spec on the same terms.
 
 **An anchor's length is not a claim about how long the block takes to reset**, and the two
 numbers are not to be reconciled. A block may reach its reset state one edge after a single
-asserted edge — `UTX-RST-001` does, which is what `top.md`'s `TOP-RST-001` rests on — and still
-need two asserted edges at the head of every presented trace, because the second edge is what
+asserted edge — `UTX-RST-001` does — and still need two asserted edges at the head of every presented trace, because the second edge is what
 makes the anchor's check fire at all. So a harness does not trim its initial reset run to the
 block's reset latency. An anchor longer than that latency carries the reconciliation in a
 **Note** of its own (`UTX-RST-002`'s fourth, `SEQ-RST-006`'s third), because the numbers it
@@ -328,8 +327,8 @@ A requirement's check is an **emet block** when all five of these hold, and a pr
    carries which signal) or on a flow config file (`info.yaml`, `src/config.json`, timing
    closure) is not a property of a trace. Neither is a check that is the *absence* of a
    constraint — a prohibition on what the harness, or the property set itself, may assume —
-   nor one stated as a *difference between two designs*, which compares two traces and so is a
-   property of neither.
+   nor one stated as a *difference between two designs*, or between two configurations of one,
+   which compares two traces and so is a property of neither.
 2. **It is an obligation on the block, not an assumption about its environment.** emet has no
    `assume` (`emet.md`, "What emet is, and what it is not"), so there is no way to write a
    constraint on what the host, the far end or the board does. An emet block is an assertion,
@@ -384,25 +383,14 @@ it as unfinished conversion work. What decides it is the five tests above, appli
 *shapes* a `TOP-*` Statement takes rather than to a list of IDs — so a `TOP-*` requirement
 written later is decided by the tests too, and not by whether it was named here.
 
-Worked on the two requirements the v1 gate wiring carries, each by its Statement. `TOP-CLK-001`
-states that `clk` drives every block's `clock` (test 1, the netlist) and that `clear` is
-`not rst_n` (test 3: `clear` is not a port of `tt_um_rechefe_golem`). `TOP-PIN-001` states a
-pin map (test 1, connectivity) — and, in the same Statement, that `uio_oe`, `uio_out` and the
-unused `uo_out` bits carry 0, which read alone is `invariant`-shaped at ports the top level
-does expose. That half does not convert on its own: the requirement is one check, and a check
-with a part that fails a test keeps its Acceptance line whole, per the paragraph above. Each
-requirement carries a behavioural Acceptance line, and each of those is a corroboration of its
-Statement rather than the Statement itself: a frame on `uo_out[0]` at 434 cycles per bit is
-`UTX-FRM-001`, and the UART reaching its reset state is `UTX-RST-001`, both already proven at
-`golem_uart_tx`'s own ports — test 5 as well, and the reason an emet block here would be a
-second copy of a `UTX-*` property rather than a check of the wiring. (#53 withdraws
-`TOP-PIN-001` and restates `TOP-CLK-001` as one clock domain, moving `clear` to `TOP-RST-001`;
-the tests reach the same answer for both, and for the 25 requirements it adds beside them.)
+The whole-rule keeps some clauses in prose that would pass the tests alone. `TOP-PIN-001`
+(**Withdrawn**) was the worked example. It stated a pin map (test 1, connectivity) and, in the
+same Statement, that `uio_oe`, `uio_out` and the unused `uo_out` bits carry 0, which read alone is
+`invariant`-shaped at ports the top level does expose. That half did not convert on its own: a
+requirement is one check, and a check with a part that fails a test keeps its Acceptance line
+whole.
 
-Every shape a `TOP-*` Statement takes fails at least one test — plus one case that is not a
-shape at all, a clause sitting inside a requirement that fails, which the whole-rule keeps
-prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off of `uio_oe`,
-`uio_out` and the unused `uo_out` bits is the one in the file today):
+Every shape a `TOP-*` Statement takes fails at least one test:
 
 - **Netlist and generated-source checks** — a clock report naming exactly one clock net; no
   flip-flop with a connected asynchronous set or reset; every path from a pad reaching the core
@@ -418,9 +406,9 @@ prose along with the rest of that requirement's check (`TOP-PIN-001`'s tie-off o
   constraint. (`UTX-FRM-002` fails test 1 for the same reason but is not the same case: it
   prohibits an assumption a *harness* may make, these prohibit a constraint the *property set*
   may carry. No property inside a set can state either.)
-- **A latency stated as a difference between two designs** — the pad-to-pad timing of a fixed
-  core path moving later by exactly `L_in + L_out` once the synchronisers and output registers
-  land. Test 1: it compares two traces of two designs, so it is a property of neither.
+- **A latency stated as a difference between two configurations** — the pad-to-pad count of a
+  fixed core path being 1 cycle longer with the input pin's depth at 2 than at 1 (`TOP-LAT-002`'s
+  `N`-free form). Test 1: it compares two measurements, so it is a property of neither trace.
 - **A bound on the host** — each `SCK` level held for at least 4 `clk` cycles. Test 2: an
   obligation on the environment, which the `HST-*` checks take as an assumption and emet cannot
   write. (`HST-*` carries no properties at all — "Why `hst.md` is prose" below — which is why
@@ -518,8 +506,8 @@ The remaining shapes, each by its Statement:
   what a harness may drive on the MAC inputs, is the same shape.
 - **Determinism stated as a relation between two runs** — `SEQ-EXE-006`: two runs that agree on
   the named inputs agree on the pins. Test 1, the same reason `top.md` gives for a latency stated
-  as a difference between two designs — it compares two traces and so is a property of neither.
-  Every Acceptance line that discharges a check by agreement with the executable reference model
+  as a difference between two configurations — it compares two traces and so is a property of
+  neither. Every Acceptance line that discharges a check by agreement with the executable reference model
   (PLAN.md) is the same shape.
 
 So `seq.md` stays in one check language, as `top.md` does, and for overlapping reasons. A

@@ -265,10 +265,20 @@ let create scope (i : _ I.t) : _ O.t =
       ; pmem_we = hst.pmem_we
       }
   in
-  List.iter2_exn
-    instr
+  (* A stopped sequencer reads instruction 0 as all zeros, which changes no behaviour
+     (SEQ-EXE-005). Program memory has no reset (PMM-RST-001), so in a gate-level simulation an
+     unwritten word is X, and the synthesised decode let it into [irq_flags] although [run] = 0
+     (#313). [keep] stops synthesis folding this AND into the decode. *)
+  List.iteri
     [ pmm.instr_s0; pmm.instr_s1; pmm.instr_s2; pmm.instr_s3 ]
-    ~f:( <== );
+    ~f:(fun s word ->
+      let gated =
+        add_attribute
+          (word &: repeat (run s) (width word))
+          (Rtl_attribute.create ~value:(Int 1) "keep")
+        -- sprintf "instr_gated_s%d" s
+      in
+      List.nth_exn instr s <== gated);
   Fif.O.Of_signal.assign
     fif
     (Fif.hierarchical

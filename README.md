@@ -4,7 +4,7 @@
 that becomes a UART, an SPI or I2C bus, a JTAG/SWD probe or a USB low-speed device, depending
 on the program you load into it. Built for the
 [Jane Street protocol emulator ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/)
-on IHP 130nm CMOS5L via [Tiny Tapeout](https://tinytapeout.com), 6x4 tiles.
+on IHP 130nm CMOS5L via [Tiny Tapeout](https://tinytapeout.com), 8x4 tiles.
 
 In Jewish folklore a golem is shaped from clay and animated by a word written on it:
 **אמת**, *emet*, "truth". Our verification layer carries that name. Every behaviour in the

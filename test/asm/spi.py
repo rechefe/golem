@@ -32,9 +32,11 @@ bit:
 
 class SpiSlave:
     """Mode 0 slave. Answers the k-th frame with `responses[k]`, changing MISO `t_co` cycles
-    after CSn or SCK falls, and records each byte it receives on MOSI."""
+    after CSn or SCK falls (at least 1, TOP-LAT-003), and records each byte it receives on
+    MOSI."""
 
     def __init__(self, responses, *, t_co, bit_cycles):
+        assert t_co >= 1, "TOP-LAT-003: a far end answers no sooner than one cycle later"
         self.responses = list(responses)
         self.t_co = t_co
         self.bit_cycles = bit_cycles

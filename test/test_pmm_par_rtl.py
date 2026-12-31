@@ -14,7 +14,7 @@ from edge 2 on (`SEQ-RST-006` excludes edge 1), the same edge convention
 This file is where `PMM-MEM-002`'s "the reference model of `SEQ-EXE-006`, which reads its
 memory combinationally at the same edge, **agrees with the RTL** on `pc` and `instr` at every
 edge" clause is discharged: `_step` drives both with identical stimulus and compares
-`instr_s0` against `model_out["instr"][0]` at every edge it advances, the write edges of a
+`pc_s0` and `instr_s0` against the model at every edge it advances, the write edges of a
 reload included. No model-only test can check that clause -- `test_seq_model.py`'s
 `test_pmm_mem_002_*` checks the model's combinational read against an independently written
 program, which is the Statement, not the agreement -- and no DUT-only test can either.
@@ -40,7 +40,8 @@ from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge, RisingEdge
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from seq_model import SeqBlock  # noqa: E402
+from seq_model import SeqBlock, SeqConfig  # noqa: E402
+from test_seq_rtl import decode_cfg_wdata, encode_cfg_wdata  # noqa: E402
 
 CLOCK_NS = 20
 N = 4
@@ -121,14 +122,15 @@ async def _start(dut):
     return await _reset(dut)
 
 
-async def _step(dut, model, run0=0, tick_en0=0, srst0=0, pmem_waddr=0, pmem_we=0, pmem_wdata=0):
+async def _step(dut, model, run0=0, tick_en0=0, srst0=0, pmem_waddr=0, pmem_we=0, pmem_wdata=0,
+                cfg_wdata0=None):
     """Advances both the DUT and the model by one edge with identical stimulus on sequencer
     0 (sequencers 1-3 stay inert); returns `(pc, stall, model_out)` sampled/computed after the
-    edge.
+    edge. `cfg_wdata0`, if given, is a configuration write to sequencer 0 at this edge.
 
-    `PMM-MEM-002`: `instr_s0` is compared against the model's own combinational read here, at
-    every edge, this suite being the only place the two can be compared at all (module
-    docstring). The assertion that it resolves is not decoration: before sequencer 0's memory
+    `PMM-MEM-002`: `pc_s0` and `instr_s0` are compared against the model here, at every edge,
+    this suite being the only place the two can be compared at all (module docstring). The
+    `instr` resolvability assertion that it resolves is not decoration: before sequencer 0's memory
     has ever been written the RTL reads `x` there, and `int()` of an `x` raises rather than
     compares, so a caller stepping outside a loaded window would hide the comparison instead of
     failing it."""
@@ -138,7 +140,14 @@ async def _step(dut, model, run0=0, tick_en0=0, srst0=0, pmem_waddr=0, pmem_we=0
     dut.pmem_waddr.value = pmem_waddr
     dut.pmem_we.value = pmem_we
     dut.pmem_wdata.value = pmem_wdata
+    dut.cfg_we_s0.value = int(cfg_wdata0 is not None)
+    dut.cfg_wdata_s0.value = cfg_wdata0 or 0
+
+    def write_cfg(block):
+        block.cfg[0] = SeqConfig(**decode_cfg_wdata(cfg_wdata0))
+
     model_out = model.step(
+        cfg_write=None if cfg_wdata0 is None else write_cfg,
         clear=0, run=[run0, 0, 0, 0], tick_en=[tick_en0, 0, 0, 0], srst=[srst0, 0, 0, 0],
         prot_in={}, tx_data=[0] * N, tx_empty=[1] * N, rx_full=[0] * N,
         mac_flags=0, mac_crc=0, irq_host_clr=0,
@@ -146,14 +155,16 @@ async def _step(dut, model, run0=0, tick_en0=0, srst0=0, pmem_waddr=0, pmem_we=0
     )
     await RisingEdge(dut.clock)
     await FallingEdge(dut.clock)
+    pc = int(dut.pc_s0.value)
+    assert pc == model_out["pc"][0], f"PMM-MEM-002: pc_s0 = {pc}, model = {model_out['pc'][0]}"
     instr = dut.instr_s0.value
     assert instr.is_resolvable, (
         "instr_s0 is x: sequencer 0's memory has not been loaded, so this edge is outside the"
         " window PMM-MEM-002's RTL-vs-model agreement is defined over")
     assert int(instr) == model_out["instr"][0], (
         f"PMM-MEM-002: instr_s0 = {int(instr):#06x}, model = {model_out['instr'][0]:#06x}"
-        f" at pc = {int(dut.pc_s0.value)}")
-    return int(dut.pc_s0.value), int(dut.stall_s0.value), model_out
+        f" at pc = {pc}")
+    return pc, int(dut.stall_s0.value), model_out
 
 
 async def _write_program(dut, model, prog):
@@ -252,41 +263,37 @@ async def test_pmm_par_003_resume_address(dut):
     # not word 7, is the one applied first through this route.
 
 
-@cocotb.test()
-async def test_pmm_par_004_reload_writes_no_state_but_instruction_memory(dut):
-    """PMM-PAR-004: a write edge changes one word of instruction memory and nothing else.
-    `X` and `Y`, both set to 11 on the way to the park, survive a full reload while parked and
-    are read back by the reloaded phase's own first applied instruction -- a `jmp x!=y, 25`
-    (`SEQ-JMP-002`'s `cond` = `3'd4`) placed at the parked word, whose branch the DUT *does
-    not* take while both still hold 11 and would take if the reload had moved either of them,
-    which `pc_s0` reports directly (`X` and `Y` reach no port of `golem_seq_array`, so the
-    model test's `mov y, x` shape cannot be checked on a DUT at all; this is the same clause --
-    `PMM-PAR-004`'s "read back by the next phase's own instructions" -- in the one form `pc`
-    can carry). `irq_flags`, `pin_out` and `pin_oe` -- direct outputs, no instruction needed --
-    are unchanged across the reload and across the resume too."""
-    model = await _start(dut)
+async def _par_004_leg(dut, model, x, y):
+    """One park, reload and resume of `PMM-PAR-004` with `X` = `x` and `Y` = `y` held across
+    the reload, read back by `jmp x!=y, 25` at the parked word."""
     parked_word = 9
+    set_pins, set_pindirs = 0b0011, 0b0101
     prog = [jmp(w + 1) for w in range(WORDS)]
-    prog[1] = setop(3, 11)  # y <- 11 on the way to the park.
-    prog[2] = setop(2, 11)  # x <- 11 on the way to the park.
+    prog[1] = setop(3, y)  # y on the way to the park.
+    prog[2] = setop(2, x)  # x on the way to the park.
     prog[3] = irq(0, 0, 2)  # irq_flags[2] <- 1 on the way to the park.
+    prog[4] = setop(1, set_pindirs)  # pin_oe and pin_out non-zero on the way to the park.
+    prog[5] = setop(0, set_pins)
     prog[parked_word] = jmp(parked_word)
     await _write_program(dut, model, prog)
+    # SET_WIDTH resets to 0 (SEQ-RST-003), so the two `set`s above need a group configured.
+    cfg = dict(vars(SeqConfig()), SET_BASE=0, SET_WIDTH=4)
+    await _step(dut, model, cfg_wdata0=encode_cfg_wdata(cfg))
     for edge in range(parked_word + 1):
         pc, stall, model_out = await _step(dut, model, run0=1, tick_en0=1)
         assert pc == model_out["pc"][0], edge
     pc, _, model_out = await _step(dut, model, run0=0, tick_en0=1)  # park.
     assert pc == parked_word == model_out["pc"][0]
-    assert int(dut.irq_flags.value) == _pack(model_out["irq_flags"])
     irq_before, pin_out_before, pin_oe_before = (
         int(dut.irq_flags.value), int(dut.pin_out.value), int(dut.pin_oe.value))
-    assert (irq_before >> 2) & 1 == 1
+    assert irq_before == _pack(model_out["irq_flags"]) == 1 << 2
+    # Non-zero, so that the unchanged-across-the-reload checks below have something to hold.
+    assert pin_out_before == model_out["pin_out"] == set_pins
+    assert pin_oe_before == model_out["pin_oe"] == set_pindirs
 
     # The reloaded phase's *first applied* instruction is its word `parked_word`, not its word
     # 0 (PMM-PAR-003: resume is at the PC held while parked), and that is the word that reads
-    # X and Y back: `jmp x!=y, 25` falls through to word 10 while both still hold the 11 the
-    # pre-park program put there, and branches to 25 if the reload moved either. Word 25 is a
-    # self-`jmp`, so a wrong answer sticks rather than washing out at the next edge.
+    # X and Y back. Word 25 is a self-`jmp`, so a taken branch sticks rather than washing out.
     new_prog = [setop(2, w) for w in range(WORDS)]
     new_prog[parked_word] = jmp(25, 4)
     new_prog[25] = jmp(25)
@@ -295,13 +302,32 @@ async def test_pmm_par_004_reload_writes_no_state_but_instruction_memory(dut):
     assert int(dut.pin_out.value) == pin_out_before
     assert int(dut.pin_oe.value) == pin_oe_before
 
+    first = 25 if x != y else parked_word + 1
+    second = 25 if x != y else parked_word + 2
     pc, _, model_out = await _step(dut, model, run0=1, tick_en0=1)  # RUN[0] rises: word 9.
-    assert pc == parked_word + 1 == model_out["pc"][0]  # branch not taken: X and Y both
-    # survived the reload. Had either moved, `pc` would be 25 here and stay there.
+    assert pc == first == model_out["pc"][0], (x, y)
     pc, _, model_out = await _step(dut, model, run0=1, tick_en0=1)
-    assert pc == parked_word + 2 == model_out["pc"][0]  # word 10, not word 25's spin.
+    assert pc == second == model_out["pc"][0], (x, y)
     assert int(dut.irq_flags.value) == irq_before  # unaffected by the resumed program's own
-    # instructions, since nothing in `new_prog` writes IRQ -- confirms the reload, not merely
-    # the resume, left it alone.
+    # instructions, since nothing in `new_prog` writes IRQ or a pin -- confirms the reload, not
+    # merely the resume, left them alone.
     assert int(dut.pin_out.value) == pin_out_before
     assert int(dut.pin_oe.value) == pin_oe_before
+
+
+@cocotb.test()
+async def test_pmm_par_004_reload_writes_no_state_but_instruction_memory(dut):
+    """PMM-PAR-004: a write edge changes one word of instruction memory and nothing else.
+    `X` and `Y`, set on the way to the park, survive a full reload while parked and are read
+    back by the reloaded phase's own first applied instruction -- a `jmp x!=y, 25`
+    (`SEQ-JMP-002`'s `cond` = `3'd4`) placed at the parked word, which `pc_s0` reports
+    directly (`X` and `Y` reach no port of `golem_seq_array`, so this is `PMM-PAR-004`'s "read
+    back by the next phase's own instructions" in the one form `pc` can carry). Two legs: with
+    `X` = `Y` the branch must *not* be taken, which a reload that moved either register would
+    break; with `X` != `Y` it must be taken, which a reload that moved both to one value (both
+    to 0, say) would break. `irq_flags`, `pin_out` and `pin_oe` -- direct outputs, all non-zero
+    at the park -- are unchanged across the reload and across the resume too."""
+    model = await _start(dut)
+    await _par_004_leg(dut, model, 11, 11)
+    model = await _reset(dut)
+    await _par_004_leg(dut, model, 11, 22)
