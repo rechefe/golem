@@ -1061,7 +1061,7 @@ async def test_mac_crc_004_residue_match(dut):
 async def test_mac_crc_005_width(dut):
     """MAC-CRC-005 at `CRC_W` = 16: 16-bit registers, and `0x61` ... `0x66` reserved.
 
-    The `CRC_W` = 32 half needs a netlist `src/golem.v` does not hold; see the PR."""
+    The `CRC_W` = 32 half is `test_mac_crc32_rtl.py`."""
     b = await boot(dut)
     await b.setup(0, poly=0xA001, init=0xFFFF, res=0x4B37)
     await b.cfg(0x61, *[0xFF] * 6)

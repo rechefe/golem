@@ -1,15 +1,23 @@
 # golem_mac (spec/mac.md, MAC-*) at its own ports, issue #280: its own toplevel and build
 # directory, folded into `results.xml` by `Makefile`'s default goal. RTL only.
+# MAC_CRC_W=32 builds golem_mac_crc32 instead (MAC-CRC-005).
 
 SIM ?= icarus
 FST ?= -fst
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
 
-SIM_BUILD = sim_build/mac
 VERILOG_SOURCES = $(SRC_DIR)/golem.v
-TOPLEVEL = golem_mac
 
+export MAC_CRC_W ?= 16
+ifeq ($(MAC_CRC_W),32)
+SIM_BUILD = sim_build/mac32
+TOPLEVEL = golem_mac_crc32
+COCOTB_TEST_MODULES = test_mac_crc32_rtl
+else
+SIM_BUILD = sim_build/mac
+TOPLEVEL = golem_mac
 COCOTB_TEST_MODULES = test_mac_rtl
+endif
 
 include $(shell cocotb-config --makefiles)/Makefile.sim

@@ -9,8 +9,10 @@ drive `clear` at its first edge.
 
 from __future__ import annotations
 
+import os
+
 N = 4
-CRC_W = 16
+CRC_W = int(os.environ.get("MAC_CRC_W", "16"))
 MASK = (1 << CRC_W) - 1
 
 J, K, SE0, SE1 = "J", "K", "SE0", "SE1"
@@ -98,6 +100,12 @@ class Config:
             part(self.init, 8 * (addr - 0x5D), 8)
         elif addr in (0x5F, 0x60):
             part(self.res, 8 * (addr - 0x5F), 8)
+        elif addr in (0x61, 0x62) and CRC_W == 32:
+            part(self.poly, 8 * (addr - 0x5F), 8)
+        elif addr in (0x63, 0x64) and CRC_W == 32:
+            part(self.init, 8 * (addr - 0x61), 8)
+        elif addr in (0x65, 0x66) and CRC_W == 32:
+            part(self.res, 8 * (addr - 0x63), 8)
         elif addr == 0x67:
             self.stf_len = byte & 7
         elif addr == 0x68:

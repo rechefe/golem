@@ -25,6 +25,7 @@ all: asm results.xml seq-rtl seq-rst001 pmm pmm-par hst fif uart-tx mac
 	$(PYTHON_BIN) merge_junit.py results.xml results_fif.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_uart_tx.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_mac.xml
+	$(PYTHON_BIN) merge_junit.py results.xml results_mac32.xml
 
 # The sequencer assembler's pytest tests (issue #244): no simulator, here so `make sim` runs them.
 asm:
@@ -61,6 +62,8 @@ uart-tx:
 mac:
 	$(MAKE) -f Makefile.mac clean
 	$(MAKE) -f Makefile.mac COCOTB_RESULTS_FILE=results_mac.xml
+	$(MAKE) -f Makefile.mac MAC_CRC_W=32 clean
+	$(MAKE) -f Makefile.mac MAC_CRC_W=32 COCOTB_RESULTS_FILE=results_mac32.xml
 
 # defaults
 SIM ?= icarus
