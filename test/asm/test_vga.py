@@ -30,7 +30,7 @@ def test_timing_blanking_and_picture(visible_lines, band_lines, image):
 
 
 def test_the_programs_fit():
-    """PMM-LD-001: each program is at most a sequencer's 32 words."""
+    """PMM-MEM-001: each program is at most a sequencer's 32 words."""
     assert all(len(program.words) <= 32 for program in vga.PROGRAMS.values())
 
 
