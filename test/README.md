@@ -74,6 +74,10 @@ each with its pin assignment, host word format and a far-end model. `asm/bench.p
 LEDs that checks each bit against the datasheet's tolerances; `asm/test_ws2812.py` runs it on
 `seq_model.py`.
 
+`asm/onewire.py` holds the 1-Wire bus master at standard speed, its host word format and a
+DS18B20-like slave that measures what the master drives; `asm/test_onewire.py` runs it on
+`seq_model.py`.
+
 `asm/usb.py` holds the USB low-speed device programs (the part with a deadline), the MAC register
 settings and a host model. `asm/test_usb.py` runs them on `seq_model.py` and `mac_model.py`
 together, and `test_chip_usb.py` on the whole chip over host SPI.
