@@ -298,8 +298,9 @@ SWD and JTAG are the latest examples, both added after the chip was wired: SWD o
 (#327) and JTAG on 2026-12-31 (#343). Each PR changed only files under `test/`: the programs, a
 far-end target and their tests. No RTL or spec file changed. SWD was one of the workload
 study's protocols, so it shows the reprogramming path on the finished chip, not a protocol
-outside what the instruction set was sized for. JTAG was not among the study's programs; the
-specs only noted its pin needs (`TOP-PIN-004` Note, `SEQ-PIN-002` Note).
+outside what the instruction set was sized for. JTAG was a planned target (`PLAN.md`'s Must tier
+lists JTAG/SWD, and the `SEQ-PIN-002` and `SEQ-MAC-002` Notes size the pin group for its
+`out pins, 2`), but the study had no JTAG program, and none existed until #343.
 
 A program can drive and sample any pin with exact tick timing, make a clock with side-set in the
 same tick as data, shift 1 to 32 bits in either bit order, wait or branch on pins, flags and
@@ -420,12 +421,13 @@ RTL changes.
 ### Whole-chip and gate-level tests
 
 `test/test_programs.py` uses only the top-level ports: it plays the host at the fastest legal
-`SCK` (4 clocks per level), loads each program, connects a far-end model with pull-ups on released
-`uio` pins, and fails if a program drives a pad it does not own. `test/test_top.py` checks the
-`TOP-*` requirements the same way and `test/test.py` checks reset values under random inputs.
-`test/test_chip_mac.py` (#300) is also in this bench; its one test is skipped until the MAC
-ports are wired. These are the default bench (`test/Makefile`), run on RTL for every PR and on the gate-level
-netlist (`GATES=yes`, IHP CMOS5L cell models) by the `gds` workflow on `main`.
+`SCK` (4 clocks per level), loads each program, connects a far-end model with pull-ups on
+released `uio` pins, and fails if a program drives a pad it does not own. `test/test_top.py`
+checks the `TOP-*` requirements the same way and `test/test.py` checks reset values under
+random inputs. `test/test_chip_mac.py` (#300) is also in this bench; its one test is skipped
+until the MAC ports are wired. These are the default bench (`test/Makefile`), run on RTL for
+every PR and on the gate-level netlist (`GATES=yes`, IHP CMOS5L cell models) by the `gds`
+workflow on `main`.
 
 ### CI gates
 
@@ -443,9 +445,10 @@ Almost all of the repository was written by Claude agents running in GitHub Acti
 wrote `PLAN.md`, the agents' rules (`CLAUDE.md`, `agents/`) and the workflows in `.github/`,
 and made the decisions the specs record as the owner's (issue #9 for the host link, #10 for the
 instruction set, #11 for program memory, #12 for the FIFOs, #13 for the MAC units). On `main`,
-103 of the 114 commits since 2026-12-13 (first parent, to e850c7e) are by `claude[bot]`
-(squash merges, one per PR). This write-up was also drafted by an agent from the repository's own files. The owner, Eyal Rechef,
-read it before submission, in addition to the reviewer agent's review rounds on PR #328.
+103 of the 114 commits since 2026-12-13 (first parent, to e850c7e) are by `claude[bot]` (squash
+merges, one per PR). This write-up was also drafted by an agent from the repository's own
+files. The owner, Eyal Rechef, read it before submission, in addition to the reviewer agent's
+review rounds on PR #328.
 
 ### Roles and lanes
 
@@ -555,16 +558,19 @@ This build, as of 2026-12-31 (`main` at e850c7e, #343):
 At 48 MHz (20.833 ns) on the 8x4 die, setup is met at all three corners, slow (1.08 V, 125 °C),
 typical (1.20 V, 25 °C) and fast (1.32 V, -40 °C), in gds run 52784721474 (2026-12-30/31). That
 run hardened #330's configuration (wire RC values and a repair step after global routing, in
-`src/config.json` only), which is now on `main` as 9d5dddf. Its placement utilisation is 46.4%,
-and the flow still reports max-slew violations at the slow corner, as warnings. Its gate-level
-tests and precheck passed. Before #330, run 52604828586 met setup at typical and fast and
-missed it at the slow corner: `spec/top.md` (`TOP-CLK-002`, from that run's STA reports) gives
-a worst setup slack of -8.07 ns there, against +2.91 ns at typical and +9.03 ns at fast, and
-the discussion on #329 traces the failing paths: reg-to-reg, from the sequencer PCs through
-the program-memory read mux. Earlier, a 40 MHz
-experiment (run 52368009639) also missed setup at the slow corner, and on the 6x4 die the chip
-missed setup at typical and slow and the job failed (run 52267922940). The competition
-requires 8x4; this failure is why the change was made then (#307).
+`src/config.json` only), which is now on `main` as 9d5dddf. Its signoff setup slacks, read from
+that run's STA summary on #329, are +0.58 ns slow, +8.04 ns typical and +12.40 ns fast, and
+hold is met at all three (worst +0.08 ns, fast). The slow-corner margin is small, so RTL that
+grows the core, such as the MAC wiring, can use it up. The final layout is at 51.7% utilisation
+with 45,849 standard cells, and the flow still reports 13 max-slew violations at the slow
+corner, as warnings. Its gate-level tests and precheck passed. Before #330, run 52604828586 met
+setup at typical and fast and missed it at the slow corner: `spec/top.md` (`TOP-CLK-002`, from
+that run's STA reports) gives a worst setup slack of -8.07 ns there, against +2.91 ns at
+typical and +9.03 ns at fast, and the discussion on #329 traces the failing paths: reg-to-reg,
+from the sequencer PCs through the program-memory read mux. Earlier, a 40 MHz experiment (run
+52368009639) also missed setup at the slow corner, and on the 6x4 die the chip missed setup at
+typical and slow and the job failed (run 52267922940). The competition requires 8x4; this
+failure is why the change was made then (#307).
 
 ## 9. Repository map
 
