@@ -74,6 +74,10 @@ each with its pin assignment, host word format and a far-end model. `asm/bench.p
 LEDs that checks each bit against the datasheet's tolerances; `asm/test_ws2812.py` runs it on
 `seq_model.py`.
 
+`asm/onewire.py` holds the 1-Wire bus master at standard speed, its host word format and a
+DS18B20-like slave that measures what the master drives; `asm/test_onewire.py` runs it on
+`seq_model.py`.
+
 `asm/nec.py` holds the NEC infrared transmitter and receiver programs, their tick divider settings
 and a far end for both written from the NEC format; `asm/test_nec.py` runs them on `seq_model.py`
 and `mac_model.py` together.
