@@ -14,6 +14,9 @@ reaches (SEQ-JMP-004). Each sequencer has its own tick from its fractional divid
        (`unpack`); a repeat code is the word 0, which no frame can be. A frame whose fourth byte
        is not the inverse of its third is not pushed and raises IRQ flag 0. The address pair is
        the host's to check: extended NEC uses both bytes as a 16-bit address.
+       A frame cut short is not timed out: the next leader and bits complete its word. That
+       next frame is lost, and IRQ flag 0 is raised unless the mixed word passes the check, in
+       which case a wrong word is pushed (seen for cuts after 14 to 18 bits).
 """
 
 from .assembler import assemble

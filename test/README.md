@@ -70,6 +70,14 @@ program.load_bursts(0)                                # [(address, bytes), ...] 
 each with its pin assignment, host word format and a far-end model. `asm/bench.py` runs them on
 `seq_model.py`; the far ends see only pad levels, so they do not depend on the model.
 
+`asm/ws2812.py` holds the WS2812 LED data program, its host word format and a model of a chain of
+LEDs that checks each bit against the datasheet's tolerances; `asm/test_ws2812.py` runs it on
+`seq_model.py`.
+
+`asm/nec.py` holds the NEC infrared transmitter and receiver programs, their tick divider settings
+and a far end for both written from the NEC format; `asm/test_nec.py` runs them on `seq_model.py`
+and `mac_model.py` together.
+
 `asm/usb.py` holds the USB low-speed device programs (the part with a deadline), the MAC register
 settings and a host model. `asm/test_usb.py` runs them on `seq_model.py` and `mac_model.py`
 together, and `test_chip_usb.py` on the whole chip over host SPI.

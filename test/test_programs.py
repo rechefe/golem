@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C, SWD, JTAG and NEC infrared program is
-loaded over the host SPI link into `tt_um_rechefe_golem`, run, and checked on the protocol pins
-against a far end, with the data moved through the host FIFO windows. Only the top's ports are used,
-so this also runs on the gate-level netlist (GATES=yes).
+"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C, SWD, JTAG, WS2812 and NEC infrared
+program is loaded over the host SPI link into `tt_um_rechefe_golem`, run, and checked on the protocol
+pins against a far end, with the data moved through the host FIFO windows. Only the top's ports are
+used, so this also runs on the gate-level netlist (GATES=yes).
 
 Every clock is a tick, so a bit lasts `TICKS_PER_BIT` clocks, except in the NEC tests, which set the
 MAC units' tick dividers.
@@ -17,7 +17,7 @@ from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge, Timer, ValueChange
 from cocotb.utils import get_sim_time
 
-from asm import i2c, jtag, nec, spi, swd, uart
+from asm import i2c, jtag, nec, spi, swd, uart, ws2812
 from mac_ports import HAS_MAC
 
 CLOCK_NS = 20
@@ -443,13 +443,63 @@ async def test_jtag_loaded_over_host_spi(dut):
     await chip.check_no_fifo_errors(0)
 
 
+@cocotb.test()
+async def test_ws2812_loaded_over_host_spi(dut):
+    """TOP-PIN-006, TOP-RST-007, TOP-LAT-001, HST-PGM-002, HST-MAP-004, HST-CTL-001,
+    HST-FIO-001, HST-STA-001, HST-STA-002, PMM-MEM-001, PMM-LD-001, FIF-MEM-001, FIF-BLK-001,
+    FIF-STA-004, SEQ-EXE-003, SEQ-EXE-006, SEQ-REG-005, SEQ-OUT-004, SEQ-MOV-003, SEQ-JMP-003,
+    SEQ-PIN-012.
+
+    The data line on uo_out[1] into three LEDs: two frames queued back to back, then a strip of
+    twelve that the host feeds over SPI while it is being sent."""
+    chain = ws2812.Ws2812Chain(3)
+    chip = await start(dut, chain, {0: ws2812.PROGRAM},
+                       uo_used=1 << UO_BITS[ws2812.DATA_PIN - 8])
+    await chip.write(RUN, 0x01)
+    assert await chip.read1(SSTAT) == 0x22
+
+    async def send(words):
+        pending = list(words)
+        for _ in range(1000):
+            tx, _ = await chip.levels(0)
+            if pending and tx < DEPTH:
+                await chip.push(0, pending[:DEPTH - tx])
+                del pending[:DEPTH - tx]
+            if not pending:
+                return
+        raise AssertionError(f"{len(pending)} words never fitted in the FIFO")
+
+    colours = [(0x12, 0x34, 0x56), (0xFF, 0x00, 0xAA), (0x00, 0xFF, 0x55)]
+    second = [(0x80, 0x01, 0xC3), (0x00, 0x00, 0x00), (0xFF, 0xFF, 0xFF)]
+    await send(ws2812.frame_words(colours) + ws2812.frame_words(second))
+    await chip.run_until(lambda: len(chain.frames) == 2)
+    assert chain.frames == [colours, second] and chain.passed_on == []
+    assert len(chain.resets) == 1 and chain.resets[0] * chain.cycle_ns >= ws2812.RESET_NS
+
+    rng = random.Random(357)
+    strip = [tuple(rng.randrange(256) for _ in range(3)) for _ in range(12)]
+    await send(ws2812.frame_words(strip))
+    await chip.run_until(lambda: len(chain.frames) == 3)
+    assert chain.frames[2] == strip[:3]
+    assert chain.passed_on == [int(bit) for r, g, b in strip[3:] for byte in (g, r, b)
+                               for bit in f"{byte:08b}"]
+    assert chain.errors == []
+    assert set(chain.highs) == {(0, 19), (1, 38)} and set(chain.periods) == {60}
+
+    await chip.idle(4000)
+    assert await chip.levels(0) == (0, 0)
+    assert await chip.read1(SSTAT) == 0x22  # stalled on the empty TX FIFO
+    assert await chip.read1(IRQ) == 0
+    await chip.check_no_fifo_errors(0)
+
+
 NEC_UO = UO_BITS[nec.TX_PIN - 8]
 
 
 @cocotb.test(skip=not HAS_MAC)
 async def test_nec_loaded_over_host_spi(dut):
     """TOP-PIN-004, TOP-PIN-006, HST-PGM-002, HST-MAP-004, HST-CTL-001, HST-FIO-001, HST-FIO-002,
-    HST-STA-001, HST-STA-002, MAC-CLK-001, MAC-CLK-003, MAC-MAP-001, SEQ-IRQ-002, SEQ-JMP-004,
+    HST-STA-001, HST-STA-002, MAC-CLK-001, MAC-MAP-001, SEQ-IRQ-002, SEQ-JMP-004,
     SEQ-FIO-002, SEQ-FIO-003.
 
     The NEC transmitter on sequencer 0 (uo_out[5]) and the receiver on sequencer 1 (uio[1]) run at
@@ -493,8 +543,8 @@ class NoFarEnd:
 # Skipped on the gate-level netlist only for its length: 700 000 clocks.
 @cocotb.test(skip=not HAS_MAC or os.getenv("GATES") == "yes")
 async def test_nec_at_the_real_rate(dut):
-    """MAC-CLK-001, MAC-MAP-001, TOP-CLK-002, SEQ-EXE-001, SEQ-EXE-003: with the divider values
-    for 48 MHz the chip sends the leader as 9 ms of 38 kHz carrier and 4.5 ms of space, and
+    """MAC-CLK-001, MAC-MAP-001, SEQ-EXE-001, SEQ-EXE-003: with the divider values computed for a
+    48 MHz clock the chip sends the leader as 9 ms of 38 kHz carrier and 4.5 ms of space, and
     receives a repeat code with NEC's times, at once. A whole frame takes minutes to simulate.
 
     Only the pads that change are touched, so the Python side does not run once a clock."""
