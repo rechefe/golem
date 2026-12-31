@@ -37,6 +37,8 @@ async def test_mac_crc_005_width_32(dut):
     assert out["mac_crc"] == 0xCBF43926 and not flag(out, 0)
     out = await take(b, message + [0xCBF43926 >> k & 1 for k in range(32)])
     assert out["mac_crc"] == 0xDEBB20E3 ^ 0xFFFFFFFF and flag(out, 0)
+    await b.cfg(0x66, 0xDF)  # `CRC_RES` now differs from the CRC in bit 24 alone
+    assert not flag(await b.peek(), 0)
     await b.setup(0, crc=1)
     assert (await b.peek())["mac_crc"] == 0xDEBB20E3
     await b.setup(0, crc=1 | 2)  # REFOUT
