@@ -1,0 +1,15 @@
+# golem_mac (spec/mac.md, MAC-*) at its own ports, issue #280: its own toplevel and build
+# directory, folded into `results.xml` by `Makefile`'s default goal. RTL only.
+
+SIM ?= icarus
+FST ?= -fst
+TOPLEVEL_LANG ?= verilog
+SRC_DIR = $(PWD)/../src
+
+SIM_BUILD = sim_build/mac
+VERILOG_SOURCES = $(SRC_DIR)/golem.v
+TOPLEVEL = golem_mac
+
+COCOTB_TEST_MODULES = test_mac_rtl
+
+include $(shell cocotb-config --makefiles)/Makefile.sim
