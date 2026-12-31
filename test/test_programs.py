@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C, SWD and JTAG program is loaded over the
-host SPI link into `tt_um_rechefe_golem`, run, and checked on the protocol pins against a far end,
+"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C, SWD, JTAG and 1-Wire program is loaded
+over the host SPI link into `tt_um_rechefe_golem`, run, and checked on the protocol pins against a far end,
 with the data moved through the host FIFO windows. Only the top's ports are used, so this also runs on
 the gate-level netlist (GATES=yes).
 
-The chip has no tick generator yet: every clock is a tick, so a bit lasts `TICKS_PER_BIT` clocks.
+Every clock is a tick, so a bit lasts `TICKS_PER_BIT` clocks, except in the 1-Wire test, which sets
+the sequencer's tick divider (MAC-CLK-001).
 """
 
 import random
@@ -14,7 +15,8 @@ import pytest
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge
 
-from asm import i2c, jtag, spi, swd, uart
+from asm import i2c, jtag, onewire, spi, swd, uart
+from mac_ports import HAS_MAC
 
 CLOCK_NS = 20
 DEPTH = 4  # words per FIFO (fif.md)
@@ -435,5 +437,59 @@ async def test_jtag_loaded_over_host_spi(dut):
 
     assert target.shortest == {"low": 4, "high": 4}
     assert await chip.read1(SSTAT) == 0x22  # stalled on the empty TX FIFO
+    assert await chip.read1(IRQ) == 0
+    await chip.check_no_fifo_errors(0)
+
+
+@cocotb.test(skip=not HAS_MAC)
+async def test_onewire_loaded_over_host_spi(dut):
+    """TOP-PIN-004, HST-PGM-002, HST-MAP-004, HST-CTL-001, HST-CTL-003, HST-FIO-001,
+    HST-FIO-002, HST-STA-001, HST-STA-002, MAC-CLK-001, MAC-CLK-003, MAC-MAP-001, SEQ-PIN-007,
+    SEQ-FIO-002, SEQ-FIO-003.
+
+    DQ on uio[0], open drain, at one tick per us of a 48 MHz clock: a reset on an empty bus, then
+    Read ROM from a slave whose presence pulse and read 0 are as late and short as allowed."""
+    slave = onewire.Ds18b20(present=False, t_pdh=60, t_pdl=60, t_sample=15, t_hold=15)
+    chip = await start(dut, slave, {0: onewire.MASTER}, uio_used=1 << onewire.DQ_PIN)
+    await chip.write(OD, sum(1 << pin for pin in onewire.OPEN_DRAIN))
+    addr, data = onewire.MAC_CONFIG
+    await chip.write(addr, *data)
+    await chip.write(RUN, 0x01)
+
+    async def exchange(words):  # `Chip.exchange`, for words that take up to 1 ms each
+        pending, got = list(words), []
+        for _ in range(400):
+            tx, rx = await chip.levels(0)
+            if pending and tx < DEPTH:
+                await chip.push(0, pending[:DEPTH - tx])
+                del pending[:DEPTH - tx]
+            if rx:
+                got += await chip.pop(0, rx)
+            if len(got) >= len(words):
+                return got
+            await chip.idle(2000)
+        raise AssertionError(f"{len(got)} of {len(words)} words came back")
+
+    rx = await exchange(onewire.read_rom_words()[:3])
+    assert [onewire.byte_of(word) for word in rx[1:]] == [onewire.READ_ROM, 0xFF]
+    with pytest.raises(onewire.OneWireError, match="presence"):
+        onewire.rom_of(rx)
+    assert (slave.resets, slave.slots, slave.commands) == (1, 16, [])
+
+    slave.present = True
+    rx = await exchange(onewire.read_rom_words())
+    assert onewire.rom_of(rx) == onewire.ROM
+    assert slave.commands == [onewire.READ_ROM]
+    assert (slave.resets, slave.slots) == (2, 16 + 72)
+
+    slave.check_timing()
+    assert slave.seen["reset low"] == (482, 482)
+    assert slave.seen["write 1 low"] == (6, 6)
+    assert slave.seen["write 0 low"] == (63, 63)
+    assert slave.seen["slot"][0] == 68
+    await chip.idle(100)
+    assert await chip.levels(0) == (0, 0)
+    # Waiting on the empty TX FIFO: the cause reads FIFO at a tick edge, tick between them (fif.md).
+    assert await chip.read1(SSTAT) in (0x22, 0x06)
     assert await chip.read1(IRQ) == 0
     await chip.check_no_fifo_errors(0)
