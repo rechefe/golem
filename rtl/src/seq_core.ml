@@ -1,7 +1,7 @@
 (* PHY sequencer core: one sequencers datapath and control. Spec: spec/seq.md, the SEQ-*
    requirements. This module owns the architectural state (SEQ-REG-001..007), the eight-opcode
    decode and semantics (SEQ-ENC, SEQ-JMP, SEQ-WAI, SEQ-IN, SEQ-OUT, SEQ-SET-001, SEQ-FIO,
-   SEQ-MOV, SEQ-IRQ groups), the stall logic (SEQ-EXE-004) and this sequencers own reset, both
+   SEQ-MOV, SEQ-IRQ groups), the MAC connections (SEQ-MAC), the stall logic (SEQ-EXE-004) and this sequencers own reset, both
    the shared [clear] (SEQ-RST-001, SEQ-RST-002) and its own per-sequencer [srst]
    (SEQ-RST-007). The pin array (seq_pins.ml) owns the synchroniser chains,
    per-pin configuration and the composition across sequencers (SEQ-PIN group); this module
@@ -76,8 +76,16 @@ module I = struct
     ; tx_empty : 'a
     ; rx_full : 'a
     ; irq_flags : 'a [@bits 8] (* Current shared value (SEQ-IRQ-001..004). *)
-    ; mac_flags : 'a [@bits 8]
+    ; mac_flags : 'a [@bits 8] (* Bit 7 is not read: [claim_ref] stands for it (SEQ-JMP-005). *)
     ; mac_crc : 'a [@bits 32]
+    ; claim_ref : 'a (* MAC flag 7 as this sequencer reads it (SEQ-JMP-005, SEQ-WAI-001). *)
+      (* The MAC inputs below and [claim_ref] are bounded and given bypass values by
+         SEQ-MAC-001, which MAC-* keeps; this block does not check the bounds. *)
+    ; chn_out_pins : 'a [@bits 2] (* SEQ-MAC-002, SEQ-MAC-005 *)
+    ; stf_we : 'a (* SEQ-MAC-005 *)
+    ; chn_in_bit : 'a (* SEQ-MAC-003 *)
+    ; trap : 'a (* SEQ-MAC-006 *)
+    ; trap_pc : 'a [@bits 5]
     }
   [@@deriving hardcaml]
 end
@@ -94,7 +102,13 @@ module O = struct
     ; irq_val : 'a
     ; maccfg_data : 'a [@bits 5]
     ; maccfg_we : 'a
-    ; own_active : 'a (* This edges destination-group write (OUT/SET/MOV to pins/pindirs). *)
+    ; chn_out : 'a (* SEQ-MAC-002 *)
+    ; chn_out_bit : 'a
+    ; chn_in : 'a (* SEQ-MAC-003 *)
+    ; chn_in_pin : 'a
+    ; own_active : 'a
+      (* This edges destination-group write: OUT/SET/MOV to pins/pindirs, or the stuffer's
+         (SEQ-MAC-005). *)
     ; own_domain : 'a (* 0 = pin value, 1 = pin direction. *)
     ; own_base : 'a [@bits 4]
     ; own_width : 'a [@bits 4]
@@ -268,13 +282,15 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   let delay_outstanding = delay_ctr.value <>:. 0 in
   let is_eval_edge = is_tick_edge &: ~:delay_outstanding in
   let first_edge_eval = (is_eval_edge &: fresh.value) -- "first_edge_eval" in
+  (* MAC flag [i] as this sequencer reads it (SEQ-JMP-005). *)
+  let mac_flags = i.claim_ref @: select i.mac_flags 6 0 in
   (* WAITs selected bit (SEQ-WAI-001). *)
   let wait_selected_bit =
     mux
       wait_src
       [ dyn_bit i.input_space (select wait_idx 3 0) 16
       ; dyn_bit i.irq_flags (select wait_idx 2 0) 8
-      ; dyn_bit i.mac_flags (select wait_idx 2 0) 8
+      ; dyn_bit mac_flags (select wait_idx 2 0) 8
       ; gnd
       ]
   in
@@ -369,7 +385,7 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   (* SEQ-JMP-004: an absolute index into input pins 0..7 only. *)
   let jmp_pin_bit = dyn_bit i.input_space jmp_i2 8 in
   (* SEQ-JMP-005: read-only to every sequencer, indexed 0..7. *)
-  let jmp_macflag_bit = dyn_bit i.mac_flags jmp_i2 8 in
+  let jmp_macflag_bit = dyn_bit mac_flags jmp_i2 8 in
   let cond_eval =
     mux
       top3
@@ -421,8 +437,12 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
     let mask16 = ~:(log_shift sll (ones 16) in_width) in
     uresize (rotated &: mask16) 32
   in
+  (* SEQ-MAC-003: an [IN pins, 1] takes its bit from the MAC chain, which is handed bit 0 of the
+     pin value at every edge. *)
+  let chn_in_pin = lsb pins_value_32 in
+  let in_pins = mux2 (n_in ==:. 1) (uresize i.chn_in_bit 32) pins_value_32 in
   let in_source =
-    mux in_src [ pins_value_32; x.value; y.value; zero 32; zero 32; zero 32; zero 32; zero 32 ]
+    mux in_src [ in_pins; x.value; y.value; zero 32; zero 32; zero 32; zero 32; zero 32 ]
   in
   let n_in_amt6 = n_field_to_amount n_in in
   let mask_n_in = low_bits_mask32 n_in_amt6 in
@@ -454,8 +474,20 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   in
   (* -- Destination routing, gated by application and by [reserved_total] (SEQ-ENC-007). -- *)
   let dest_is_outsetmov = opcode ==:. op_out |: (opcode ==:. op_set) |: (opcode ==:. op_mov) in
-  let own_active = apply_edge &: ~:reserved_total &: dest_is_outsetmov &: pins_or_pindirs dst_field in
-  let own_group_is_set = opcode ==:. op_set in
+  (* -- The MAC chain's strobes (SEQ-MAC-002, SEQ-MAC-003). -- *)
+  let out_pins_1 = (opcode ==:. op_out) &: (dst_field ==:. 0) &: (n_out ==:. 1) in
+  let chn_out = (apply_edge &: ~:reserved_total &: out_pins_1) -- "chn_out" in
+  let chn_in =
+    (apply_edge &: ~:reserved_total &: (opcode ==:. op_in) &: (in_src ==:. 0) &: (n_in ==:. 1))
+    -- "chn_in"
+  in
+  (* SEQ-MAC-005: the stuffer's write is the [OUT] group write of an [OUT pins, 1], whatever
+     instruction is presented. No instruction writes at its edge: [tick_en] is 0 (SEQ-MAC-001). *)
+  let own_active =
+    i.stf_we
+    |: (apply_edge &: ~:reserved_total &: dest_is_outsetmov &: pins_or_pindirs dst_field)
+  in
+  let own_group_is_set = (opcode ==:. op_set) &: ~:(i.stf_we) in
   let x_active =
     apply_edge
     &: ~:reserved_total
@@ -511,6 +543,8 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
     (first_edge_eval &: ~:side_width_reserved &: ~:jmp_pin_or_macflag &: (side_width_reg <>:. 0))
     -- "side_active"
   in
+  (* SEQ-MAC-006: the deadline timer's trap loads PC and starts the instruction there afresh. *)
+  let trap_edge = (i.trap &: i.run &: ~:(i.clear) &: ~:(i.srst)) -- "trap_edge" in
   compile
     [ if_
         is_tick_edge
@@ -563,6 +597,8 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
             ]
         ]
         []
+    ; (* Last, so it overrides; SEQ-MAC-001 has [tick_en] = 0 here, so nothing else moves. *)
+      when_ trap_edge [ pc <-- i.trap_pc; delay_ctr <--. 0; fresh <-- vdd ]
     ];
   { O.pc = pc.value
   ; stall
@@ -574,11 +610,18 @@ let create (scope : Scope.t) (i : _ I.t) : _ O.t =
   ; irq_val
   ; maccfg_data
   ; maccfg_we
+  ; chn_out
+  ; chn_out_bit = lsb out_v
+  ; chn_in
+  ; chn_in_pin
   ; own_active
-  ; own_domain = bit dst_field 0
+  ; own_domain = bit dst_field 0 &: ~:(i.stf_we)
   ; own_base = mux2 own_group_is_set set_base out_base
   ; own_width = mux2 own_group_is_set set_width out_width
-  ; own_data = select produced_value 15 0 -- "own_data"
+  ; own_data =
+      (* SEQ-MAC-002, SEQ-MAC-005: group pins 0 and 1 take [chn_out_pins], the rest 0. *)
+      mux2 (i.stf_we |: out_pins_1) (uresize i.chn_out_pins 16) (select produced_value 15 0)
+      -- "own_data"
   ; side_active
   ; side_domain = side_pindirs
   ; side_base
