@@ -441,8 +441,8 @@ Almost all of the repository was written by Claude agents running in GitHub Acti
 wrote `PLAN.md`, the agents' rules (`CLAUDE.md`, `agents/`) and the workflows in `.github/`,
 and made the decisions the specs record as the owner's (issue #9 for the host link, #10 for the
 instruction set, #11 for program memory, #12 for the FIFOs, #13 for the MAC units). On `main`,
-103 of the 114 commits on `main` since 2026-12-13 (first parent, to e850c7e) are by `claude[bot]` (squash merges, one per PR). This
-write-up was also drafted by an agent from the repository's own files. The owner, Eyal Rechef,
+103 of the 114 commits since 2026-12-13 (first parent, to e850c7e) are by `claude[bot]`
+(squash merges, one per PR). This write-up was also drafted by an agent from the repository's own files. The owner, Eyal Rechef,
 read it before submission, in addition to the reviewer agent's review rounds on PR #328.
 
 ### Roles and lanes
