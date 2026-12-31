@@ -70,8 +70,17 @@ let () =
   let uart_tx_circuit =
     Uart_tx.create_exn ~name:Golem.Uart_tx.module_name (Golem.Uart_tx.create scope)
   in
+  (* MAC-CRC-005: the same block at [CRC_W] = 32, which the chip does not use, so test/ can run
+     the Acceptance vectors on a netlist. A scope of its own keeps it apart from the chip's. *)
+  let crc32_scope = Scope.create ~flatten_design:false () in
+  let module Mac = Circuit.With_interface (Golem.Mac.I) (Golem.Mac.O) in
+  let mac_crc32_circuit =
+    Mac.create_exn
+      ~name:(Golem.Mac.module_name ^ "_crc32")
+      (Golem.Mac.create ~crc_w:32 crc32_scope)
+  in
   let buffer = Buffer.create 65536 in
-  let emit circuit =
+  let emit ?(scope = scope) circuit =
     Rtl.output
       ~database:(Scope.circuit_database scope)
       ~output_mode:(To_buffer buffer)
@@ -81,6 +90,7 @@ let () =
   (* The chip top last, so the lint pragma below - scoped to the top module's own text by
      finding it and running to the end of the buffer - covers only the top and not the others'
      own genuinely-unread bits (SEQ-ENC-008's don't-cares among them). *)
+  emit ~scope:crc32_scope mac_crc32_circuit;
   emit uart_tx_circuit;
   emit circuit;
   (* The Tiny Tapeout top has fixed ports, some unused by a given wiring (e.g. [ena]).
