@@ -90,32 +90,30 @@ Re-run `make emet-test` unprefixed; with that green, `make ci` counts as green.
 CI does not hit this: its `sim` job installs apt Icarus and cocotb with no suite on `PATH`,
 and its `formal` job installs the suite with no cocotb.
 
-Waiting for CI after a push is one foreground `gh` call, not a sleep: the shell guard refuses
-`sleep N && …`, and polling `gh pr checks` by hand costs a turn per look. Give the Bash call its
-600000 ms maximum, or it dies at the 120 s default before the bound below ever fires.
+After a push, wait for CI with this loop, in one foreground Bash call with its timeout set to
+600000 (at the 120 s default the call dies before the loop's own bound):
 
 ```
-timeout 540 gh pr checks <n> --watch --interval 20 --fail-fast
+end=$((SECONDS + 560))
+until s=$(gh api "repos/{owner}/{repo}/commits/$(git rev-parse HEAD)/check-runs" --jq '[.check_runs[]
+        | select(.name | IN("docs", "formal", "rtl", "sim")) | "\(.name)=\(.conclusion // .status)"
+        | select(test("skipped|cancelled") | not)] | unique | join(" ")')
+      [[ $s =~ failure|timed_out || $s == "docs=success formal=success rtl=success sim=success" ]] ||
+      ((SECONDS > end)); do sleep 20; done; echo "checks: $s"
 ```
 
-`--watch` blocks with no `sleep` of its own, and `--fail-fast` returns the moment a job goes red
-(exit 1). Exit 124 means only that the bound ran out — `rtl` alone takes four to six minutes
-(runs 51767471824, 51744344551, 51740139634) — so read the jobs before re-issuing, and re-issue
-only while a CI one is still `pending`:
+Judge it by the line it prints, not by its exit status. All four `success` is green; a `failure` or
+`timed_out` is red, and the loop stops at the first one. Anything else means that the bound ran out:
+issue the loop again while a job is `queued` or `in_progress`. If a job is still missing after a full
+loop, no `ci` run started: the PR is a draft, which gets `docs` alone, or it conflicts with `main`
+(`gh pr view <n> --json isDraft,mergeable`).
 
-```
-gh pr checks <n> --json name,bucket --jq '.[] | select(.name != "reviewer")'
-```
-
-Judge that read by the buckets it prints, not by its exit status: it exits 8 while any check is
-pending, the `reviewer` context included. A non-draft PR has `ci`'s three jobs plus `docs`; a
-draft has `docs` alone, the other three skipping drafts. On green, expect exit 124 and not 0:
-`rework.yaml` posts a `pending` / `Review queued` `reviewer` marker seconds after `ci` reports
-success — inside one 20 s poll in run 51769457351 — and once it is there neither
-`--watch` nor `--required` returns until the review round ends (also seen on PR #215). `--watch`
-returns 0 only if it polls in that gap. Ignore the hint `gh pr create` prints about `gh event
-listen`: event subscriptions are not enabled for this account, and the call fails with HTTP 403
-(all measured 2026-12-25).
+Do not wait with `gh pr checks`, with or without `--watch`. Just after a push it can exit 0 or 1 with
+`no checks reported`, because no job has registered yet. After `gh pr ready` it can show the draft's
+skipped jobs in place of the real ones and exit 0 while those still run; on PR #343 it still lists
+`sim` and `formal` as `skipping` after both passed. The loop leaves skipped jobs out and waits until
+all four have registered. Ignore the hint `gh pr create` prints about `gh event listen`: event
+subscriptions are not enabled for this account, and the call fails with HTTP 403.
 
 ## Push before the run's token expires
 
