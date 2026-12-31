@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C, SWD and JTAG program is loaded over the
+"""Whole chip (PLAN.md Focus item 6): each UART, SPI, I2C, SWD, JTAG and VGA program is loaded over the
 host SPI link into `tt_um_rechefe_golem`, run, and checked on the protocol pins against a far end,
 with the data moved through the host FIFO windows. Only the top's ports are used, so this also runs on
 the gate-level netlist (GATES=yes).
@@ -7,6 +7,7 @@ the gate-level netlist (GATES=yes).
 The chip has no tick generator yet: every clock is a tick, so a bit lasts `TICKS_PER_BIT` clocks.
 """
 
+import os
 import random
 
 import cocotb
@@ -14,7 +15,7 @@ import pytest
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge
 
-from asm import i2c, jtag, spi, swd, uart
+from asm import i2c, jtag, spi, swd, uart, vga
 
 CLOCK_NS = 20
 DEPTH = 4  # words per FIFO (fif.md)
@@ -437,3 +438,36 @@ async def test_jtag_loaded_over_host_spi(dut):
     assert await chip.read1(SSTAT) == 0x22  # stalled on the empty TX FIFO
     assert await chip.read1(IRQ) == 0
     await chip.check_no_fifo_errors(0)
+
+
+async def vga_on_chip(dut, visible_lines, band_lines):
+    """Loads the VGA programs, runs them until VSYNC has fallen twice, and returns the monitor."""
+    timing = vga.Timing(v_visible=visible_lines)
+    monitor = vga.Monitor(timing)
+    pins = sum(1 << UO_BITS[vga.COLOUR_BASE - 8 + k] for k in range(6))
+    chip = await start(dut, monitor, vga.PROGRAMS, uio_used=0b111, uo_used=pins)
+    for s, word in vga.tx_words(visible_lines, band_lines).items():
+        await chip.push(s, [word])
+    await chip.write(RUN, 0x0F)
+    await chip.idle(vga.run_cycles(timing))
+    assert await chip.read1(IRQ) == 0
+    await chip.check_no_fifo_errors(0, 1, 2, 3)
+    return monitor
+
+
+@cocotb.test()
+async def test_vga_short_frame_loaded_over_host_spi(dut):
+    """TOP-CLK-002, TOP-PIN-004, TOP-PIN-006, HST-PGM-002, HST-MAP-004, HST-CTL-001, HST-FIO-001,
+    SEQ-EXE-001, SEQ-EXE-003, SEQ-WAI-002, SEQ-IRQ-002, SEQ-JMP-003, SEQ-JMP-004, SEQ-ENC-006,
+    SEQ-FIO-003, SEQ-MOV-003, SEQ-MOV-004, SEQ-OUT-003, SEQ-PIN-012, SEQ-PIN-014.
+
+    VGA timing on the pads, with the visible lines cut from 480 to 8 (two bands of two lines,
+    twice) by the TX words alone. `VGA_FULL=1` runs the 640x480 frame too."""
+    vga.check_picture(await vga_on_chip(dut, 8, 2), 2, "vga_short_frame.png")
+
+
+@cocotb.test(skip=os.environ.get("VGA_FULL") != "1")
+async def test_vga_full_frame_loaded_over_host_spi(dut):
+    """As the short-frame test, all 640x480: about 1.6 million cycles of the whole chip."""
+    monitor = await vga_on_chip(dut, 480, vga.BAND_LINES)
+    vga.check_picture(monitor, vga.BAND_LINES, "vga_frame.png")

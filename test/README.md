@@ -75,3 +75,13 @@ settings and a host model. `asm/test_usb.py` runs them on `seq_model.py` and `ma
 together, and `test_chip_usb.py` on the whole chip over host SPI.
 `test_programs.py` runs the same programs and far ends on the whole chip, loading them and moving
 their data over host SPI; it is part of the default bench (`test.py`'s).
+
+`asm/vga.py` holds the four 640x480 VGA programs and a monitor. The frames the tests rebuild from
+the colour pins are saved as PNGs in `output/`. `asm/test_vga.py` draws a full frame on the model;
+on the whole chip the default bench draws 8 visible lines, and the full frame (a few minutes)
+runs only when asked for:
+
+```
+rm -f results.xml
+VGA_FULL=1 make results.xml COCOTB_TEST_MODULES=test_programs COCOTB_TEST_FILTER=vga_full
+```
