@@ -184,17 +184,25 @@ NRZI is applied after stuffing, so any other order is wrong on the wire.
   which `stf_we` = 1 for `s`, and `chn_out_bit` otherwise.
 - `chn_out_pins[1]` is the complement of `chn_out_pins[0]` where `s` owns the coder,
   `dir<s>` = 0 and `COD_DIFF` = 1, and 0 otherwise.
-- where `dir<s>` = 1 and `s` owns the coder, `chn_in_bit` is the decoded bit (`MAC-COD-002`), and in
-  every other case it is `chn_in_pin`. A sample taken in SE0 (`MAC-CLK-007`) is one of those other
-  cases.
+- `chn_in_bit` is `chn_in_pin` where `dir<s>` = 0, where `s` does not own the coder, and where `s` =
+  `DET_SRC`, `DET_EN` = 1 and the line state is SE0. In every other case it is the decoded bit of
+  `MAC-COD-002`: 1 where `chn_in_pin` = `LV` and 0 where it is not. This holds whether or not an RX
+  chain bit or a received stuffed bit is taken at that edge.
 
 So `dir<s>` = 1 leaves an `OUT pins, 1` with the wire: `chn_out_pins` = `{0, chn_out_bit}`.
 
 **Acceptance**: with each unit owned and not, both `dir` values, both `COD_DIFF` values and both bit
-values, the outputs carry the values named.
+values, the outputs carry the values named. With `s` owning the coder, `dir<s>` = 1 and the line in
+SE0, `chn_in_bit` equals `chn_in_pin` for both values of `chn_in_pin` and of `LV`, at edges with
+`chn_in` = 1 and at edges with `chn_in` = 0, where `DET_EN` = 1 and `DET_SRC` = `s`; with `DET_EN` = 0,
+or with `DET_SRC` naming another sequencer, it is the decoded bit at edges of both kinds.
 
 **Note**: `{0, chn_out_bit}` is exactly what `SEQ-OUT-003` gives a group write of one bit: `W` is
 the bit zero-extended, so group pin 1 takes 0.
+
+**Note**: `ISR` takes `chn_in_bit` only at an edge with `chn_in` = 1 (`SEQ-MAC-003`), so no program sees
+its value at any other. It is stated there all the same, so that the output has one value at every
+edge. In SE0 it is the raw bit that `MAC-CLK-007` gives `ISR`, whether or not a sample is taken.
 
 ### MAC-CHN-003 — Every unit has a bypass
 
