@@ -69,5 +69,9 @@ program.load_bursts(0)                                # [(address, bytes), ...] 
 `asm/uart.py`, `asm/spi.py`, `asm/i2c.py` and `asm/swd.py` hold the UART, SPI, I2C and SWD programs,
 each with its pin assignment, host word format and a far-end model. `asm/bench.py` runs them on
 `seq_model.py`; the far ends see only pad levels, so they do not depend on the model.
+
+`asm/usb.py` holds the USB low-speed device programs (the part with a deadline), the MAC register
+settings and a host model. `asm/test_usb.py` runs them on `seq_model.py` and `mac_model.py`
+together, and `test_chip_usb.py` on the whole chip over host SPI.
 `test_programs.py` runs the same programs and far ends on the whole chip, loading them and moving
 their data over host SPI; it is part of the default bench (`test.py`'s).
