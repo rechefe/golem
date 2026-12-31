@@ -16,7 +16,8 @@ from .usb import ACK, BIT, DATA0, DATA1, NAK, OUT, SETUP, Host
 
 ADDR, ENDP = 0x15, 0x3
 TOKEN = usb.token(OUT, ADDR, ENDP)
-IRQ_DONE, IRQ_BAD = 1 << 2, 1 << 3
+IRQ_DONE, IRQ_BAD, IRQ_LATE = 1 << 2, 1 << 3, 1 << usb.LATE_FLAG
+DEPTH = 4  # words in one FIFO (FIF-MEM-001)
 # (payload, whether its packet has stuffed bits)
 PAYLOADS = [(b"", False), (b"\x01\x02\x03\x04\x05\x06\x07\x08", False),
             (b"\xff\xff\xff\xff", True), (b"\x00\x7e\xfc\x3f", True)]
@@ -70,20 +71,31 @@ class UsbBench(Bench):
         self.tx[1].append(usb.handshake_word(handshake))
         self.cycle_for(200)
 
+    def step(self):
+        full = len(self.rx[0]) >= DEPTH
+        super().step()
+        if full:
+            del self.rx[0][DEPTH:]  # FIF-RXQ-001: a push to a full FIFO is discarded
+
     def _edge(self, clear=0):
         if self.mac_block is None:
             self.mac_block = MacSeqBlock(self.block)
         self.cycles += 1
         return self.mac_block.step(
             clear, [0] * 4 if clear else self.run, None, self.pads,
-            [q[0] if q else 0 for q in self.tx], [int(not q) for q in self.tx], [0] * 4)
+            [q[0] if q else 0 for q in self.tx], [int(not q) for q in self.tx],
+            [int(len(q) >= DEPTH) for q in self.rx])
 
     def transaction(self, data, token=TOKEN):
         """Token and data packet, then long enough for any answer."""
+        self.transaction_start(data, token)
+        self.cycle_for(40 * BIT)
+
+    def transaction_start(self, data, token=TOKEN):
+        """Both packets, up to the end of the second one's EOP."""
         self.far.send(token)
         self.far.send(data)
         self.run_until(lambda: not self.far.busy)
-        self.cycle_for(40 * BIT)
 
     def received(self):
         words, self.rx[0] = self.rx[0], []
@@ -167,3 +179,60 @@ def test_mac_clk_004_host_clock_tolerance(error):
     assert [p for p, _ in host.replies] == [bytes([ACK])]
     check_deadline(host.replies[0][1])
     assert bench.received() == data
+
+
+def unread(bench, payload):
+    """Leaves in RX FIFO 0 the words that make the last push of `payload`'s packet find it
+    full, every autopush before it having fitted."""
+    n = DEPTH - (8 * (len(payload) + 3) + 1) // 32
+    bench.rx[0] = [0] * n
+    return n
+
+
+@pytest.mark.parametrize("payload", [b"", b"\x11\x22", b"\x01\x02\x03\x04\x05\x06\x07\x08"],
+                         ids=["1_word", "2_words", "3_words"])
+def test_seq_fio_002_full_rx_fifo_is_not_acknowledged(payload):
+    """SEQ-FIO-002, SEQ-MAC-006: the last word finds RX FIFO 0 full. No ACK, no word lost, and
+    the next packet is acknowledged."""
+    host = Host()
+    bench = UsbBench(host)
+    stale = unread(bench, payload)
+    data = usb.data_packet(DATA0, payload)
+    bench.transaction(data)
+    assert host.replies == [], "a packet that is not stored was answered"
+    assert bench.irq_flags & (IRQ_DONE | IRQ_BAD | IRQ_LATE) == IRQ_LATE
+    assert len(bench.rx[0]) == DEPTH and bench.stalls[0] & 8  # SEQ-EXE-004: stall[3]
+    del bench.rx[0][:stale]  # the host of the chip catches up
+    bench.cycle_for(40 * BIT)
+    assert host.replies == [], "answered after the deadline"
+    assert bench.received() == data
+    bench.transaction(data)
+    assert [p for p, _ in host.replies] == [bytes([ACK])]
+    check_deadline(host.replies[0][1])
+    assert bench.received() == data
+    assert bench.irq_flags & IRQ_DONE
+
+
+def test_seq_mac_006_a_late_drain_is_not_acknowledged_late():
+    """SEQ-MAC-006, MAC-TMR-001, MAC-TMR-006: whenever the host of the chip makes room, the
+    answer is an ACK inside USB's window or none, and the next packet is acknowledged."""
+    payload = b"\x11\x22"
+    data = usb.data_packet(DATA0, payload)
+    outcomes = []
+    for delay in range(0, 8 * BIT, 4):
+        host = Host()
+        bench = UsbBench(host)
+        stale = unread(bench, payload)
+        bench.transaction_start(data)
+        bench.cycle_for(delay)
+        del bench.rx[0][:stale]
+        bench.cycle_for(40 * BIT)
+        for _, turnaround in host.replies:
+            check_deadline(turnaround)
+        outcomes.append([p for p, _ in host.replies])
+        assert bench.received() == data
+        bench.transaction(data)
+        assert [p for p, _ in host.replies[len(outcomes[-1]):]] == [bytes([ACK])], delay
+    acked = outcomes.count([bytes([ACK])])
+    assert outcomes == [[bytes([ACK])]] * acked + [[]] * (len(outcomes) - acked)
+    assert 0 < acked < len(outcomes)

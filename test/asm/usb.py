@@ -55,8 +55,9 @@ pid:
 data:
     in pins, 1 [6]
     jmp !macflag 5, data
-    push noblock
     jmp !macflag 0, bad     ; CRCOK0
+    irq set 4               ; sequencer 1 starts its deadline
+    push block              ; on a full RX FIFO, wait: the word is not dropped
     set maccfg, 0
     irq set 0
     wait 0, irq 0           ; the transmitter is done with the line and the units
@@ -72,8 +73,12 @@ TX = assemble("""
     pull block              ; the handshake
     mov y, osr
 top:
-    wait 1, irq 0
-    set maccfg, 22
+    wait 1, irq 4           ; a data packet with a good CRC16
+    irq clear 4
+    set maccfg, 16          ; reset alone: starts the deadline, claims nothing
+    wait 1, irq 0           ; the whole packet is in the RX FIFO
+    set maccfg, 0           ; stops the deadline
+    set maccfg, 6           ; a new owner finds clean units (MAC-CLM-005)
     mov osr, y
     pull noblock            ; a new handshake, if the host queued one
     mov y, osr
@@ -88,18 +93,26 @@ bit:
     set pindirs, 0
     set maccfg, 0
     irq set 2
+done:
     irq clear 0
     jmp top
+late:                       ; the deadline passed: take the hand-over, answer nothing
+    wait 1, irq 0
+    jmp done
 """, **_PINS)
 
 PROGRAMS = {0: RX, 1: TX}
+
+# Sequencer 1's deadline, in cycles from `set maccfg, 16`, and the IRQ flag its trap raises.
+LATE_CYCLES, LATE_FLAG = 2 * 32, 5
 
 # `(address, bytes)` bursts of MAC-MAP-001; 0x50 is MSEL.
 MAC_CONFIG = (
     (0x50, (0, 0, 4, 0, 0x80, 7)),                      # seq 0: TDIV 4, resync on D+, BT
     (0x5A, (0x01, 0x01, 0xA0, 0xFF, 0xFF, 0x01, 0xB0)),  # CRC-16/USB, reflected
     (0x67, (6, 0x01, 1 << 4 | 0, 0x80, 8, 0)),          # STF_LEN, COD_DIFF, pins, EOP_LEN, CRC_SEL
-    (0x50, (1, 0, 4, 0, 0x00, 7)),                      # seq 1: TDIV 4, BT
+    (0x50, (1, 0, 4, 0, 0x00, 7,                        # seq 1: TDIV 4, BT,
+            LATE_CYCLES, 0, 0, LATE_FLAG << 5 | TX.labels["late"])),  # TMR_LOAD, TMR_IRQ/TRAP
 )
 
 
