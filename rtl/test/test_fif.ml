@@ -466,7 +466,14 @@ module With_seq = struct
       ; s.cfg_wdata_s2; s.cfg_wdata_s3; s.tx_data_s1; s.tx_data_s2; s.tx_data_s3
       ; s.tx_empty_s1; s.tx_empty_s2; s.tx_empty_s3; s.rx_full_s1; s.rx_full_s2
       ; s.rx_full_s3; s.prot_in; s.irq_host_clr; s.mac_flags; s.mac_crc; s.pin_cfg_we
-      ; s.pin_cfg_wdata
+      ; s.pin_cfg_wdata; s.irq_set
+      (* SEQ-MAC-001: all zero is within its bounds; no [OUT pins, 1] or [IN pins, 1] here. *)
+      ; s.claim_ref_s0; s.claim_ref_s1; s.claim_ref_s2; s.claim_ref_s3
+      ; s.chn_out_pins_s0; s.chn_out_pins_s1; s.chn_out_pins_s2; s.chn_out_pins_s3
+      ; s.stf_we_s0; s.stf_we_s1; s.stf_we_s2; s.stf_we_s3
+      ; s.chn_in_bit_s0; s.chn_in_bit_s1; s.chn_in_bit_s2; s.chn_in_bit_s3
+      ; s.trap_s0; s.trap_s1; s.trap_s2; s.trap_s3
+      ; s.trap_pc_s0; s.trap_pc_s1; s.trap_pc_s2; s.trap_pc_s3
       ]
       ~f:(fun w -> w <== zero (width w));
     f.clock <== i.clock;
@@ -723,7 +730,14 @@ module Chip = struct
     List.iter
       [ s.cfg_we_s0; s.cfg_we_s1; s.cfg_we_s2; s.cfg_we_s3; s.cfg_wdata_s0; s.cfg_wdata_s1
       ; s.cfg_wdata_s2; s.cfg_wdata_s3; s.prot_in; s.mac_flags; s.mac_crc; s.pin_cfg_we
-      ; s.pin_cfg_wdata
+      ; s.pin_cfg_wdata; s.irq_set
+      (* SEQ-MAC-001: all zero is within its bounds; no [OUT pins, 1] or [IN pins, 1] here. *)
+      ; s.claim_ref_s0; s.claim_ref_s1; s.claim_ref_s2; s.claim_ref_s3
+      ; s.chn_out_pins_s0; s.chn_out_pins_s1; s.chn_out_pins_s2; s.chn_out_pins_s3
+      ; s.stf_we_s0; s.stf_we_s1; s.stf_we_s2; s.stf_we_s3
+      ; s.chn_in_bit_s0; s.chn_in_bit_s1; s.chn_in_bit_s2; s.chn_in_bit_s3
+      ; s.trap_s0; s.trap_s1; s.trap_s2; s.trap_s3
+      ; s.trap_pc_s0; s.trap_pc_s1; s.trap_pc_s2; s.trap_pc_s3
       ]
       ~f:zero_fill;
     p.clock <== i.clock;
