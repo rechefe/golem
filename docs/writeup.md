@@ -46,8 +46,9 @@ checked against an independent far-end model on the pins. The tests use only the
 ports, so they also run on the gate-level netlist (`GATES=yes`).
 
 The `gds` workflow (`.github/workflows/gds.yaml`) hardens the design, runs the Tiny Tapeout
-precheck and runs the whole-chip bench (`test.py`, `test_programs.py` and `test_top.py`) on the
-gate-level netlist. Only the whole-chip bench runs on the netlist: the block-level benches
+precheck and runs the whole-chip bench (`test.py`, `test_programs.py`, `test_top.py` and
+`test_chip_mac.py`, whose one test is skipped until the MAC ports are wired) on the gate-level
+netlist. Only the whole-chip bench runs on the netlist: the block-level benches
 (`Makefile.seq`, `.pmm`, `.hst`, `.fif`, `.uart_tx` and the others) run on RTL only, also
 inside that job. On 8x4 at 48 MHz, `main`'s nightly gds run 52718703808 on 129b986, which
 includes the SWD programs (#327), passed GDS, gate level and precheck on 2026-12-30, so the SWD
@@ -343,10 +344,10 @@ Counts, taken from this branch on 2026-12-31 (its `spec/`, `rtl/`, `test/` and `
 |------|-------|-------------|
 | Requirements | 231 IDs, 1 withdrawn: `TOP` 27, `SEQ` 77, `HST` 31, `PMM` 12, `FIF` 24, `MAC` 51, `UTX` 9 | `### <ID>` headings in `spec/*.md` |
 | Live requirements cited by at least one check | 180 of 230 | IDs found in `test/` and `formal/` `.py`, `.v` and `.sby` files, `_` read as `-`, after removing comments (`#`, `//`, `/* */`); a mention in a comment is not a citation, one in a docstring or string is |
-| Not cited | 48 `MAC-*` (block not wired), `PMM-PAR-005`, `TOP-CLK-002` | the difference of the two lists. The `SEQ-MAC-*` IDs and `MAC-RST-002`, `MAC-CLM-003` and `-004` are cited by checks that run only on a netlist with the MAC ports (`test/mac_ports.py`, #300), so they do not run on this build |
+| Not cited | 48 `MAC-*` (block not wired), `PMM-PAR-005`, `TOP-CLK-002` | the difference of the two lists. The `SEQ-MAC-*` IDs are checked on the Python reference model only (`test/test_seq_model.py`); their RTL and formal checks, and those of `MAC-RST-002`, `MAC-CLM-003` and `-004`, run only on a netlist with the MAC ports (`test/mac_ports.py`, #300), so they do not run on this build |
 | SymbiYosys jobs | 6: `seq`, `seq_ref`, `hst`, `fif`, `top`, `uart_tx` | `formal/*.sby`, all run by `make formal` |
-| Formal assertions / covers | 183 / 150 (`seq` 95/67, `seq_ref` 35/19, `fif` 21/27, `hst` 19/29, `uart_tx` 7/4, `top` 6/4) | non-comment lines with `assert (` / `cover (` in `formal/*_props.v`; a line inside a loop over the sequencers counts once |
-| cocotb tests | 115 in 11 modules | `@cocotb.test` decorator lines in `test/*.py` (a mention in a docstring is not counted) |
+| Formal assertions / covers | 183 / 150 (`seq` 95/67, `seq_ref` 35/19, `fif` 21/27, `hst` 19/29, `uart_tx` 7/4, `top` 6/4) | non-comment lines with `assert (` / `cover (` in `formal/*_props.v`; a line inside a loop over the sequencers counts once. The `seq` and `seq_ref` counts include lines under `GOLEM_SEQ_MAC`, which are off on this build |
+| cocotb tests | 115 in 11 modules, 5 of them skipped on this build (4 in `test_seq_rtl.py`, 1 in `test_chip_mac.py`, all waiting for the MAC ports) | `@cocotb.test` decorator lines in `test/*.py` (a mention in a docstring is not counted) |
 | pytest tests | 113 reference model, 43 assembler and programs, 105 emet compiler | `def test_` functions in `test/test_seq_model.py`, `test/asm/test_*.py` and `formal/emet/test/`, before parametrisation |
 | Hardcaml expect tests (designer's) | 102 | `let%expect_test` in `rtl/test/*.ml` |
 
@@ -422,7 +423,8 @@ RTL changes.
 `SCK` (4 clocks per level), loads each program, connects a far-end model with pull-ups on released
 `uio` pins, and fails if a program drives a pad it does not own. `test/test_top.py` checks the
 `TOP-*` requirements the same way and `test/test.py` checks reset values under random inputs.
-These are the default bench (`test/Makefile`), run on RTL for every PR and on the gate-level
+`test/test_chip_mac.py` (#300) is also in this bench; its one test is skipped until the MAC
+ports are wired. These are the default bench (`test/Makefile`), run on RTL for every PR and on the gate-level
 netlist (`GATES=yes`, IHP CMOS5L cell models) by the `gds` workflow on `main`.
 
 ### CI gates
@@ -556,12 +558,13 @@ run hardened #330's configuration (wire RC values and a repair step after global
 `src/config.json` only), which is now on `main` as 9d5dddf. Its placement utilisation is 46.4%,
 and the flow still reports max-slew violations at the slow corner, as warnings. Its gate-level
 tests and precheck passed. Before #330, run 52604828586 met setup at typical and fast and
-missed it at the slow corner: the designer's reading of that run's STA reports (#330) gives a
-worst setup slack of -8.07 ns there, on reg-to-reg paths from the sequencer PCs through the
-program-memory read mux, against +2.91 ns at typical and +9.03 ns at fast. Earlier, a 40 MHz
+missed it at the slow corner: `spec/top.md` (`TOP-CLK-002`, from that run's STA reports) gives
+a worst setup slack of -8.07 ns there, against +2.91 ns at typical and +9.03 ns at fast, and
+the discussion on #329 traces the failing paths: reg-to-reg, from the sequencer PCs through
+the program-memory read mux. Earlier, a 40 MHz
 experiment (run 52368009639) also missed setup at the slow corner, and on the 6x4 die the chip
-missed setup at typical and slow and the job failed (run 52267922940), which is why the die
-moved to 8x4 (#307).
+missed setup at typical and slow and the job failed (run 52267922940). The competition
+requires 8x4; this failure is why the change was made then (#307).
 
 ## 9. Repository map
 
