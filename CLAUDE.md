@@ -72,14 +72,14 @@ python3 -m pip install pytest==8.4.2    # once per container, for the pytest tar
 
 That is every target of `make ci` (the `ci:` line of the `Makefile`; if it gains one, add it here),
 so `ci-exit 0` is a green `make ci`. Do not run `make ci` itself: it runs `sim` and `formal` one
-after the other, which took 39 to 56 minutes on CI's runners on 2027-01-01, most of a run's hour.
+after the other, 32 to 56 minutes on CI's runners (measured 2027-01-01), most of a run's hour.
 
 It needs `run_in_background` because a foreground call is killed at its 600000 ms maximum. Side by
-side the two take as long as `sim` alone, WALL (most of it `sim`; #370 is to shorten it), so start
-it as soon as the change is complete, after a `git fetch origin main` and a merge if `main` has
-moved. For `sim` and `formal` alone, run it without its first `make` line. Do not
-edit the working tree while it runs: each target reads the files only when its turn comes. Wait in
-the foreground, with this call's timeout set to 600000, and repeat the wait until the output ends
+side the two took 42 minutes in a 4-core container on 2027-01-01, all of it `sim` (`formal` took 22;
+#370 is to shorten `sim`). So start it as soon as the change is complete, after `git fetch origin
+main` and a merge if `main` has moved, and run nothing heavy beside it. For `sim` and `formal`
+alone, put `true` in place of its first `make` command. Do not edit the working tree while it runs:
+each target reads the files only when its turn comes. Wait in the foreground, with this call's timeout set to 600000, and repeat the wait until the output ends
 in a `ci-exit` line; until then you do not know whether it passed. A red target's output is in
 `/tmp/ci.log`, `/tmp/sim.log` or `/tmp/formal.log`:
 
@@ -90,7 +90,7 @@ timeout 590 bash -c 'until grep -q "^ci-exit" /tmp/ci.log; do sleep 5; done'; ta
 Only `sim` takes the `/usr/bin` prefix: apt Icarus 12.0 rejects the emet monitors' labelled
 assertions, so `emet-test` fails under it on an unmodified tree and needs the suite's Icarus.
 
-CI does not hit this: its `sim` job installs apt Icarus and cocotb with no suite on `PATH`,
+CI has no such conflict: its `sim` job installs apt Icarus and cocotb with no suite on `PATH`,
 and its `formal` job installs the suite with no cocotb.
 
 After a push, wait for CI with this loop, in one foreground Bash call with its timeout set to
