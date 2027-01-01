@@ -23,6 +23,9 @@ J, K, SE0 = DM, DP, 0  # low speed: J is D- high (MAC-COD-001's IDLE = 0)
 SYNC, OUT, DATA0, DATA1, SETUP, ACK, NAK = 0x80, 0xE1, 0xC3, 0x4B, 0x2D, 0xD2, 0x5A
 BIT = 32  # cycles per bit at 48 MHz
 MAX_PAYLOAD = 8
+# Bits in an autopushed word. No packet's last CRC16 bit is a multiple of 31, so a full RX FIFO
+# never delays that sample: taken late it could still match, and the ACK would be late too.
+RX_BITS = 31
 
 # `maccfg` is {reset, crc_en, stuff_en, coder_en, dir} (MAC-CFG-001): 23 arms the receiver,
 # 15 adds CRC to it, 22 claims the transmitter, 0 releases (MAC-CLM-*).
@@ -67,7 +70,7 @@ bad:
 skip:
     wait 1, macflag 5
     jmp arm
-""", AUTOPUSH=1, PUSH_THRESH=32, **_PINS)
+""", AUTOPUSH=1, PUSH_THRESH=RX_BITS, **_PINS)
 
 TX = assemble("""
     pull block              ; the handshake
@@ -148,13 +151,14 @@ def handshake_word(pid):
 
 
 def unpack(words):
-    """The data packet in RX FIFO 0's words. All but the last are autopushed and full; the last
-    holds the tail at its top, followed by the one SE0 sample. CRC16 gives the length."""
-    head = [(w >> i) & 1 for w in words[:-1] for i in range(32)]
+    """The data packet in RX FIFO 0's words. All but the last are autopushed, `RX_BITS` bits at
+    the top; the last holds the tail at its top, followed by the one SE0 sample. CRC16 gives the
+    length."""
+    head = [(w >> i) & 1 for w in words[:-1] for i in range(32 - RX_BITS, 32)]
     last = [(words[-1] >> i) & 1 for i in range(32)]
     for n in range(MAX_PAYLOAD + 1):
         tail = 8 * (n + 3) + 1 - len(head)  # PID, payload, CRC16, SE0
-        if not 0 < tail <= 32:
+        if not 0 < tail <= RX_BITS:
             continue
         bits = head + last[32 - tail:-1]
         packet = bytes(sum(b << i for i, b in enumerate(bits[k:k + 8])) for k in range(0, len(bits), 8))

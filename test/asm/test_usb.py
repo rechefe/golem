@@ -184,7 +184,7 @@ def test_mac_clk_004_host_clock_tolerance(error):
 def unread(bench, payload):
     """Leaves in RX FIFO 0 the words that make the last push of `payload`'s packet find it
     full, every autopush before it having fitted."""
-    n = DEPTH - (8 * (len(payload) + 3) + 1) // 32
+    n = DEPTH - (8 * (len(payload) + 3) + 1) // usb.RX_BITS
     bench.rx[0] = [0] * n
     return n
 
@@ -236,3 +236,25 @@ def test_seq_mac_006_a_late_drain_is_not_acknowledged_late():
     acked = outcomes.count([bytes([ACK])])
     assert outcomes == [[bytes([ACK])]] * acked + [[]] * (len(outcomes) - acked)
     assert 0 < acked < len(outcomes)
+
+
+@pytest.mark.parametrize("length", [1, 5])
+def test_seq_reg_006_full_rx_fifo_at_the_last_autopush(length):
+    """SEQ-REG-006: RX FIFO 0 is already full at an autopush near the end of the packet. No
+    ACK, however late the host of the chip drains it. The packets end on J, the level the idle
+    line gives a late sample."""
+    data = next(d for k in range(256) for d in [usb.data_packet(DATA0, bytes([k] * length))]
+                if usb.line_bits(d)[-4] == usb.J)
+    host = Host()
+    bench = UsbBench(host)
+    bench.rx[0] = [0] * DEPTH
+    bench.transaction_start(data)
+    bench.cycle_for(30 * BIT)
+    assert bench.stalls[0] & 8
+    bench.rx[0] = []
+    bench.cycle_for(40 * BIT)
+    assert host.replies == []
+    bench.rx[0] = []
+    bench.transaction(data)
+    assert [p for p, _ in host.replies] == [bytes([ACK])]
+    assert bench.received() == data
