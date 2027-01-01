@@ -42,8 +42,14 @@
   "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.5,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
+  "//": "The post-GRT one covers the final re-route: 0.05 left a path at -0.004 ns (issue 365).",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
-  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
+  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1,
+
+  "//": "Global routing derates capacity by 30% by default. With the MAC that left about 1200",
+  "//": "overflows (GRT-0115), and the re-route after timing repair detoured repaired nets: max cap",
+  "//": "and slew violations, and setup missed at the slow corner (TOP-CLK-002).",
+  "GRT_ADJUSTMENT": 0.1,
 
   "//": "Runtime: a gds job is cancelled at 6 hours. LibreLane 3.1.0.dev3 passes `-threads None`",
   "//": "when this is unset, and OpenROAD then routes on one thread. CI's runners have 4.",
