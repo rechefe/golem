@@ -5,10 +5,11 @@ On chip: framing (SOP, EOP, SYNC), NRZI and bit stuffing (MAC-COD-*, MAC-STF-*, 
 address filter and CRC5 by exact match of the token, CRC16 of the data packet (MAC-CRC-*, MAC-FLG-001)
 and the handshake. Buffering and enumeration stay with the host of the chip.
 
-Sequencer 0 receives `token, DATAx`. On a good CRC16 it raises IRQ flag 4, stores the last word
-and hands over on flag 0; sequencer 1 transmits the handshake, raises flag 2 and clears flag 0
-(SEQ-IRQ-*). A data packet with a bad CRC16 raises flag 3 and gets no answer. D+ is `uio[0]`, D-
-is `uio[1]`; 48 MHz, 4 cycles per tick, 8 ticks per bit (MAC-CLK-001).
+Sequencer 0 receives `token, DATAx`. On a good CRC16 it raises IRQ flag 4, stores the last word and
+hands over on flag 0; sequencer 1 transmits the handshake, raises flag 2 and clears flag 0
+(SEQ-IRQ-*). A data packet with a bad CRC16 raises flag 3 and gets no answer; its last word is not
+pushed, so only its autopushed words are in RX FIFO 0, for the host of the chip to discard. D+ is
+`uio[0]`, D- is `uio[1]`; 48 MHz, 4 cycles per tick, 8 ticks per bit (MAC-CLK-001).
 
 Host of the chip: first TX word of sequencer 0 is `token_word(...)`, of sequencer 1
 `handshake_word(ACK)`; a later TX word of sequencer 1 (say NAK) replaces the handshake. The
