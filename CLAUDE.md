@@ -64,28 +64,31 @@ the compile command instead of erroring):
 ```
 sudo apt-get install -y iverilog        # once per container
 python3 -m pip install pytest==8.4.2    # once per container, for the pytest targets
-# the next line alone in one Bash call, with run_in_background: true
-{ PATH=/usr/bin:$PATH make ci; echo "ci-exit $?"; } > /tmp/ci.log 2>&1
-                                        # make sim alone takes the same PATH; /usr/bin holds no
-                                        # Yosys, so formal still finds the suite's
-make emet-test                          # again, unprefixed, if make ci stopped there
+# the next command alone in one Bash call, with run_in_background: true
+{ opam exec -- make rtl unit check-generated emet check-emet-generated seq-model-test emet-test && {
+    PATH=/usr/bin:$PATH make sim > /tmp/sim.log 2>&1 & make formal > /tmp/formal.log 2>&1; f=$?
+    wait $!; s=$?; echo "sim $s, formal $f"; [ $s$f = 00 ]; }; echo "ci-exit $?"; } > /tmp/ci.log 2>&1
 ```
 
-`make ci` needs `run_in_background` because it outlasts any foreground Bash call: `sim` and `formal`
-run one after the other and take 13 to 18 minutes together on CI's runners (measured 2026-12-30),
-while the call is killed at its 600000 ms maximum. Start `make formal sim` the same way. Do not
+That is every target of `make ci` (the `ci:` line of the `Makefile`; if it gains one, add it here),
+so `ci-exit 0` is a green `make ci`. Do not run `make ci` itself: it runs `sim` and `formal` one
+after the other, which took 39 to 56 minutes on CI's runners on 2027-01-01, most of a run's hour.
+
+It needs `run_in_background` because a foreground call is killed at its 600000 ms maximum. Side by
+side the two take as long as `sim` alone, WALL (most of it `sim`; #370 is to shorten it), so start
+it as soon as the change is complete, after a `git fetch origin main` and a merge if `main` has
+moved. For `sim` and `formal` alone, run it without its first `make` line. Do not
 edit the working tree while it runs: each target reads the files only when its turn comes. Wait in
 the foreground, with this call's timeout set to 600000, and repeat the wait until the output ends
-in a `ci-exit` line; until then you do not know whether it passed:
+in a `ci-exit` line; until then you do not know whether it passed. A red target's output is in
+`/tmp/ci.log`, `/tmp/sim.log` or `/tmp/formal.log`:
 
 ```
 timeout 590 bash -c 'until grep -q "^ci-exit" /tmp/ci.log; do sleep 5; done'; tail -n 20 /tmp/ci.log
 ```
 
-The prefixed `make ci` runs every target and then fails at its last one, `emet-test`, on an
-unmodified tree: apt Icarus 12.0 rejects the emet monitors' labelled assertions (measured
-2026-12-24: 3 of the suite's 107 tests fail under it, all pass under the suite's Icarus).
-Re-run `make emet-test` unprefixed; with that green, `make ci` counts as green.
+Only `sim` takes the `/usr/bin` prefix: apt Icarus 12.0 rejects the emet monitors' labelled
+assertions, so `emet-test` fails under it on an unmodified tree and needs the suite's Icarus.
 
 CI does not hit this: its `sim` job installs apt Icarus and cocotb with no suite on `PATH`,
 and its `formal` job installs the suite with no cocotb.
