@@ -24,8 +24,8 @@ RESULTS = "test/mutation_results.json"
 EMET_MATRIX = "formal/emet/generated/traceability.md"
 NOT_SOURCES = {"test/traceability.py", "test/test_traceability.py"}
 SUFFIXES = {".py", ".v", ".vh", ".sv", ".sby"}
-# Tests of these files run against the reference model, not the RTL.
-MODEL_ONLY = re.compile(r"test/(test_seq_model\.py|asm/)")
+# The reference model, its tests and the programs that run on it: no RTL in the citation.
+MODEL_ONLY = re.compile(r"test/((test_)?seq_model\.py|asm/)")
 
 HEADING = re.compile(r"^#{2,6} ([A-Z]{2,4}-[A-Z]{2,4}-\d{3})\b(.*)$")
 CITATION = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,4}-[A-Z]{2,4})-(\d{3})(?!\d)")
@@ -34,7 +34,8 @@ GAP = r"(?:[ \t`]|\n[ \t]*(?:#|//)?)*"
 LABEL = re.compile(
     r"(?<![A-Za-z0-9_])(([A-Z]{2,4})_([A-Z]{2,4})_(\d{3})\w*)\s*:\s*(?:assert|assume)\b")
 MACRO = re.compile(r"`REQ\(\s*(([A-Z]{2,4})_([A-Z]{2,4})_(\d{3})\w*)")
-NAME_ID = re.compile(r"(?<![a-z])([a-z]{2,4})_([a-z]{2,4})_(\d{3})(?!\d)")
+NAME_ID = re.compile(r"(?<![a-z])(?:([a-z]{2,4})_)?([a-z]{2,4})_(\d{3})(?!\d)")
+NAME_MORE = re.compile(r"_(?:(?:and|to|through)_)?(\d{3})(?!\d)")
 
 
 def requirements():
@@ -84,6 +85,30 @@ def expand(text, ids):
             end = step.end()
 
 
+def name_ids(name, ids):
+    """IDs a function name cites, in order.
+
+    After the first, the block may be dropped (`fif_txq_002_sta_003`), or the group too
+    (`seq_rst_001_002`, `seq_in_001_and_002`). A `to` or `through` range gives its two ends
+    only: the docstring lists what lies between, and may leave some out.
+    """
+    blocks = {i.split("-")[0].lower() for i in ids}
+    block = None
+    for match in NAME_ID.finditer(name):
+        if match[1] in blocks:
+            block = match[1]
+        if not block:
+            continue
+        numbers, end = [match[3]], match.end()
+        while step := NAME_MORE.match(name, end):
+            numbers.append(step[1])
+            end = step.end()
+        for number in numbers:
+            requirement = f"{block}-{match[2]}-{number}".upper()
+            if requirement in ids:
+                yield requirement
+
+
 def units(text):
     """[(first line, last line, name)] of the test and check functions of a Python file."""
     lines = text.splitlines()
@@ -131,10 +156,8 @@ def collect(ids):
             else:
                 mentions.setdefault(requirement, set()).add(file)
         for _, _, name in spans:
-            for match in NAME_ID.finditer(name):
-                requirement = f"{match[1]}-{match[2]}-{match[3]}".upper()
-                if requirement in ids:
-                    check(requirement, file, name)
+            for requirement in name_ids(name, ids):
+                check(requirement, file, name)
         if file.endswith((".v", ".sv")):
             code = re.sub(r"//[^\n]*", "", text)
             for match in [*LABEL.finditer(code), *MACRO.finditer(code)]:
@@ -172,7 +195,8 @@ def render():
     withdrawn = [i for i, (_, gone) in ids.items() if gone]
     unchecked = [i for i in live if i not in checks and i not in mentions]
     mentioned = [i for i in live if i not in checks and i in mentions]
-    model_only = [i for i in live if i in checks and all(map(MODEL_ONLY.match, checks[i]))]
+    model_only = [i for i in live
+                  if i in checks and all(map(MODEL_ONLY.match, [*checks[i], *mentions.get(i, ())]))]
     undefined = sorted((set(checks) | set(mentions)) - set(ids))
 
     rows = []
@@ -181,6 +205,9 @@ def render():
             cited = "withdrawn"
         elif requirement in checks:
             cited = cell(checks[requirement])
+            others = mentions.get(requirement, set()) - set(checks[requirement])
+            if others:
+                cited += "; also cited in " + ", ".join(sorted(others))
         elif requirement in mentions:
             cited = "no property or test; cited in " + ", ".join(sorted(mentions[requirement]))
         else:
@@ -214,7 +241,7 @@ def render():
         "",
         "## Live requirements checked only against the reference model",
         "",
-        "Every property or test citing these is in `test/test_seq_model.py` or `test/asm/`.",
+        "Every citation of these is in `test/seq_model.py`, `test/test_seq_model.py` or `test/asm/`.",
         "",
         *bullets(model_only),
         "",

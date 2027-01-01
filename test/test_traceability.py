@@ -30,6 +30,38 @@ def test_shorthand(text, numbers):
     assert [i for _, i in traceability.expand(text, IDS)] == [f"AB-CD-{n:03d}" for n in numbers]
 
 
+@pytest.mark.parametrize("name, cited", [
+    ("test_ab_cd_001", "CD-001"),
+    ("test_ab_cd_001_ab_cd_002", "CD-001 CD-002"),
+    ("test_ab_cd_001_cd_002_ef_003_x", "CD-001 CD-002 EF-003"),
+    ("test_ab_cd_001_002_003", "CD-001 CD-002 CD-003"),
+    ("test_ab_cd_001_and_002_and_003", "CD-001 CD-002 CD-003"),
+    ("test_ab_cd_001_through_004", "CD-001 CD-004"),
+    ("test_ab_cd_001_to_007_reset", "CD-001 CD-007"),
+    ("test_ab_cd_004_behaves_as_cd_002_and_003", "CD-004 CD-002 CD-003"),
+    ("test_ab_cd_003_and_ab_ef_001", "CD-003 EF-001"),
+    ("test_cd_001_without_a_block", ""),
+    ("test_ab_cd_001_at_100_mhz_flag_7", "CD-001"),
+])
+def test_names(name, cited):
+    ids = IDS | {"AB-EF-001", "AB-EF-003"}
+    assert list(traceability.name_ids(name, ids)) == [f"AB-{i}" for i in cited.split()]
+
+
+def test_rows_list_every_citing_file_and_model_only_counts_them(monkeypatch):
+    ids = {f"AB-CD-{n:03d}": ("spec/ab.md", False) for n in (1, 2)}
+    checks = {i: {"test/test_seq_model.py": {"t"}} for i in ids}
+    mentions = {"AB-CD-001": {"formal/a.v", "test/test_seq_model.py"},
+                "AB-CD-002": {"test/seq_model.py"}}
+    monkeypatch.setattr(traceability, "requirements", lambda: ids)
+    monkeypatch.setattr(traceability, "collect", lambda _: (checks, mentions))
+    monkeypatch.setattr(traceability, "RESULTS", "test/no_such_results.json")
+    text = traceability.render()
+    assert "test/test_seq_model.py: `t`; also cited in formal/a.v | not measured |" in text
+    model_only = text.split("only against the reference model")[1].split("## Withdrawn")[0]
+    assert "- AB-CD-002" in model_only and "- AB-CD-001" not in model_only
+
+
 def test_units_take_the_comment_above_and_skip_helpers():
     text = "x = 1\n\n# AB-CD-001\n@cocotb.test()\nasync def a(dut):\n    pass\n\ndef helper():\n    pass\n"
     assert traceability.units(text) == [(3, 6, "a")]
