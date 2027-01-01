@@ -5,14 +5,29 @@ On chip: framing (SOP, EOP, SYNC), NRZI and bit stuffing (MAC-COD-*, MAC-STF-*, 
 address filter and CRC5 by exact match of the token, CRC16 of the data packet (MAC-CRC-*, MAC-FLG-001)
 and the handshake. Buffering and enumeration stay with the host of the chip.
 
-Sequencer 0 receives `token, DATAx` and hands over on IRQ flag 0; sequencer 1 transmits the
-handshake and clears the flag (SEQ-IRQ-*). Sequencer 1 then raises flag 2; a data packet with a
-bad CRC16 raises flag 3 and gets no answer. D+ is `uio[0]`, D- is `uio[1]`; 48 MHz, 4 cycles per
-tick, 8 ticks per bit (MAC-CLK-001).
+Sequencer 0 receives `token, DATAx`. On a good CRC16 it raises IRQ flag 4, stores the last word
+and hands over on flag 0; sequencer 1 transmits the handshake, raises flag 2 and clears flag 0
+(SEQ-IRQ-*). A data packet with a bad CRC16 raises flag 3 and gets no answer. D+ is `uio[0]`, D-
+is `uio[1]`; 48 MHz, 4 cycles per tick, 8 ticks per bit (MAC-CLK-001).
 
 Host of the chip: first TX word of sequencer 0 is `token_word(...)`, of sequencer 1
 `handshake_word(ACK)`; a later TX word of sequencer 1 (say NAK) replaces the handshake. The
 received data packet, PID and CRC16 included, is read from RX FIFO 0 (`unpack`).
+
+RX FIFO 0: empty it before the next data packet, which takes up to 3 of its 4 words
+(FIF-MEM-001). An unread word can cost that packet its handshake; the USB host then resends:
+- Full at the last word: sequencer 0 waits (SEQ-FIO-002) instead of dropping it. If the wait
+  outlasts sequencer 1's deadline (`LATE_CYCLES`, MAC-TMR-001), there is no handshake and flag 5
+  is raised. Once drained the packet reads whole; discard it, as the resend brings it again.
+- Full at an autopush: the receiver stalls and loses bits (SEQ-REG-006), which ends as a bad
+  CRC16, flag 3, once drained.
+
+Not checked: the data PID, so a packet with a corrupted PID and a good CRC16 is ACKed. CRC16
+does not cover the PID, and sequencer 0's 32 words are all used (SEQ-JMP-001): there is no room
+to compare it with DATA0 and DATA1. Starting the CRC before the PID with an adjusted `CRC_INIT`
+would cost no word, but a CRC unit has one `CRC_INIT` and one `CRC_RES` (MAC-CRC-002,
+MAC-CRC-004), so it would accept only one of DATA0 and DATA1. The host of the chip sees the PID
+in RX FIFO 0 only after the ACK has gone, too late for a resend.
 """
 
 from asm.assembler import assemble
