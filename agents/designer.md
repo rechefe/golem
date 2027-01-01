@@ -23,7 +23,8 @@ and counterexample traces are yours to read.
    in that test, then `git checkout` the file. If the test still passes, its trace never reaches
    the case: drive it from the state the requirement's **Check** names, or take the ID out of the
    title and say in the PR body that it has no test.
-4. `make rtl` to regenerate `src/*.v`, then `make ci`.
+4. `make rtl` to regenerate `src/*.v`, then every `make ci` target with the command in `CLAUDE.md`'s
+   Commands.
 5. Push `designer/<issue>-<slug>` and open a PR: `Closes #<issue>`, the requirement IDs
    implemented, and synthesis cell count if it changed.
 

@@ -50,7 +50,7 @@ make emet     # compile spec/'s emet blocks to formal/emet/generated/ (commit th
 make emet-test             # the emet compiler's own tests (pytest; the suite's Icarus)
 make check-emet-generated  # fail if formal/emet/generated/ is stale
 make seq-model-test        # spec/seq.md's reference model tests (pytest)
-make ci       # all of the above, as CI runs it
+make ci       # all of the above; locally, run them with the command below instead
 ```
 
 Tools: OCaml 5.3 + Hardcaml v0.17 via opam; Yosys, SymbiYosys, mcy via OSS CAD Suite.
@@ -70,18 +70,20 @@ python3 -m pip install pytest==8.4.2    # once per container, for the pytest tar
     wait $!; s=$?; echo "sim $s, formal $f"; [ $s$f = 00 ]; }; echo "ci-exit $?"; } > /tmp/ci.log 2>&1
 ```
 
-That is every target of `make ci` (the `ci:` line of the `Makefile`; if it gains one, add it here),
-so `ci-exit 0` is a green `make ci`. Do not run `make ci` itself: it runs `sim` and `formal` one
-after the other, 32 to 56 minutes on CI's runners (measured 2027-01-01), most of a run's hour.
+That is every target of `make ci`, so `ci-exit 0` is a green `make ci`. If the `ci:` line of the
+`Makefile` has a target missing here, add it to the command you run and say so in your `retro`. Do
+not run `make ci` itself: it runs `sim` and `formal` one after the other, 32 to 56 minutes on CI's
+runners (measured 2027-01-01), most of a run's hour.
 
 It needs `run_in_background` because a foreground call is killed at its 600000 ms maximum. Side by
-side the two took 42 minutes in a 4-core container on 2027-01-01, all of it `sim` (`formal` took 22;
-#370 is to shorten `sim`). So start it as soon as the change is complete, after `git fetch origin
-main` and a merge if `main` has moved, and run nothing heavy beside it. For `sim` and `formal`
-alone, put `true` in place of its first `make` command. Do not edit the working tree while it runs:
-each target reads the files only when its turn comes. Wait in the foreground, with this call's timeout set to 600000, and repeat the wait until the output ends
-in a `ci-exit` line; until then you do not know whether it passed. A red target's output is in
-`/tmp/ci.log`, `/tmp/sim.log` or `/tmp/formal.log`:
+side the two take up to 42 minutes in a 4-core container (measured 2027-01-01 with other tests
+running for part of it; `formal` was done after 22, and #370 is to shorten `sim`). So start it as
+soon as the change is complete, after `git fetch origin main` and a merge if `main` has moved, and
+run nothing heavy beside it. For `sim` and `formal` alone, put `true` in place of its first `make`
+command. Do not edit the working tree while it runs: each target reads the files only when its turn
+comes. Wait in the foreground, with this call's timeout set to 600000, and repeat the wait until the
+output ends in a `ci-exit` line; until then you do not know whether it passed. A red target's output
+is in `/tmp/ci.log`, `/tmp/sim.log` or `/tmp/formal.log`:
 
 ```
 timeout 590 bash -c 'until grep -q "^ci-exit" /tmp/ci.log; do sleep 5; done'; tail -n 20 /tmp/ci.log
