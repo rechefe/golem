@@ -55,6 +55,11 @@
   "//": "when this is unset, and OpenROAD then routes on one thread. CI's runners have 4.",
   "OPENROAD_THREADS": 4,
 
+  "//": "Submit Magic's GDS, not KLayout's: KLayout makes every via a cell instance (398000 of",
+  "//": "514000), and the precheck's KLayout DRC then extracts connectivity for over 6 hours.",
+  "//": "Magic writes the vias as plain shapes in the top cell (issue 372).",
+  "PRIMARY_GDSII_STREAMOUT_TOOL": "magic",
+
   "//": "No wide-spacing rule on clock nets: at this utilisation the global router drops it anyway",
   "//": "(GRT-0273), after 50 extra iterations per net in every routing pass.",
   "CTS_APPLY_NDR": "none",
