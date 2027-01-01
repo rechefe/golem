@@ -8,7 +8,8 @@
    module name, the way `test/tb_seq_rst001.v` instantiates `golem_seq_array`. Covers
    `PMM-MEM-001`, `PMM-MEM-002`, `PMM-LD-001`, `PMM-LD-002`, `PMM-LD-003` and `PMM-RST-001`
    against the module's own ports only -- no internals read, per this role's lane
-   (agents/verifier.md: "In src/golem.v read only module headers"). */
+   (agents/verifier.md: "In src/golem.v read only module headers"). The memory is not initialised
+   here: test_pmm_rtl.py anchors it with write edges (PMM-RST-002). */
 module tb_pmm ();
 
   initial begin

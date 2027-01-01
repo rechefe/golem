@@ -174,7 +174,11 @@ async def _write_program(dut, model, prog):
     `_step`'s `instr` comparison holds throughout it (`PMM-MEM-002`, `PMM-LD-001`).
     `load_program`'s bulk form is deliberately *not* used here: it would put the whole program
     into the model at once while the DUT took it word by word, and the two would then genuinely
-    disagree on `instr` for the length of every load window."""
+    disagree on `instr` for the length of every load window.
+
+    PMM-RST-002: every test loads all 32 words of sequencer 0 through here before `run_s0` rises,
+    which is its anchor. Sequencers 1-3 never run, so no word of theirs is read by an
+    instruction."""
     for w, word in enumerate(prog):
         await _step(dut, model, pmem_waddr=w, pmem_we=1, pmem_wdata=word)
 
