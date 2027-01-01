@@ -72,6 +72,7 @@ assert sum(1 for p in INPUT_PIN_SPACE if p is not None) == 13
 assert sum(1 for p in OUTPUT_PIN_SPACE if p is not None) == 14
 
 SYNC_INDICES = [i for i, p in enumerate(INPUT_PIN_SPACE) if p is not None]
+SYNC_POS = {i: k for k, i in enumerate(SYNC_INDICES)}  # index into IINV and SDEPTH
 
 # SEQ-EXE-004 stall causes, one-hot.
 STALL_TICK, STALL_DELAY, STALL_WAIT, STALL_FIFO = 0b0001, 0b0010, 0b0100, 0b1000
@@ -264,7 +265,7 @@ class SeqBlock:
     def synchronised_value(self, idx: int) -> int:
         """SEQ-PIN-010/SEQ-PIN-011's *synchronised value*: the chain stage SDEPTH selects,
         before input invert. SDEPTH 0 = depth 2 (chain1), 1 = depth 1 (chain0)."""
-        sdepth = self.pin_cfg.SDEPTH[SYNC_INDICES.index(idx)]
+        sdepth = self.pin_cfg.SDEPTH[SYNC_POS[idx]]
         return self.chain0[idx] if sdepth == 1 else self.chain1[idx]
 
     def read_value(self, idx: int) -> int:
@@ -273,7 +274,7 @@ class SeqBlock:
         if INPUT_PIN_SPACE[idx] is None:
             return 0
         v = self.synchronised_value(idx)
-        return v ^ self.pin_cfg.IINV[SYNC_INDICES.index(idx)]
+        return v ^ self.pin_cfg.IINV[SYNC_POS[idx]]
 
     def input_pin_value(self, s: int) -> int:
         """SEQ-PIN-003: the 16-bit input pin space, rotated right by IN_BASE, masked to
@@ -377,7 +378,8 @@ class SeqBlock:
                     "stf_we needs chn_out_pins driven")
         # SEQ-MAC-004 / SEQ-MAC-003: read before the chains and configuration move.
         pin_in = sum(self.read_value(i) << i for i in range(PINS))
-        chn_in_pin = [self.input_pin_value(s) & 1 for s in range(N)]
+        # Bit 0 of `input_pin_value(s)`, without building the other fifteen.
+        chn_in_pin = [self.read_value(c.IN_BASE % PINS) if c.IN_WIDTH else 0 for c in self.cfg]
         new_chain0 = dict(self.chain0)
         new_chain1 = dict(self.chain1)
         for i in SYNC_INDICES:
