@@ -29,7 +29,8 @@ properties encode the spec, not the implementation. In `src/*.v` read only modul
    testbench; never `src/*.v`, whose bodies stay unread), run the test, then `git checkout` the
    file. A test that still passes does not cover the requirement: fix it before its ID goes in
    the coverage table.
-4. `make formal sim`. For every failure, decide:
+4. `make formal` and `make sim`, side by side as `CLAUDE.md`'s Commands show. For every failure,
+   decide:
    - **Your property misreads the spec**: fix the property.
    - **Design bug**: open an `agent:designer` issue with the requirement ID, the failing
      property and the counterexample trace. Leave the property as it is.
