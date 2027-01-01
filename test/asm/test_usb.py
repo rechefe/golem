@@ -5,6 +5,7 @@ answers. No spec requirement states it.
 """
 
 import copy
+import pickle
 
 import pytest
 
@@ -51,7 +52,7 @@ class MacSeqBlock:
                 trap_pc=[mac[f"trap_pc_s{s}"] for s in range(4)], irq_set=mac["irq_set"])
 
         # The chain's inputs do not depend on its outputs: a throwaway step reads them.
-        real, self.block = self.block, copy.deepcopy(self.block)
+        real, self.block = self.block, pickle.loads(pickle.dumps(self.block))  # faster than deepcopy
         probe = seq(self.mac.outputs(i))
         self.block = real
         i.pin_in = probe["pin_in"]
@@ -219,11 +220,12 @@ def test_seq_mac_006_a_late_drain_is_not_acknowledged_late():
     payload = b"\x11\x22"
     data = usb.data_packet(DATA0, payload)
     outcomes = []
+    sent = UsbBench(Host())
+    stale = unread(sent, payload)
+    sent.transaction_start(data)
     for delay in range(0, 8 * BIT, 4):
-        host = Host()
-        bench = UsbBench(host)
-        stale = unread(bench, payload)
-        bench.transaction_start(data)
+        bench = copy.deepcopy(sent)  # every delay starts from the same state
+        host = bench.far
         bench.cycle_for(delay)
         del bench.rx[0][:stale]
         bench.cycle_for(40 * BIT)

@@ -9,14 +9,14 @@
 # (spec/mac.md's MAC-*, issue #280): eight more cocotb
 # runs, each its own toplevel, defined in their own `Makefile.<name>` because their
 # TOPLEVEL/VERILOG_SOURCES/COCOTB_TEST_MODULES differ from this file's and cocotb's own included
-# rules bind those as plain variables, not per-target state a second run here could override. This
-# default goal -- "all", the first target in the file and so make's default with no explicit one
-# named -- runs all nine and merges their results into the one `results.xml` the root Makefile's
-# `sim` target checks; it has to precede `include $(shell cocotb-config --makefiles)/Makefile.sim`
-# below, whose own first target ("all", "sim") would otherwise become the default instead.
-.PHONY: all asm seq-rtl seq-rst001 pmm pmm-par hst fif uart-tx mac
+# rules bind those as plain variables, not per-target state a second run here could override. The
+# default goal, `suite`, runs this file's bench (cocotb's `sim`) and all of those, and merges
+# their results into the one `results.xml` the root Makefile's `sim` target checks. Not `all`:
+# the included Makefile.sim adds `all: sim`, so this file's bench would run twice.
+.PHONY: suite asm seq-rtl seq-rst001 pmm pmm-par hst fif uart-tx mac
+.DEFAULT_GOAL := suite
 
-all: asm results.xml seq-rtl seq-rst001 pmm pmm-par hst fif uart-tx mac
+suite: asm sim seq-rtl seq-rst001 pmm pmm-par hst fif uart-tx mac
 	$(PYTHON_BIN) merge_junit.py results.xml results_seq.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_seq_rst001.xml
 	$(PYTHON_BIN) merge_junit.py results.xml results_pmm.xml
@@ -28,41 +28,43 @@ all: asm results.xml seq-rtl seq-rst001 pmm pmm-par hst fif uart-tx mac
 	$(PYTHON_BIN) merge_junit.py results.xml results_mac32.xml
 
 # The sequencer assembler's pytest tests (issue #244): no simulator, here so `make sim` runs them.
+# In parallel where pytest-xdist (requirements.txt) is installed.
+XDIST = $(shell $(PYTHON_BIN) -c 'import xdist' 2>/dev/null && echo '-n auto')
 asm:
-	$(PYTHON_BIN) -m pytest asm -q
+	$(PYTHON_BIN) -m pytest asm -q $(XDIST)
 
 seq-rtl:
-	$(MAKE) -f Makefile.seq clean
+	$(MAKE) -f Makefile.seq COCOTB_RESULTS_FILE=results_seq.xml clean
 	$(MAKE) -f Makefile.seq COCOTB_RESULTS_FILE=results_seq.xml
 
 seq-rst001:
-	$(MAKE) -f Makefile.seq_rst001 clean
+	$(MAKE) -f Makefile.seq_rst001 COCOTB_RESULTS_FILE=results_seq_rst001.xml clean
 	$(MAKE) -f Makefile.seq_rst001 COCOTB_RESULTS_FILE=results_seq_rst001.xml
 
 pmm:
-	$(MAKE) -f Makefile.pmm clean
+	$(MAKE) -f Makefile.pmm COCOTB_RESULTS_FILE=results_pmm.xml clean
 	$(MAKE) -f Makefile.pmm COCOTB_RESULTS_FILE=results_pmm.xml
 
 pmm-par:
-	$(MAKE) -f Makefile.pmm_seq clean
+	$(MAKE) -f Makefile.pmm_seq COCOTB_RESULTS_FILE=results_pmm_par.xml clean
 	$(MAKE) -f Makefile.pmm_seq COCOTB_RESULTS_FILE=results_pmm_par.xml
 
 hst:
-	$(MAKE) -f Makefile.hst clean
+	$(MAKE) -f Makefile.hst COCOTB_RESULTS_FILE=results_hst.xml clean
 	$(MAKE) -f Makefile.hst COCOTB_RESULTS_FILE=results_hst.xml
 
 fif:
-	$(MAKE) -f Makefile.fif clean
+	$(MAKE) -f Makefile.fif COCOTB_RESULTS_FILE=results_fif.xml clean
 	$(MAKE) -f Makefile.fif COCOTB_RESULTS_FILE=results_fif.xml
 
 uart-tx:
-	$(MAKE) -f Makefile.uart_tx clean
+	$(MAKE) -f Makefile.uart_tx COCOTB_RESULTS_FILE=results_uart_tx.xml clean
 	$(MAKE) -f Makefile.uart_tx COCOTB_RESULTS_FILE=results_uart_tx.xml
 
 mac:
-	$(MAKE) -f Makefile.mac clean
+	$(MAKE) -f Makefile.mac COCOTB_RESULTS_FILE=results_mac.xml clean
 	$(MAKE) -f Makefile.mac COCOTB_RESULTS_FILE=results_mac.xml
-	$(MAKE) -f Makefile.mac MAC_CRC_W=32 clean
+	$(MAKE) -f Makefile.mac MAC_CRC_W=32 COCOTB_RESULTS_FILE=results_mac32.xml clean
 	$(MAKE) -f Makefile.mac MAC_CRC_W=32 COCOTB_RESULTS_FILE=results_mac32.xml
 
 # defaults

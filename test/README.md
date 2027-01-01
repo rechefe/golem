@@ -57,7 +57,8 @@ docstring for why.
 
 `asm/` assembles the sequencer instruction set of `spec/seq.md` (`SEQ-ENC-*`) into program words
 and the host write bursts that load them; `asm/assembler.py`'s docstring gives the source syntax.
-`make sim` runs its tests; on their own, from `test/`: `python3 -m pytest asm -q`.
+`make sim` runs its tests, in parallel when pytest-xdist (`requirements.txt`) is installed; on their
+own, from `test/`: `python3 -m pytest asm -q -n auto`.
 
 ```python
 from asm import assemble
