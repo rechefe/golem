@@ -45,6 +45,44 @@ Read the failing job's log and trace. Decide which of three it is:
 The budget is 8x4 tiles at 48 MHz. Prefer SRAM macros over flip-flop arrays for memories
 larger than 64 bits. A change that grows cell count by more than 10% says so in the PR body.
 
+Only a `gds` run (hardening, precheck, gate-level test) settles timing, utilisation or precheck. It
+takes hours, runs on `main` and not on PRs, and you cannot start one: `gh workflow run` returns HTTP
+403 for your token. For work that turns on its result (`src/config.json`, RTL that may move timing):
+
+1. Start from the last `gds` run that has a `GDS_logs` artifact (a job cancelled at GitHub's 6-hour
+   limit leaves only its log). In it, `runs/wokwi/*-openroad-stapostpnr/summary.rpt` has the signoff
+   slacks at all three corners, and `runs/wokwi/final/metrics.json` the area and utilisation.
+2. Estimate your change with CI's own flow, stopped before detailed routing, which alone takes
+   hours. It still takes about 25 minutes, so start it early in your run, in the background, with
+   nothing heavy beside it. From the repo root, with `run` set to that run's ID:
+
+   ```
+   repo=$PWD; pip install -q librelane==3.1.0.dev3    # the version in the gds log
+   gh run download $run -n GDS_logs -D /tmp/gds
+   cd /tmp/gds; cp $repo/src/golem.v src/
+   jq -s '.[0] * .[1] | del(."//")' $repo/src/config.json src/user_config.json > src/config_merged.json
+   git clone -q --depth 1 -b ihp-sg13cmos5l https://github.com/TinyTapeout/tt-support-tools tt
+   curl -fsSL https://raw.githubusercontent.com/TinyTapeout/tt-gds-action/ihp-cmos5l/install_sg13cmos5l.sh |
+     PDK_ROOT=$HOME/pdk bash
+   ll="librelane --docker-no-tty --dockerized --pdk-root $HOME/pdk --pdk ihp-sg13cmos5l --manual-pdk"
+   $ll --run-tag try --to OpenROAD.STAMidPNR-3 src/config_merged.json > try.log 2>&1
+   for c in nom_slow_1p08V_125C nom_fast_1p32V_m40C; do    # the flow times only the typical corner
+     $ll --run-tag $c -c DEFAULT_CORNER=$c --only OpenROAD.STAMidPNR-3 --with-initial-state \
+       src/runs/try/*-openroad-stamidpnr-3/state_out.json src/config_merged.json > $c.log 2>&1
+   done
+   grep "^nom" src/runs/*/*-openroad-stamidpnr-3/ws.m*.rpt    # ws.max: setup, ws.min: hold
+   ```
+
+   Take the slow and fast slacks from that `grep` only: in the `try` run's metrics they are left over
+   from before placement. They are estimates: PR #366 found them up to 1.1 ns below signoff. A
+   precheck failure is instead checked on the artifact's GDS, with the failing check alone.
+3. Say in the PR body and in your closing comment on the issue that no `gds` run has confirmed the
+   change, and give what you measured, the figures to read from the confirming run, and
+   `gh workflow run gds.yaml --ref <branch>` for the owner to start one before the merge. If the
+   estimates meet the issue's target, mark the PR ready, and ask in the comment for the issue to be
+   reopened should the run on `main` fail. If they miss it, or you could measure nothing, leave the PR a
+   `[blocked]` draft (below) with that `gds` run as what would unblock it.
+
 ## When the issue cannot be done as written
 
 Some issues contradict themselves, need a change outside your lane, or turn on something the
