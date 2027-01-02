@@ -28,9 +28,18 @@ MATRIX_RESULTS = TEST / "mutation_results.json"
 # Why each mutant that no check kills survives: {mutant number: text}.
 EXPLANATIONS = FORMAL / "mcy_seq_survivors.json"
 
-# Bounded check of the proofs' assertions: 3 edges of clear (SEQ-RST-006), then 9 free ones. A
-# counterexample kills; a mutant with none is recorded as a survivor, never as proven.
-DEPTH = 12
+# Seconds a proof may run on a mutant. Only a counterexample kills; UNDECIDED does not.
+PROOF_TIMEOUT = 600
+
+# Run before the mutants; report() writes no results unless each gives this verdict. The proof
+# killers must pass the unmutated block, or their FAILs are not kills. The equivalence check must
+# tell apart a block whose only difference is an inverted output bit that no simulation reads.
+CONTROLS = {
+    "ref_unmutated": ("ref", "mutate -mode none", "PASS"),
+    "seq_unmutated": ("seq", "mutate -mode none", "PASS"),
+    "eq_inverted_cfg_q": (
+        "eq", "mutate -mode inv -module golem_seq_array -cell seq0 -port cfg_q -portbit 0", "NEQ"),
+}
 
 sys.path.insert(0, str(TEST))
 
@@ -81,6 +90,13 @@ def test_sim(command):
     return "FAIL" if "<failure" in text or "<error" in text else "PASS"
 
 
+def combinational_outputs(aig):
+    """The output literals of a binary AIGER file with no latch and no AND, else None."""
+    lines = Path(aig).read_bytes().split(b"\n")
+    latches, outputs, ands = (int(n) for n in lines[0].split()[3:6])
+    return None if latches or ands else lines[1:1 + outputs]
+
+
 def test_eq(command):
     """Sequential equivalence at every port, from all flip-flops at 0, on a miter of both."""
     yosys(mutated(command) + [
@@ -91,40 +107,61 @@ def test_eq(command):
         "opt -full", "techmap", "opt -fast", "dffunmap", "aigmap", "setundef -zero", "opt_clean",
         "write_aiger -I -B -zinit miter.aig"])
     sh(["yosys-abc", "-c", "read_aiger miter.aig; fold; strash; scorr -c -F 1 -C 3000; fold; "
-        "strash; print_stats; pdr -T 60"], "abc.log", 300)
+        "strash; write_aiger reduced.aig; pdr -T 60"], "abc.log", 300)
     log = re.sub(r"\x1b\[[0-9;]*m", "", Path("abc.log").read_text())
-    # Signal correspondence can leave no logic at all, which pdr then calls "undecided".
-    if "Property proved" in log or re.search(r"lat = +0 +and = +0 ", log):
-        return "EQ"
-    return "NEQ" if re.search(r"asserted in frame \d+", log) else "UNDECIDED"
+    if re.search(r"asserted in frame \d+", log):
+        return "NEQ"
+    # Signal correspondence can leave no logic at all, which pdr does not decide. Each output is
+    # then a constant or an input, and only constant 0 means the two never differ.
+    outputs = combinational_outputs("reduced.aig") if Path("reduced.aig").exists() else None
+    if outputs is not None:
+        return "EQ" if all(o == b"0" for o in outputs) else "NEQ"
+    return "EQ" if "Property proved" in log else "UNDECIDED"
 
 
 def sby_job(job):
-    """formal/<job>.sby as a bounded check of mutated.il in place of src/golem.v."""
+    """formal/<job>.sby with mutated.il in place of src/golem.v, and a time limit."""
     text = (FORMAL / f"{job}.sby").read_text()
-    parts = dict(re.findall(r"^\[(\w+)\]\n(.*?)(?=^\[\w+\]|\Z)", text, re.M | re.S))
-    script = parts["script"].replace("read -formal golem.v", "read_rtlil mutated.il")
-    script = script.replace('"../test"', repr(str(TEST)))
-    # The flatten, memory_map and zero start that the proof tasks use.
-    script = re.sub(r"^prove_ones:.*\n", "", script, flags=re.M)
-    script = re.sub(r"^(~cover|prove): ", "", script, flags=re.M)
-    files = [f if f == "mutated.il" else str(FORMAL / f)
-             for f in parts["files"].replace("../src/golem.v", "mutated.il").split()]
-    return (f"[options]\nmode bmc\ndepth {DEPTH}\n\n[engines]\nabc bmc3\n\n[script]\n{script}\n"
-            "[files]\n" + "\n".join(files) + "\n")
+    text = text.replace("read -formal golem.v", "read_rtlil mutated.il")
+    text = text.replace('"../test"', repr(str(TEST)))
+    head, files = text.split("[files]\n")
+    files = files.replace("../src/golem.v", "mutated.il").split()
+    files = [f if f == "mutated.il" else str(FORMAL / f) for f in files]
+    head = head.replace("[options]\n", f"[options]\ntimeout {PROOF_TIMEOUT}\n")
+    return head + "[files]\n" + "\n".join(files) + "\n"
 
 
 def test_proof(command, job):
+    """The committed proof, with its own engine, on the mutated netlist."""
     yosys(mutated(command) + ["write_rtlil mutated.il"])
     Path("check.sby").write_text(sby_job(job))
-    sh(["sby", "-f", "check.sby"], "sby.log", 1500)
+    sh(["sby", "-f", "check.sby", "prove"], "sby.log", PROOF_TIMEOUT + 120)
     log = Path("sby.log").read_text()
     # sby can fail to replay abc's counterexample (rc 16); abc's own verdict is what counts.
     if re.search(r"was asserted in frame|Status returned by engine: FAIL|DONE \(FAIL", log):
         return "FAIL"
     if "DONE (PASS" in log:
         return "PASS"
+    if "DONE (TIMEOUT" in log:
+        return "UNDECIDED"
     sys.exit("sby neither passed nor failed: see sby.log")
+
+
+def run_controls():
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONEXECUTABLE")}
+    for name, (test, command, expect) in CONTROLS.items():
+        task = WORK / "control" / name
+        task.mkdir(parents=True)
+        (task / "input.txt").write_text(f"0 {command}\n")
+        subprocess.run(["python3", __file__, test], cwd=task, env=env, check=True)
+        print(f"control {name}: {control_verdict(name)}, expected {expect}", flush=True)
+        if control_verdict(name) != expect:
+            sys.exit(f"control {name} failed: the run is not valid")
+
+
+def control_verdict(name):
+    output = WORK / "control" / name / "output.txt"
+    return output.read_text().split()[1] if output.exists() else "MISSING"
 
 
 def run():
@@ -134,6 +171,7 @@ def run():
     shutil.copy(ROOT / "src" / "golem.v", WORK / "golem.v")
     start = time.time()
     subprocess.run(["mcy", "init"], cwd=WORK, check=True)
+    run_controls()
     subprocess.run(["mcy", "run", f"-j{os.cpu_count()}"], cwd=WORK, check=True)
     report(round((time.time() - start) / 60))
 
@@ -145,6 +183,10 @@ def report(minutes=None):
     missing = sorted(set(mutations) - set(tags))
     if missing:
         sys.exit(f"the run is incomplete, no verdict for mutants {missing}")
+    controls = {name: control_verdict(name) for name in CONTROLS}
+    for name, (_, _, expect) in CONTROLS.items():
+        if controls[name] != expect:
+            sys.exit(f"control {name} gave {controls[name]}, not {expect}: the run is not valid")
     why = json.loads(EXPLANATIONS.read_text()) if EXPLANATIONS.exists() else {}
     # `mutate -none` is the unmutated block: it must survive, as equivalent, and is not counted.
     control = [i for i, m in mutations.items() if "-mode none" in m]
@@ -153,6 +195,7 @@ def report(minutes=None):
             sys.exit(f"the unmutated block was tagged {tags[i]}: the run is not valid")
     count = {}
     rows = []
+    unexplained = []
     for i in sorted(set(mutations) - set(control)):
         tag = tags[i]
         count[tag] = count.get(tag, 0) + 1
@@ -164,6 +207,7 @@ def report(minutes=None):
                                   "port, so no test can tell them apart")
         elif tag == "SURVIVED":
             if str(i) not in why:
+                unexplained.append(i)
                 print(f"survivor {i} has no explanation in {EXPLANATIONS.name}: {row['mutation']}")
             row["explanation"] = why.get(str(i), "UNEXPLAINED")
         rows.append(row)
@@ -178,9 +222,11 @@ def report(minutes=None):
         "kill_rate_percent": round(100 * killed / total, 1),
         "kill_rate_non_equivalent_percent": round(100 * killed / (total - equivalent), 1),
         "verdicts": dict(sorted(count.items())),
-        "wall_clock_minutes": minutes, "cores": os.cpu_count(), "bmc_depth": DEPTH,
+        "wall_clock_minutes": minutes, "cores": os.cpu_count(),
+        "proof_timeout_seconds": PROOF_TIMEOUT,
     }
-    RESULTS.write_text(json.dumps({"summary": summary, "mutants": rows}, indent=1) + "\n")
+    RESULTS.write_text(json.dumps(
+        {"summary": summary, "controls": controls, "mutants": rows}, indent=1) + "\n")
     import traceability
     status = (f"golem_seq_array: {killed}/{total - equivalent} non-equivalent mutants killed, "
               f"{equivalent} equivalent")
@@ -191,6 +237,8 @@ def report(minutes=None):
     MATRIX_RESULTS.write_text(json.dumps(old, indent=1) + "\n")
     subprocess.run([sys.executable, str(TEST / "traceability.py")], check=True)
     print(json.dumps(summary, indent=1))
+    if unexplained:
+        sys.exit(f"survivors without an explanation: {unexplained}")
 
 
 def main():

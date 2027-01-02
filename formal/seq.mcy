@@ -2,11 +2,12 @@
 # Run it with `python3 formal/mcy_seq.py run`, which copies this file and src/golem.v into the
 # ignored work directory formal/mcy_seq/. The tests are the subcommands of mcy_seq.py.
 #
-# A mutant goes down the list until one test settles it:
+# The run first checks the controls in mcy_seq.py (ref and seq pass the unmutated block, eq tells an
+# inverted output apart). A mutant then goes down the list until one test settles it:
 #   sim  the sequencer cocotb run, test/test_seq_rtl.py
 #   eq   a proof that the mutant equals the unmutated block at every port (no test could kill it)
-#   ref  the assertions of seq_ref.sby, as a bounded check
-#   seq  the assertions of seq.sby, as a bounded check
+#   ref  the proof of seq_ref.sby, which kills by counterexample
+#   seq  the proof of seq.sby, which kills by counterexample
 [options]
 size 50
 seed 1
@@ -41,9 +42,9 @@ expect EQ NEQ UNDECIDED
 run env -u PYTHONHOME -u PYTHONEXECUTABLE python3 $PRJDIR/../mcy_seq.py eq
 
 [test ref]
-expect PASS FAIL
+expect PASS FAIL UNDECIDED
 run env -u PYTHONHOME -u PYTHONEXECUTABLE python3 $PRJDIR/../mcy_seq.py ref
 
 [test seq]
-expect PASS FAIL
+expect PASS FAIL UNDECIDED
 run env -u PYTHONHOME -u PYTHONEXECUTABLE python3 $PRJDIR/../mcy_seq.py seq

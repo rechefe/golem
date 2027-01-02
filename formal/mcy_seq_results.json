@@ -14,9 +14,14 @@
    "PROOF_REF": 13,
    "SIM": 31
   },
-  "wall_clock_minutes": 6,
+  "wall_clock_minutes": 15,
   "cores": 4,
-  "bmc_depth": 12
+  "proof_timeout_seconds": 600
+ },
+ "controls": {
+  "ref_unmutated": "PASS",
+  "seq_unmutated": "PASS",
+  "eq_inverted_cfg_q": "NEQ"
  },
  "mutants": [
   {
