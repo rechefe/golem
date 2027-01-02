@@ -47,41 +47,64 @@ larger than 64 bits. A change that grows cell count by more than 10% says so in 
 
 Only a `gds` run (hardening, precheck, gate-level test) settles timing, utilisation or precheck. It
 takes hours, runs on `main` and not on PRs, and you cannot start one: `gh workflow run` returns HTTP
-403 for your token. For work that turns on its result (`src/config.json`, RTL that may move timing):
+403 for your token. When the issue's acceptance is a figure from that run, or you change
+`src/config.json` (any other change needs only the cell count above):
 
-1. Start from the last `gds` run that has a `GDS_logs` artifact (a job cancelled at GitHub's 6-hour
-   limit leaves only its log). In it, `runs/wokwi/*-openroad-stapostpnr/summary.rpt` has the signoff
-   slacks at all three corners, and `runs/wokwi/final/metrics.json` the area and utilisation.
-2. Estimate your change with CI's own flow, stopped before detailed routing, which alone takes
-   hours. It still takes about 25 minutes, so start it early in your run, in the background, with
-   nothing heavy beside it. From the repo root, with `run` set to that run's ID:
+1. **Baseline.** Take the last `gds` run on `main` that has a `GDS_logs` artifact (a job cancelled at
+   GitHub's 6-hour limit leaves only its log). In it, `runs/wokwi/*-openroad-stapostpnr/summary.rpt` has
+   the signoff slacks at all three corners, and `runs/wokwi/final/metrics.json` the area and utilisation.
+2. **Order.** The estimate below takes about 30 minutes and, like the local CI command in `CLAUDE.md`,
+   needs the machine to itself. The CI command goes first: if it is red, the RTL you would estimate
+   changes. If only `src/config.json` changes, start it at the beginning of your run, while you work out
+   the change: no `make` target reads that file. If the estimate can then not finish by minute 45, do
+   not start it: hand over as not measured (step 5).
+3. **Estimate** with CI's own flow, stopped before detailed routing, which alone takes hours. From the
+   repo root, in one Bash call with `run_in_background: true`, `run` set to the baseline run's ID:
 
    ```
-   repo=$PWD; pip install -q librelane==3.1.0.dev3    # the version in the gds log
-   gh run download $run -n GDS_logs -D /tmp/gds
-   cd /tmp/gds; cp $repo/src/golem.v src/
-   jq -s '.[0] * .[1] | del(."//")' $repo/src/config.json src/user_config.json > src/config_merged.json
-   git clone -q --depth 1 -b ihp-sg13cmos5l https://github.com/TinyTapeout/tt-support-tools tt
-   curl -fsSL https://raw.githubusercontent.com/TinyTapeout/tt-gds-action/ihp-cmos5l/install_sg13cmos5l.sh |
+   repo=$PWD; pip install -q librelane==3.1.0.dev3    # it and the two commits below: as in the gds log
+   gh run download $run -n GDS_logs -D /tmp/gds; cd /tmp/gds
+   git clone -q https://github.com/TinyTapeout/tt-support-tools tt
+   git -C tt checkout -q d66cf179e7bc4d296362ab7e2e3b344dc3c4f665
+   curl -fsSL https://raw.githubusercontent.com/TinyTapeout/tt-gds-action/3412659307918422f3f0727917cf9b499aaca588/install_sg13cmos5l.sh |
      PDK_ROOT=$HOME/pdk bash
    ll="librelane --docker-no-tty --dockerized --pdk-root $HOME/pdk --pdk ihp-sg13cmos5l --manual-pdk"
-   $ll --run-tag try --to OpenROAD.STAMidPNR-3 src/config_merged.json > try.log 2>&1
-   for c in nom_slow_1p08V_125C nom_fast_1p32V_m40C; do    # the flow times only the typical corner
-     $ll --run-tag $c -c DEFAULT_CORNER=$c --only OpenROAD.STAMidPNR-3 --with-initial-state \
-       src/runs/try/*-openroad-stamidpnr-3/state_out.json src/config_merged.json > $c.log 2>&1
-   done
-   grep "^nom" src/runs/*/*-openroad-stamidpnr-3/ws.m*.rpt    # ws.max: setup, ws.min: hold
+   sta() {    # tag, state, config: the flow itself times only the typical corner at this step
+     for c in nom_slow_1p08V_125C nom_fast_1p32V_m40C; do
+       $ll --run-tag $1-$c -c DEFAULT_CORNER=$c --only OpenROAD.STAMidPNR-3 --with-initial-state $2 $3
+     done
+   }
+   sed "s|\"/[^\"]*/runs/wokwi/|\"$PWD/runs/wokwi/|" runs/wokwi/*-openroad-stamidpnr-3/state_out.json > src/base.json
+   sta base src/base.json src/config_merged.json > base.log 2>&1
+   t=try1    # a second try starts here, with a new tag
+   cp $repo/src/golem.v src/
+   jq -s '.[0] * .[1] | del(."//")' $repo/src/config.json src/user_config.json > src/$t.json
+   $ll --run-tag $t --to OpenROAD.STAMidPNR-3 src/$t.json > $t.log 2>&1
+   sta $t src/runs/$t/*-openroad-stamidpnr-3/state_out.json src/$t.json >> $t.log 2>&1
+   grep "^nom" {runs/wokwi,src/runs/*}/*-openroad-stamidpnr-3/ws.m*.rpt    # ws.max: setup, ws.min: hold
    ```
 
-   Take the slow and fast slacks from that `grep` only: in the `try` run's metrics they are left over
-   from before placement. They are estimates: PR #366 found them up to 1.1 ns below signoff. A
-   precheck failure is instead checked on the artifact's GDS, with the failing check alone.
-3. Say in the PR body and in your closing comment on the issue that no `gds` run has confirmed the
-   change, and give what you measured, the figures to read from the confirming run, and
-   `gh workflow run gds.yaml --ref <branch>` for the owner to start one before the merge. If the
-   estimates meet the issue's target, mark the PR ready, and ask in the comment for the issue to be
-   reopened should the run on `main` fail. If they miss it, or you could measure nothing, leave the PR a
-   `[blocked]` draft (below) with that `gds` run as what would unblock it.
+   `runs/wokwi` and `base-*` are the baseline's estimates, `$t` and `$t-*` your change's. Use only this
+   `grep`: the slow and fast slacks in the metrics of `$t` are left over from before placement. A change
+   to `info.yaml` is not in the estimate. If `GRT-0115` appears in `$t.log`, global routing is congested:
+   the timing repair after it then took over 50 minutes instead of 12, so stop and hand that over as a
+   miss. A precheck failure is instead checked on the artifact's GDS, with the failing check alone.
+4. **Judge** each corner against the baseline, not against 0 alone: the estimate is off in both
+   directions. On the two runs compared with their signoff, setup was estimated 0.5 to 3.5 ns too
+   low, and hold anywhere from 0.48 ns too low to 0.05 ns too high, when the whole signoff hold slack at
+   the fast corner was 0.09 ns. Between the two designs the estimates differed by more than signoff did.
+   So for a target of no negative slack, a corner **meets** it when your estimate is at least 0 for
+   setup or 0.05 ns for hold, or when it is below the baseline's estimate by less than the baseline's
+   signoff slack. Any other corner is a miss.
+5. **Hand over.** Say in the PR body and in your closing comment on the issue that no `gds` run has
+   confirmed the change, with the baseline's signoff, both estimates, and the figures to read from the
+   confirming run, which is the next one on `main` after the merge.
+   - Every corner meets the target: mark the PR ready. Ask in the comment for the issue to be reopened
+     if one of those figures misses, since a green `gds` run only warns about some of them.
+   - A miss, or nothing measured: leave the PR a `[blocked]` draft (below). Its blocker is a decision
+     the orchestrator can take now from your figures, never a `gds` run to wait for: merge and let the
+     run on `main` judge, tune further (say what you would try next), or split the issue. Say which you
+     recommend and why. That the owner can start a `gds` run on the branch is an extra, not a condition.
 
 ## When the issue cannot be done as written
 
