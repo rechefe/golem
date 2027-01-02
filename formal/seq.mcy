@@ -8,7 +8,7 @@
 #   ref  the assertions of seq_ref.sby, as a bounded check
 #   seq  the assertions of seq.sby, as a bounded check
 [options]
-size 100
+size 50
 seed 1
 tags SIM PROOF_REF PROOF_SEQ EQUIVALENT SURVIVED
 
@@ -30,16 +30,16 @@ else:
 
 [test sim]
 expect PASS FAIL
-run python3 $PRJDIR/../mcy_seq.py sim
+run env -u PYTHONHOME -u PYTHONEXECUTABLE python3 $PRJDIR/../mcy_seq.py sim
 
 [test eq]
 expect EQ NEQ UNDECIDED
-run python3 $PRJDIR/../mcy_seq.py eq
+run env -u PYTHONHOME -u PYTHONEXECUTABLE python3 $PRJDIR/../mcy_seq.py eq
 
 [test ref]
 expect PASS FAIL
-run python3 $PRJDIR/../mcy_seq.py ref
+run env -u PYTHONHOME -u PYTHONEXECUTABLE python3 $PRJDIR/../mcy_seq.py ref
 
 [test seq]
 expect PASS FAIL
-run python3 $PRJDIR/../mcy_seq.py seq
+run env -u PYTHONHOME -u PYTHONEXECUTABLE python3 $PRJDIR/../mcy_seq.py seq

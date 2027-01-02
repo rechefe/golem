@@ -71,10 +71,7 @@ def test_sim(command):
                COCOTB_RESOLVE_X="zeros", PWD=str(here))
     from mac_ports import HAS_MAC
     define = "-DGOLEM_SEQ_MAC" if HAS_MAC else "-DGOLEM_SEQ_NO_MAC"
-    # mcy's wrapper points Python at the OSS CAD Suite's, which cocotb cannot use.
-    env.pop("PYTHONHOME", None)
-    env.pop("PYTHONEXECUTABLE", None)
-    sh(["make", "-f", str(TEST / "Makefile.seq"),f"VERILOG_SOURCES={here}/mutated.v {TEST}/tb_seq.v",
+    sh(["make", "-f", str(TEST / "Makefile.seq"), f"VERILOG_SOURCES={here}/mutated.v {TEST}/tb_seq.v",
         f"COMPILE_ARGS={define}", f"SIM_BUILD={here}/sim_build",
         f"COCOTB_RESULTS_FILE={here}/results.xml"], "sim.log", 600, env)
     # No results file means the simulation did not run, which is no kill.
@@ -150,7 +147,7 @@ def report(minutes=None):
         sys.exit(f"the run is incomplete, no verdict for mutants {missing}")
     why = json.loads(EXPLANATIONS.read_text()) if EXPLANATIONS.exists() else {}
     # `mutate -none` is the unmutated block: it must survive, as equivalent, and is not counted.
-    control = [i for i, m in mutations.items() if " -mode " not in m]
+    control = [i for i, m in mutations.items() if "-mode none" in m]
     for i in control:
         if tags[i] != "EQUIVALENT":
             sys.exit(f"the unmutated block was tagged {tags[i]}: the run is not valid")
