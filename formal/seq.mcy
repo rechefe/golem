@@ -28,6 +28,10 @@ elif result("seq") == "FAIL":
 else:
     tag("SURVIVED")
 
+[report]
+for name in ["SIM", "PROOF_REF", "PROOF_SEQ", "EQUIVALENT", "SURVIVED"]:
+    print(name, tags(name))
+
 [test sim]
 expect PASS FAIL
 run env -u PYTHONHOME -u PYTHONEXECUTABLE python3 $PRJDIR/../mcy_seq.py sim

@@ -1,0 +1,620 @@
+{
+ "summary": {
+  "block": "golem_seq_array",
+  "golem_v_sha256": "f7c5e13e65f0366f02bfc312467cc107b8cc0bbfcd42b51a1e97ba124f7f8c65",
+  "mutants": 49,
+  "killed": 44,
+  "surviving": 5,
+  "equivalent": 5,
+  "survived_not_equivalent": 0,
+  "kill_rate_percent": 89.8,
+  "kill_rate_non_equivalent_percent": 100.0,
+  "verdicts": {
+   "EQUIVALENT": 5,
+   "PROOF_REF": 13,
+   "SIM": 31
+  },
+  "wall_clock_minutes": null,
+  "cores": 4,
+  "bmc_depth": 12
+ },
+ "mutants": [
+  {
+   "mutant": 2,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const1 -module golem_seq_core -cell $golem.v:7763$and$1859 -port Y -portbit 0 -wire _888 -wirebit 0",
+   "source": [
+    "golem.v:6604",
+    "golem.v:7763"
+   ]
+  },
+  {
+   "mutant": 3,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const1 -module golem_seq_array -cell $procmux$8688 -port S -portbit 3",
+   "source": [
+    "golem.v:14658",
+    "golem.v:14660",
+    "golem.v:14662",
+    "golem.v:14664",
+    "golem.v:14666",
+    "golem.v:14668",
+    "golem.v:14670",
+    "golem.v:14672",
+    "golem.v:14674",
+    "golem.v:14676",
+    "golem.v:14678",
+    "golem.v:14680",
+    "golem.v:14682",
+    "golem.v:14684",
+    "golem.v:14686",
+    "golem.v:14688",
+    "golem.v:18616",
+    "golem.v:18618",
+    "golem.v:18620",
+    "golem.v:18622",
+    "golem.v:18624",
+    "golem.v:18626",
+    "golem.v:18628",
+    "golem.v:18630",
+    "golem.v:18632",
+    "golem.v:18634",
+    "golem.v:18636",
+    "golem.v:18638",
+    "golem.v:18640",
+    "golem.v:18642",
+    "golem.v:18644",
+    "golem.v:18646"
+   ]
+  },
+  {
+   "mutant": 4,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const1 -module golem_seq_core -cell $golem.v:7565$ternary$1770 -port Y -portbit 0 -wire _962 -wirebit 0",
+   "source": [
+    "golem.v:6485",
+    "golem.v:7565"
+   ]
+  },
+  {
+   "mutant": 5,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $procmux$9076_CMP0 -port A -portbit 1",
+   "source": [
+    "golem.v:17222",
+    "golem.v:17249",
+    "golem.v:21195",
+    "golem.v:21222"
+   ]
+  },
+  {
+   "mutant": 6,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $procmux$9140_CMP0 -port Y -portbit 0",
+   "source": [
+    "golem.v:17064",
+    "golem.v:17065",
+    "golem.v:21037",
+    "golem.v:21038"
+   ]
+  },
+  {
+   "mutant": 7,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_core -cell $golem.v:7261$and$1680 -port B -portbit 8",
+   "source": [
+    "golem.v:7261"
+   ]
+  },
+  {
+   "mutant": 8,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode cnot1 -module golem_seq_core -cell $golem.v:7330$ternary$1712 -port A -portbit 19 -ctrlbit 7",
+   "source": [
+    "golem.v:7330"
+   ]
+  },
+  {
+   "mutant": 9,
+   "verdict": "SIM",
+   "mutation": "mutate -mode cnot1 -module golem_seq_core -cell $golem.v:7317$ternary$1705 -port B -portbit 13 -ctrlbit 20 -wire _869 -wirebit 13",
+   "source": [
+    "golem.v:6309",
+    "golem.v:7317"
+   ]
+  },
+  {
+   "mutant": 10,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $golem.v:24402$sub$3570 -port Y -portbit 0 -wire _5031 -wirebit 0",
+   "source": [
+    "golem.v:12967",
+    "golem.v:24402"
+   ]
+  },
+  {
+   "mutant": 11,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $procmux$8359 -port Y -portbit 0 -wire _3236 -wirebit 0",
+   "source": [
+    "golem.v:11007",
+    "golem.v:15801",
+    "golem.v:15803",
+    "golem.v:15805",
+    "golem.v:15807",
+    "golem.v:15809",
+    "golem.v:15811",
+    "golem.v:15813",
+    "golem.v:15815",
+    "golem.v:15817",
+    "golem.v:15819",
+    "golem.v:15821",
+    "golem.v:15823",
+    "golem.v:15825",
+    "golem.v:15827",
+    "golem.v:15829",
+    "golem.v:15831",
+    "golem.v:19765",
+    "golem.v:19767",
+    "golem.v:19769",
+    "golem.v:19771",
+    "golem.v:19773",
+    "golem.v:19775",
+    "golem.v:19777",
+    "golem.v:19779",
+    "golem.v:19781",
+    "golem.v:19783",
+    "golem.v:19785",
+    "golem.v:19787",
+    "golem.v:19789",
+    "golem.v:19791",
+    "golem.v:19793",
+    "golem.v:19795"
+   ]
+  },
+  {
+   "mutant": 12,
+   "verdict": "EQUIVALENT",
+   "mutation": "mutate -mode cnot1 -module golem_seq_core -cell $golem.v:7399$ternary$1728 -port Y -portbit 1 -ctrlbit 13 -wire _468 -wirebit 1",
+   "source": [
+    "golem.v:6371",
+    "golem.v:7399"
+   ],
+   "explanation": "equivalent: proven equal to the unmutated block at every port, so no test can tell them apart"
+  },
+  {
+   "mutant": 13,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $procmux$7888 -port S -portbit 5",
+   "source": [
+    "golem.v:21482",
+    "golem.v:21484",
+    "golem.v:21486",
+    "golem.v:21488",
+    "golem.v:21490",
+    "golem.v:21492",
+    "golem.v:21494",
+    "golem.v:21496",
+    "golem.v:21498",
+    "golem.v:21500",
+    "golem.v:21502",
+    "golem.v:21504",
+    "golem.v:21506",
+    "golem.v:21508",
+    "golem.v:21510",
+    "golem.v:21512"
+   ]
+  },
+  {
+   "mutant": 14,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const0 -module golem_seq_core -cell $procmux$10242 -port B -portbit 35 -wire _544 -wirebit 3",
+   "source": [
+    "golem.v:6193",
+    "golem.v:7438",
+    "golem.v:7440",
+    "golem.v:7442",
+    "golem.v:7444"
+   ]
+  },
+  {
+   "mutant": 15,
+   "verdict": "SIM",
+   "mutation": "mutate -mode cnot1 -module golem_seq_core -cell $golem.v:7853$ternary$1929 -port A -portbit 1 -ctrlbit 3",
+   "source": [
+    "golem.v:7304",
+    "golem.v:7734",
+    "golem.v:7853"
+   ]
+  },
+  {
+   "mutant": 16,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $golem.v:24365$and$3551 -port Y -portbit 0 -wire _5058 -wirebit 0",
+   "source": [
+    "golem.v:12932",
+    "golem.v:17908",
+    "golem.v:18403",
+    "golem.v:18898",
+    "golem.v:19393",
+    "golem.v:19888",
+    "golem.v:20383",
+    "golem.v:20878",
+    "golem.v:21373",
+    "golem.v:21870",
+    "golem.v:22364",
+    "golem.v:22858",
+    "golem.v:23352",
+    "golem.v:23846",
+    "golem.v:24365"
+   ]
+  },
+  {
+   "mutant": 17,
+   "verdict": "SIM",
+   "mutation": "mutate -mode cnot1 -module golem_seq_core -cell $golem.v:7561$ternary$1766 -port Y -portbit 5 -ctrlbit 8 -wire _958 -wirebit 5",
+   "source": [
+    "golem.v:6481",
+    "golem.v:7561"
+   ]
+  },
+  {
+   "mutant": 18,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_core -cell $golem.v:6939$and$1580 -port Y -portbit 0 -wire own_domain -wirebit 0",
+   "source": [
+    "golem.v:5988",
+    "golem.v:6939"
+   ]
+  },
+  {
+   "mutant": 19,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode const0 -module golem_seq_core -cell $golem.v:7501$ternary$1749 -port A -portbit 31",
+   "source": [
+    "golem.v:7233",
+    "golem.v:7501"
+   ]
+  },
+  {
+   "mutant": 20,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const0 -module golem_seq_core -cell $golem.v:7556$ternary$1762 -port Y -portbit 5 -wire _928 -wirebit 5",
+   "source": [
+    "golem.v:6476",
+    "golem.v:7556"
+   ]
+  },
+  {
+   "mutant": 21,
+   "verdict": "EQUIVALENT",
+   "mutation": "mutate -mode const1 -module golem_seq_array -cell $procmux$8870_CMP0 -port B -portbit 2",
+   "source": [
+    "golem.v:14059",
+    "golem.v:14072",
+    "golem.v:18014",
+    "golem.v:18027"
+   ],
+   "explanation": "equivalent: proven equal to the unmutated block at every port, so no test can tell them apart"
+  },
+  {
+   "mutant": 22,
+   "verdict": "SIM",
+   "mutation": "mutate -mode cnot1 -module golem_seq_array -cell $golem.v:24381$sub$3559 -port Y -portbit 2 -ctrlbit 3 -wire _5045 -wirebit 2",
+   "source": [
+    "golem.v:12947",
+    "golem.v:24381"
+   ]
+  },
+  {
+   "mutant": 23,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode cnot0 -module golem_seq_array -cell $procmux$8183 -port B -portbit 12 -ctrlbit 6",
+   "source": [
+    "golem.v:16469",
+    "golem.v:16471",
+    "golem.v:16473",
+    "golem.v:16475",
+    "golem.v:16477",
+    "golem.v:16479",
+    "golem.v:16481",
+    "golem.v:16483",
+    "golem.v:16485",
+    "golem.v:16487",
+    "golem.v:16489",
+    "golem.v:16491",
+    "golem.v:16493",
+    "golem.v:16495",
+    "golem.v:16497",
+    "golem.v:16499",
+    "golem.v:20439",
+    "golem.v:20441",
+    "golem.v:20443",
+    "golem.v:20445",
+    "golem.v:20447",
+    "golem.v:20449",
+    "golem.v:20451",
+    "golem.v:20453",
+    "golem.v:20455",
+    "golem.v:20457",
+    "golem.v:20459",
+    "golem.v:20461",
+    "golem.v:20463",
+    "golem.v:20465",
+    "golem.v:20467",
+    "golem.v:20469"
+   ]
+  },
+  {
+   "mutant": 24,
+   "verdict": "EQUIVALENT",
+   "mutation": "mutate -mode const1 -module golem_seq_array -cell $procmux$8908_CMP0 -port B -portbit 0",
+   "source": [
+    "golem.v:13883",
+    "golem.v:13894",
+    "golem.v:17835",
+    "golem.v:17846"
+   ],
+   "explanation": "equivalent: proven equal to the unmutated block at every port, so no test can tell them apart"
+  },
+  {
+   "mutant": 25,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode const0 -module golem_seq_array -cell $golem.v:14476$and$2172 -port Y -portbit 0 -wire _821 -wirebit 0",
+   "source": [
+    "golem.v:14476",
+    "golem.v:8833"
+   ]
+  },
+  {
+   "mutant": 26,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const1 -module golem_seq_array -cell $golem.v:25120$xor$3865 -port A -portbit 0 -wire _5357 -wirebit 0",
+   "source": [
+    "golem.v:13442",
+    "golem.v:25120"
+   ]
+  },
+  {
+   "mutant": 27,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const1 -module golem_seq_core -cell $golem.v:7307$or$1696 -port B -portbit 16 -wire _781 -wirebit 16",
+   "source": [
+    "golem.v:6274",
+    "golem.v:7307"
+   ]
+  },
+  {
+   "mutant": 28,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const1 -module golem_seq_array -cell $procmux$9497_CMP0 -port Y -portbit 0",
+   "source": [
+    "golem.v:15746",
+    "golem.v:15765",
+    "golem.v:19710",
+    "golem.v:19729"
+   ]
+  },
+  {
+   "mutant": 29,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $procmux$7652_CMP0 -port A -portbit 1",
+   "source": [
+    "golem.v:22290",
+    "golem.v:22311"
+   ]
+  },
+  {
+   "mutant": 30,
+   "verdict": "EQUIVALENT",
+   "mutation": "mutate -mode const0 -module golem_seq_core -cell $procmux$10256 -port B -portbit 20",
+   "source": [
+    "golem.v:7337",
+    "golem.v:7339"
+   ],
+   "explanation": "equivalent: proven equal to the unmutated block at every port, so no test can tell them apart"
+  },
+  {
+   "mutant": 31,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode inv -module golem_seq_core -cell $procmux$10248 -port B -portbit 66",
+   "source": [
+    "golem.v:7418",
+    "golem.v:7420",
+    "golem.v:7422",
+    "golem.v:7424",
+    "golem.v:7426",
+    "golem.v:7428",
+    "golem.v:7432"
+   ]
+  },
+  {
+   "mutant": 32,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const0 -module golem_seq_array -cell $golem.v:24546$eq$3632 -port Y -portbit 0 -wire _492 -wirebit 0",
+   "source": [
+    "golem.v:13088",
+    "golem.v:24546"
+   ]
+  },
+  {
+   "mutant": 33,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode const1 -module golem_seq_array -cell $procmux$8889_CMP0 -port B -portbit 0",
+   "source": [
+    "golem.v:14007",
+    "golem.v:14016",
+    "golem.v:17962",
+    "golem.v:17971"
+   ]
+  },
+  {
+   "mutant": 34,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $golem.v:24597$ternary$3673 -port S -portbit 0 -wire _465 -wirebit 0",
+   "source": [
+    "golem.v:13133",
+    "golem.v:24597"
+   ]
+  },
+  {
+   "mutant": 35,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $golem.v:15934$and$2363 -port B -portbit 0",
+   "source": [
+    "golem.v:15934"
+   ]
+  },
+  {
+   "mutant": 36,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell seq0 -port rx_data -portbit 29 -wire rx_data_s0 -wirebit 29",
+   "source": [
+    "golem.v:25203",
+    "golem.v:8385"
+   ]
+  },
+  {
+   "mutant": 37,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell seq2 -port rx_data -portbit 30 -wire rx_data_s2 -wirebit 30",
+   "source": [
+    "golem.v:24870",
+    "golem.v:8387"
+   ]
+  },
+  {
+   "mutant": 38,
+   "verdict": "SIM",
+   "mutation": "mutate -mode cnot0 -module golem_seq_array -cell $procmux$7749 -port S -portbit 4 -ctrlbit 11",
+   "source": [
+    "golem.v:21976",
+    "golem.v:21978",
+    "golem.v:21980",
+    "golem.v:21982",
+    "golem.v:21984",
+    "golem.v:21986",
+    "golem.v:21988",
+    "golem.v:21990",
+    "golem.v:21992",
+    "golem.v:21994",
+    "golem.v:21996",
+    "golem.v:21998",
+    "golem.v:22000",
+    "golem.v:22002",
+    "golem.v:22004",
+    "golem.v:22006"
+   ]
+  },
+  {
+   "mutant": 39,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $procmux$7822_CMP0 -port B -portbit 1",
+   "source": [
+    "golem.v:21691",
+    "golem.v:21718"
+   ]
+  },
+  {
+   "mutant": 40,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode const1 -module golem_seq_core -cell $golem.v:7191$ternary$1668 -port B -portbit 16",
+   "source": [
+    "golem.v:7191"
+   ]
+  },
+  {
+   "mutant": 41,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode cnot1 -module golem_seq_core -cell $golem.v:7263$ternary$1681 -port A -portbit 15 -ctrlbit 1",
+   "source": [
+    "golem.v:7263"
+   ]
+  },
+  {
+   "mutant": 42,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const1 -module golem_seq_array -cell $golem.v:18367$ternary$2678 -port A -portbit 0 -wire _2643 -wirebit 0",
+   "source": [
+    "golem.v:10408",
+    "golem.v:18367"
+   ]
+  },
+  {
+   "mutant": 43,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const0 -module golem_seq_array -cell $golem.v:18382$sub$2685 -port Y -portbit 0 -wire _869 -wirebit 0",
+   "source": [
+    "golem.v:14428",
+    "golem.v:18382",
+    "golem.v:8788"
+   ]
+  },
+  {
+   "mutant": 44,
+   "verdict": "PROOF_REF",
+   "mutation": "mutate -mode const0 -module golem_seq_core -cell $golem.v:7192$or$1669 -port A -portbit 6 -wire _810 -wirebit 6",
+   "source": [
+    "golem.v:6219",
+    "golem.v:7192"
+   ]
+  },
+  {
+   "mutant": 45,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $procmux$8875_CMP0 -port B -portbit 0",
+   "source": [
+    "golem.v:14059",
+    "golem.v:14062",
+    "golem.v:18014",
+    "golem.v:18017"
+   ]
+  },
+  {
+   "mutant": 46,
+   "verdict": "SIM",
+   "mutation": "mutate -mode const0 -module golem_seq_array -cell $golem.v:24853$eq$3815 -port Y -portbit 0 -wire _251 -wirebit 0",
+   "source": [
+    "golem.v:13318",
+    "golem.v:24853"
+   ]
+  },
+  {
+   "mutant": 47,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $golem.v:22842$sub$3327 -port B -portbit 3",
+   "source": [
+    "golem.v:22842"
+   ]
+  },
+  {
+   "mutant": 48,
+   "verdict": "EQUIVALENT",
+   "mutation": "mutate -mode cnot0 -module golem_seq_array -cell $procmux$7637_CMP0 -port A -portbit 1 -ctrlbit 3",
+   "source": [
+    "golem.v:22416",
+    "golem.v:22427"
+   ],
+   "explanation": "equivalent: proven equal to the unmutated block at every port, so no test can tell them apart"
+  },
+  {
+   "mutant": 49,
+   "verdict": "SIM",
+   "mutation": "mutate -mode inv -module golem_seq_array -cell $golem.v:17937$or$2658 -port B -portbit 0 -wire _2325 -wirebit 0",
+   "source": [
+    "golem.v:10246",
+    "golem.v:17874",
+    "golem.v:17937"
+   ]
+  },
+  {
+   "mutant": 50,
+   "verdict": "SIM",
+   "mutation": "mutate -mode cnot1 -module golem_seq_array -cell $procmux$7055 -port B -portbit 13 -ctrlbit 29 -wire pin_cfg_wdata -wirebit 13",
+   "source": [
+    "golem.v:25173",
+    "golem.v:8364"
+   ]
+  }
+ ]
+}
