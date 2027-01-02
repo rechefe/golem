@@ -664,7 +664,7 @@ This build, as of 2027-01-02 (`main` at fc3f7e8):
   #379 puts the one-sided 95% lower bound near 93%, under the 95% in `PLAN.md`'s Definition of
   done item 3. The score is one block-level figure recorded against every live `SEQ-*` ID, the
   run is not part of `make ci`, and the other blocks are not measured (issue #51). No `make`
-  target or CI job checks that the matrix is current; it was current at fc3f7e8 (`python3
+  target or CI job checks that the matrix is current; it was current at e681587 (`python3
   test/traceability.py --check`).
 - **Checked by inspection only:** `PMM-PAR-005` (a rule on programs), named in comments.
 - **No read-back** of `PC`, instruction memory or write-only registers (the MAC configuration
