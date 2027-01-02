@@ -12,7 +12,8 @@ In Jewish folklore a golem is shaped from clay and animated by a word written on
 spec is a requirement with an ID, and the goal is a property or test for each one, checked
 against the RTL. Today 229 of the 230 live requirements are cited by at least one property or
 test; the one left, `PMM-PAR-005`, is a rule on programs checked by inspection. The matrix is
-`test/traceability.md`; mutation-kill scores are not measured yet (see `docs/writeup.md`).
+`test/traceability.md`, which counts citations differently (see `docs/writeup.md`). Mutation
+kill is measured for the sequencer array only: 44 of 44 non-equivalent mutants killed (#379).
 
 ## How it's built
 

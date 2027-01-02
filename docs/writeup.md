@@ -311,10 +311,10 @@ one word, a repeat code as 0, and raises IRQ flag 0 on a bad frame. Both run at 
 whole chip, with the dividers and the far end's timing scaled down: two frames out; frames, a
 repeat code and a bad inverted byte in. A second test, on RTL only, runs the real rate: a 9 ms
 leader of 38 kHz carrier and a received repeat code. Limits: the receiver checks only the
-command's inverse (the address pair does not fit in the 32 words and is the host's to check);
-a frame cut short is not timed out, so the next frame is lost and, for cuts after 14 to 18
-bits, a wrong word can be pushed with no flag (`test/asm/nec.py`); the input must be a `uio` pin (`SEQ-JMP-004`); the
-transmitter sends no repeat codes.
+command's inverse (the address pair does not fit in the 32 words and is the host's to check); a
+frame cut short is not timed out, so the next frame is lost and, for cuts after 14 to 18 bits,
+a wrong word can be pushed with no flag (`test/asm/nec.py`); the input must be a `uio` pin
+(`SEQ-JMP-004`); the transmitter sends no repeat codes.
 
 **VGA 640x480** (`test/asm/vga.py`, #363): four sequencers. Sequencer 0 times the line and
 drives HSYNC on `uio[0]`; sequencer 1 counts lines and drives VSYNC on `uio[1]`; sequencer 2
@@ -450,7 +450,9 @@ agents' rules say a test may cite a requirement only if it fails when that requi
 designer PRs #223 and #266 were partly about making such checks falsifiable. Since #368 a
 generated traceability matrix, `test/traceability.md` (from `test/traceability.py`), maps each
 requirement to the properties and tests that cite it. Its mutation-kill column, which `PLAN.md`
-asks for, reads "not measured" for all 230 live requirements: no `mcy` run exists (section 8).
+asks for, is filled for the sequencer array only (section 8); the other blocks read "not
+measured". The matrix counts a mention in a comment as a citation, so its "no named property
+or test" list differs from the count in the table above.
 
 ### emet, the property language
 
@@ -656,11 +658,14 @@ This build, as of 2027-01-02 (`main` at fc3f7e8):
 - **Not written on `main`:** PS/2 and CAN programs (section 5); the host side of USB
   (enumeration, IN transactions); a host SDK (the cocotb `Chip` class in
   `test/test_programs.py` is the only host implementation).
-- **Mutation kill not measured.** The traceability matrix exists (`test/traceability.md`, #368),
-  but its mutation-kill column reads "not measured" for every requirement: `mcy` (`PLAN.md`'s
-  Definition of done item 3; issue #51) has not been run. A PR for `mcy` on `golem_seq_array`
-  (#379) is not merged. No `make` target or CI job checks that the matrix is current; it was
-  current at fc3f7e8 (`python3 test/traceability.py --check`).
+- **Mutation kill measured on one block.** An `mcy` run on `golem_seq_array` (#379, merged
+  2027-01-02) made 49 mutants: 31 killed by `test/test_seq_rtl.py`, 13 by the `seq_ref` proof
+  and 5 proven equivalent, so 44 of 44 non-equivalent mutants were killed. The sample is small:
+  #379 puts the one-sided 95% lower bound near 93%, under the 95% in `PLAN.md`'s Definition of
+  done item 3. The score is one block-level figure recorded against every live `SEQ-*` ID, the
+  run is not part of `make ci`, and the other blocks are not measured (issue #51). No `make`
+  target or CI job checks that the matrix is current; it was current at fc3f7e8 (`python3
+  test/traceability.py --check`).
 - **Checked by inspection only:** `PMM-PAR-005` (a rule on programs), named in comments.
 - **No read-back** of `PC`, instruction memory or write-only registers (the MAC configuration
   region included), and no FIFO flush.
@@ -676,16 +681,16 @@ passed (the whole-chip bench on the netlist, with the two tests named in section
 `precheck` passed in 1 hour 4 minutes. This write-up does not give slack figures for the MAC
 build.
 
-Three changes to `src/config.json` made it pass, each job inside 6 hours: #354 runs OpenROAD
-on the runner's 4 threads (it had routed on one) and drops the clock nets' non-default routing
+Three changes to `src/config.json` made it pass, each job inside 6 hours: #354 runs OpenROAD on
+the runner's 4 threads (it had routed on one) and drops the clock nets' non-default routing
 rule; #366 derates global-routing capacity less (10% instead of 30%, after about 1200
 overflows) and widens the post-global-routing hold margin from 0.05 to 0.1 ns; and #376 makes
 Magic, not KLayout, write the submitted GDS, because KLayout's GDS made every via a cell
 instance and the precheck's single-threaded DRC connectivity extraction then ran for over 6
-hours. The earlier MAC attempts: run 52926314909 hit the 6-hour limit in detailed routing,
-run 53011278387 failed hold at the fast corner (with setup warnings at the slow corner and
-max-cap warnings at all three, which #366's routing change addressed), and run 53109096296 passed GDS and gate level
-but its precheck hit the 6-hour limit.
+hours. The earlier MAC attempts: run 52926314909 hit the 6-hour limit in detailed routing, run
+53011278387 failed hold at the fast corner (with setup warnings at the slow corner and max-cap
+warnings at all three, which #366's routing change addressed), and run 53109096296 passed GDS
+and gate level but its precheck hit the 6-hour limit.
 
 **Before the MAC (history).** Pre-MAC, gds run 52784721474 (2026-12-30/31) met setup at all
 three corners with #330's configuration (wire RC values and a repair step after global
