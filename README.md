@@ -1,18 +1,18 @@
 # Golem
 
 **Clay until you write the word.** Golem is a reprogrammable protocol-emulator ASIC: silicon
-that becomes a UART, an SPI or I2C bus, an SWD probe or a JTAG host, depending on the program
-you load into it. USB low-speed is planned; it needs the MAC units, which are not wired in yet.
-Built for the [Jane Street protocol emulator ASIC
+that becomes a UART, an SPI or I2C bus, an SWD probe, a JTAG host, a USB low-speed device, a
+1-Wire master, a WS2812 LED driver, an NEC infrared transmitter and receiver, or a VGA output,
+depending on the program you load into it. Built for the [Jane Street protocol emulator ASIC
 competition](https://blog.janestreet.com/protocol-emulator-asic-competition/) on IHP 130nm
 CMOS5L via [Tiny Tapeout](https://tinytapeout.com), 8x4 tiles.
 
 In Jewish folklore a golem is shaped from clay and animated by a word written on it:
 **אמת**, *emet*, "truth". Our verification layer carries that name. Every behaviour in the
 spec is a requirement with an ID, and the goal is a property or test for each one, checked
-against the RTL. Today 180 of the 230 live requirements are cited by at least one property or
-test; most of the rest belong to the MAC block, which is not wired in yet (see
-`docs/writeup.md`).
+against the RTL. Today 229 of the 230 live requirements are cited by at least one property or
+test; the one left, `PMM-PAR-005`, is a rule on programs checked by inspection. The matrix is
+`test/traceability.md`; mutation-kill scores are not measured yet (see `docs/writeup.md`).
 
 ## How it's built
 
@@ -30,12 +30,16 @@ test; most of the rest belong to the MAC block, which is not wired in yet (see
 
 ## Status
 
-The whole chip is wired: a host SPI link, program memory, four sequencers with TX and RX
-FIFOs, and a shared array of protocol pins. UART, SPI, I2C, SWD and JTAG programs, written
-with the assembler in `test/asm/`, are loaded over the host SPI link and pass in a simulation of
-the whole chip (`test/test_programs.py`). The MAC-assist units (`spec/mac.md`) are not wired in
-yet, so every clock is a tick. The competition write-up is [`docs/writeup.md`](docs/writeup.md);
-the plan and its current Focus are in `PLAN.md`.
+The whole chip is wired: a host SPI link, program memory, four sequencers with TX and RX FIFOs,
+a shared array of protocol pins, and the MAC-assist units (`spec/mac.md`: tick dividers,
+deadline timers, CRC, bit stuffer, NRZI coder, packet detector), which are bypassed out of
+reset. UART, SPI, I2C, SWD, JTAG, USB low-speed (the device's part with a deadline), WS2812,
+1-Wire, NEC infrared and VGA programs, written with the assembler in `test/asm/`, are loaded
+over the host SPI link and pass in a simulation of the whole chip (`test/test_programs.py`,
+`test/test_chip_usb.py`). The MAC build hardened on the 8x4 die at 48 MHz and passed the
+gate-level tests and the Tiny Tapeout precheck (gds run 53215730759, 2027-01-02). The
+competition write-up is [`docs/writeup.md`](docs/writeup.md); the plan and its current Focus
+are in `PLAN.md`.
 
 ## Build
 
