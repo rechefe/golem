@@ -14,7 +14,7 @@
    "PROOF_REF": 13,
    "SIM": 31
   },
-  "wall_clock_minutes": null,
+  "wall_clock_minutes": 6,
   "cores": 4,
   "bmc_depth": 12
  },
