@@ -7,6 +7,7 @@ and, on top of it, asserts its requirement's Acceptance values as literals read 
 
 from __future__ import annotations
 
+import itertools
 import random
 
 import cocotb
@@ -145,6 +146,24 @@ async def test_mac_chn_002_what_the_chain_hands_back(dut):
                         assert out["chn_out_pins_s2"] == bit
                     decoded = int(bit == 0) if owned and d else bit
                     assert out["chn_in_bit_s2"] == decoded
+
+    # In SE0, with and without an `IN` at the edge, and for each way the detector is not `s`'s.
+    for det_en, det_src in ((1, 2), (0, 2), (1, 1)):
+        b = await boot(dut)
+        await b.cfg(0x69, 0x10)  # DET_DP = pin 0, DET_DM = pin 1
+        await b.cfg(0x6A, det_en << 7 | det_src)
+        await b.maccfg(2, CODER | DIR)
+        raw = det_en and det_src == 2
+        for lv, level, chn_in in itertools.product((0, 1), repeat=3):
+            b.i.pin_in = 2  # not SE0, so the sample sets LV
+            await b.in_bit(2, lv)
+            b.i.chn_in_pin[2] = lv
+            assert (await b.peek())["chn_in_bit_s2"] == 1, "LV is not the value set up"
+            b.i.pin_in = 0
+            await b.to_tick(2)
+            b.i.chn_in[2], b.i.chn_in_pin[2] = chn_in, level
+            got = (await b.clock())["chn_in_bit_s2"]
+            assert got == (level if raw else int(level == lv)), (det_en, det_src, lv, level, chn_in)
 
 
 @cocotb.test()

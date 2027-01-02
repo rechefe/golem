@@ -47,7 +47,7 @@ class MacSeqBlock:
                 claim_ref=[mac[f"claim_ref_s{s}"] for s in range(4)],
                 stf_we=[mac[f"stf_we_s{s}"] for s in range(4)],
                 chn_out_pins=[mac[f"chn_out_pins_s{s}"] for s in range(4)],
-                chn_in_bit=[mac.get(f"chn_in_bit_s{s}") for s in range(4)],
+                chn_in_bit=[mac[f"chn_in_bit_s{s}"] for s in range(4)],
                 trap=[mac[f"trap_s{s}"] for s in range(4)],
                 trap_pc=[mac[f"trap_pc_s{s}"] for s in range(4)], irq_set=mac["irq_set"])
 
