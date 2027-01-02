@@ -1,0 +1,45 @@
+# mcy mutation run of golem_seq_array (PLAN.md, Definition of done item 3; issue #325).
+# Run it with `python3 formal/mcy_seq.py run`, which copies this file and src/golem.v into the
+# ignored work directory formal/mcy_seq/. The tests are the subcommands of mcy_seq.py.
+#
+# A mutant goes down the list until one test settles it:
+#   sim  the sequencer cocotb run, test/test_seq_rtl.py
+#   eq   a proof that the mutant equals the unmutated block at every port (no test could kill it)
+#   ref  the assertions of seq_ref.sby, as a bounded check
+#   seq  the assertions of seq.sby, as a bounded check
+[options]
+size 100
+seed 1
+tags SIM PROOF_REF PROOF_SEQ EQUIVALENT SURVIVED
+
+[script]
+read_verilog golem.v
+prep -top golem_seq_array
+
+[logic]
+if result("sim") == "FAIL":
+    tag("SIM")
+elif result("eq") == "EQ":
+    tag("EQUIVALENT")
+elif result("ref") == "FAIL":
+    tag("PROOF_REF")
+elif result("seq") == "FAIL":
+    tag("PROOF_SEQ")
+else:
+    tag("SURVIVED")
+
+[test sim]
+expect PASS FAIL
+run python3 $PRJDIR/../mcy_seq.py sim
+
+[test eq]
+expect EQ NEQ UNDECIDED
+run python3 $PRJDIR/../mcy_seq.py eq
+
+[test ref]
+expect PASS FAIL
+run python3 $PRJDIR/../mcy_seq.py ref
+
+[test seq]
+expect PASS FAIL
+run python3 $PRJDIR/../mcy_seq.py seq
