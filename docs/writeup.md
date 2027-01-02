@@ -15,7 +15,9 @@ Golem is four small, cycle-exact sequencers that drive and sample a shared array
 pins. A host (the RP2040 or RP2350 on the Tiny Tapeout demo board) loads a program into each
 sequencer over SPI, configures its pins, starts it, and moves data through per-sequencer TX and RX
 FIFOs over the same link. A protocol is a program of at most 32 16-bit instructions plus a few
-configuration bytes. The chip as built has no protocol-specific logic.
+configuration bytes. The chip has no logic for any one protocol: the MAC-assist units are
+configurable helpers (a tick divider, a deadline timer, a CRC with a programmable polynomial, a
+bit stuffer, a line coder, a packet-boundary detector) that a program uses or leaves alone.
 
 The instruction set (`spec/seq.md`) is close to the RP2040 PIO's. That is a result, not a
 starting point: the project's workload study wrote UART, SPI, I2C, SWD and USB low-speed as
@@ -25,10 +27,11 @@ each forced by a workload: a conditional branch whose pin index is in the instru
 (`SEQ-JMP-004`, needed by I2C), and three MAC-assist features: a CRC/stuffer/coder chain in the
 sequencer's clock-enable path as well as its data path (USB bit stuffing), a deadline timer that
 can break a blocked `WAIT` (I2C clock stretching), and a fractional tick divider with edge resync
-(UART and USB receive). Only the first is in this build: the MAC units are specified
-(`spec/mac.md`) and have RTL, but are not wired into the chip (section 8).
+(UART and USB receive). All four are in this build: the MAC units (`spec/mac.md`) were wired into
+the chip by #299 on 2026-12-31. Out of reset they are bypassed and every clock is a tick.
 
-What is demonstrated today, in simulation of the RTL of the whole chip (`test/test_programs.py`):
+What is demonstrated today, in simulation of the RTL of the whole chip (`test/test_programs.py`
+and `test/test_chip_usb.py`):
 
 - a UART transmitter and receiver on two sequencers at once, full duplex, with framing-error
   detection through an IRQ flag;
@@ -39,22 +42,33 @@ What is demonstrated today, in simulation of the RTL of the whole chip (`test/te
   SWDIO and SWCLK, checked for writes, reads, WAIT, FAULT, no answer and a wrong read parity;
 - a JTAG host (IEEE 1149.1): one program that clocks the TAP while the host computes TMS,
   checked for reset, IDCODE, instruction and data register scans, a register written and read
-  back, and a 300-bit BYPASS scan that the host leaves unread until both FIFOs stop it.
+  back, and a 300-bit BYPASS scan that the host leaves unread until both FIFOs stop it;
+- a USB low-speed device, the part with a deadline: a receiver and a transmitter on two
+  sequencers with the MAC units, which ACKs a data packet with a good CRC16 inside USB's
+  turnaround window, ignores a bad one, and sends no ACK for a packet the RX FIFO could not take;
+- a WS2812 LED data line, checked bit by bit against the datasheet's timing by a chain of LED
+  models, with the host feeding a 12-LED strip while it is being sent;
+- a 1-Wire bus master at standard speed: reset and presence, and Read ROM from a DS18B20-like
+  slave whose timing is as late and short as the datasheet allows;
+- an NEC infrared transmitter (38 kHz carrier) and receiver running at once on two sequencers;
+- a VGA 640x480 output on all four sequencers, a colour-bar picture that the test rebuilds from
+  the pads and compares pixel by pixel.
 
 Each program is assembled, loaded over the host SPI link as a host would load it, run, and
 checked against an independent far-end model on the pins. The tests use only the top-level
 ports, so they also run on the gate-level netlist (`GATES=yes`).
 
 The `gds` workflow (`.github/workflows/gds.yaml`) hardens the design, runs the Tiny Tapeout
-precheck and runs the whole-chip bench (`test.py`, `test_programs.py`, `test_top.py` and
-`test_chip_mac.py`, whose one test is skipped until the MAC ports are wired) on the gate-level
-netlist. Only the whole-chip bench runs on the netlist: the block-level benches
-(`Makefile.seq`, `.pmm`, `.hst`, `.fif`, `.uart_tx` and the others) run on RTL only, also
-inside that job. On 8x4 at 48 MHz, `main`'s nightly gds run 52718703808 on 129b986, which
-includes the SWD programs (#327), passed GDS, gate level and precheck on 2026-12-30, so the SWD
-test has run on the netlist. The run that hardened #330's timing configuration (run
-52784721474, section 8) also passed gate level. The JTAG test (#343) is newer than both runs
-and has not yet run on the gate-level netlist.
+precheck and runs the whole-chip bench (`test.py`, `test_programs.py`, `test_top.py`,
+`test_chip_mac.py` and `test_chip_usb.py`, `test/Makefile`) on the gate-level netlist. Only the
+whole-chip bench runs on the netlist: the block-level benches (`Makefile.seq`, `.pmm`, `.hst`,
+`.fif`, `.uart_tx`, `.mac` and the others) run on RTL only, also inside that job. The MAC build
+on 8x4 at 48 MHz, gds run 53215730759 on 72e1145 (2027-01-01/02), passed GDS, gate level and
+precheck (section 8). Its `src/`, `rtl/` and `info.yaml` are the same as `main`'s at fc3f7e8,
+and its tests include every program above, so each has run on the netlist, the VGA test with 8
+visible lines. Two whole-chip tests do not run at gate level: the full VGA frame, which runs
+only when asked for (`VGA_FULL=1`), and the NEC test at the real bit rate, skipped on the
+netlist for its length (700 000 clocks).
 
 ## 2. Architecture
 
@@ -72,10 +86,13 @@ flowchart LR
     fif -- "tx_data, rx_full" --> seq
     seq -- "tx_pop, rx_push, stall" --> fif
     fif -- "levels, sticky errors" --> hst
+    hst -- "config bytes 0x50..0x6F<br/>RUN, SRST" --> mac["golem_mac<br/>MAC-assist units"]
+    seq -- "maccfg, pin_in, chain data" --> mac
+    mac -- "tick_en, mac_flags, mac_crc,<br/>chain, trap, irq_set" --> seq
     seq <-- "uio[7:0], ui_in[7:3], uo_out[7:4,2:1]" --> pins(["protocol pins"])
 ```
 
-The top level, `rtl/src/top.ml`, instantiates four blocks and wires them by the signal names of
+The top level, `rtl/src/top.ml`, instantiates five blocks and wires them by the signal names of
 their spec interface tables:
 
 | Block | Spec | RTL | What it is |
@@ -84,7 +101,7 @@ their spec interface tables:
 | `golem_pmm` | `spec/pmm.md` (`PMM-*`) | `rtl/src/pmm.ml` | Instruction memory: `N` x 32 words x 16 bits = 2048 flip-flops, read combinationally at `pc` so a taken branch costs no cycle (`PMM-MEM-002`). Park-and-reload for programs longer than 32 words (`PMM-PAR-*`). |
 | `golem_seq_array` | `spec/seq.md` (`SEQ-*`) | `rtl/src/seq_array.ml`, `seq_core.ml`, `seq_pins.ml` | Four sequencer cores, their configuration registers, the protocol input synchronisers and the pin output registers. |
 | `golem_fif` | `spec/fif.md` (`FIF-*`) | `rtl/src/fif.ml` | Two FIFOs per sequencer (TX and RX), `DEPTH` = 4 words of 32 bits each, levels, park/stall status and sticky overflow/underflow bits. |
-| `golem_mac` | `spec/mac.md` (`MAC-*`) | `rtl/src/mac.ml` | MAC-assist units. Emitted into `src/golem.v` but **not instantiated** by the top in this build. |
+| `golem_mac` | `spec/mac.md` (`MAC-*`) | `rtl/src/mac.ml` | MAC-assist units, wired in by #299: per sequencer a fractional tick divider with resync, a deadline timer and a 16-bit CRC; once, a claimable bit stuffer and NRZI coder and a SOP/EOP detector. Configured by the host at `0x50` to `0x6F` (`MAC-MAP-001`); bypassed out of reset. `src/golem.v` also holds `golem_mac_crc32`, the `CRC_W` = 32 build, for tests only (#346, `MAC-CRC-005`); the chip does not use it. |
 
 **One sequencer.** State is `PC` (5 bits), scratch registers `X` and `Y`, and 32-bit shift
 registers `OSR` (filled from the TX FIFO) and `ISR` (drained to the RX FIFO), each with a shift
@@ -100,7 +117,8 @@ fetch stall or arbitration, so a program's pin waveform is computable from its s
 side-set, each a base and a width. Per pin the host sets open drain (`uio` only), output and
 input invert, and synchroniser depth 1 or 2 (`SEQ-PIN-007` to `-010`). If two sequencers write a
 pin at one edge the lowest-numbered wins (`SEQ-PIN-006`). Eight IRQ flags are shared by all
-sequencers and the host (`SEQ-IRQ-001`); that is how sequencers hand off within a bit time.
+sequencers and the host (`SEQ-IRQ-001`), and a MAC deadline timer can raise one (`SEQ-IRQ-004`);
+that is how sequencers hand off within a bit time.
 
 ### Pin map
 
@@ -190,9 +208,11 @@ second decoder that shares no constant with the assembler.
 
 ### Example programs
 
-All five live in `test/asm/`, each with its pin assignment, its host word format and a
+All ten live in `test/asm/`, each with its pin assignment, its host word format and a
 far-end model that sees only pad levels. Assembled sizes: UART TX 9 words, UART RX 13, SPI
-master 11, I2C master 30, SWD read 29, SWD write 31, JTAG 4, against the 32-word limit.
+master 11, I2C master 30, SWD read 29, SWD write 31, JTAG 4, USB receiver 32 and transmitter
+25, WS2812 11, 1-Wire master 24, NEC transmitter 27 and receiver 29, VGA 12, 27, 17 and 16 (one
+program per sequencer), against the 32-word limit.
 
 **UART** (`test/asm/uart.py`): 8N1, LSB first, 8 ticks per bit; TX on sequencer 0 (`uio[0]`), RX
 on sequencer 1 (`uio[1]`). The TX program:
@@ -253,6 +273,60 @@ returns one TDO bit per clock, 32 to a word. TCK stops low while the program wai
 word and high while the RX FIFO is full. There is no `TRST`; the TAP is reset with five clocks
 of TMS high.
 
+**USB low-speed device** (`test/asm/usb.py`, model tests in `test/asm/test_usb.py`, whole chip
+in `test/test_chip_usb.py`; #355, #367): the part of a device with a deadline. D+ is `uio[0]`,
+D- `uio[1]`; a tick is 4 clocks and a bit 8 ticks (1.5 Mbit/s), with the divider resynced on D+
+(`MAC-CLK-002`). Sequencer 0 receives with the MAC units doing NRZI, bit stuffing, SOP/EOP and
+CRC16; sequencer 1 transmits the handshake and owns a deadline timer, so a packet that is not
+stored in time gets no answer (`MAC-TMR-*`). The whole-chip test checks that a good data packet
+is ACKed and read back whole, that a bad CRC16 gets no answer and raises a flag, that a packet
+with stuffed bits is ACKed, that a packet the RX FIFO cannot take is not ACKed (#367), and that
+a NAK the host queues replaces the ACK. The answer starts 2.88 bit times after the EOP on the
+whole chip, inside USB 2.0's window of 2 to 7.5. Limits: the host queues one expected token,
+read once from the TX FIFO, and the CRC5 is checked by an exact match of the whole token, so
+the device answers one address, endpoint and PID; there are no IN transactions; the data PID is
+not checked (the receiver uses all 32 words); buffering and enumeration are the host's.
+
+**WS2812** (`test/asm/ws2812.py`, #361): the LED data line on `uo_out[1]`, one clock per tick.
+A bit is 60 clocks (1.25 us), high for 19 (a 0) or 38 (a 1). The host sends a bit count, then
+one word per LED. The far end is a chain of LED models that decodes each bit by its high time,
+checks every high and low time against the datasheet's tolerance, latches on the 50 us reset
+and passes extra bits on; the whole-chip test sends two frames back to back into three LEDs,
+then a 12-LED strip that the host feeds while it is being sent. Limits: the gap after a frame is
+64 us, which covers the 50 us reset but not the 280 us newer WS2812B parts need; the host must
+deliver each LED word within 30 us, or the line rests low inside a frame.
+
+**1-Wire master** (`test/asm/onewire.py`, #362): DQ on `uio[0]`, open drain, one tick per us
+from the tick divider. One TX word per operation: a reset with presence detect, or eight slots
+that write a byte and read the line in each. The far end is a DS18B20-like slave that times
+what the master drives against the datasheet's limits; the whole-chip test resets an empty bus
+(no presence), then reads the ROM code from a slave whose presence pulse and read 0 are as late
+and short as allowed, and the host checks the CRC8. The slave knows only reset and Read ROM, so
+only those are tested; standard speed only.
+
+**NEC infrared** (`test/asm/nec.py`, #364): the transmitter drives the 38 kHz-modulated LED
+signal on `uo_out[5]` (a tick is an eighth of a carrier period); the receiver reads a
+demodulator module's output on `uio[1]` at T/16 per tick and pushes the frame's four bytes as
+one word, a repeat code as 0, and raises IRQ flag 0 on a bad frame. Both run at once on the
+whole chip, with the dividers and the far end's timing scaled down: two frames out; frames, a
+repeat code and a bad inverted byte in. A second test, on RTL only, runs the real rate: a 9 ms
+leader of 38 kHz carrier and a received repeat code. Limits: the receiver checks only the
+command's inverse (the address pair does not fit in the 32 words and is the host's to check); a
+frame cut short is not timed out, so the next frame is lost and, for cuts after 14 to 18 bits,
+a wrong word can be pushed with no flag (`test/asm/nec.py`); the input must be a `uio` pin
+(`SEQ-JMP-004`); the transmitter sends no repeat codes.
+
+**VGA 640x480** (`test/asm/vga.py`, #363): four sequencers. Sequencer 0 times the line and
+drives HSYNC on `uio[0]`; sequencer 1 counts lines and drives VSYNC on `uio[1]`; sequencer 2
+draws the pixels; sequencer 3 toggles a band pin, `uio[2]`, that sequencer 2 branches on. They
+hand off through IRQ flags. A pixel is 2 clocks, 24 MHz instead of 25.175, so the frame rate is
+57.14 Hz. Colour is 2 bits each of R, G and B on the six output-only pins; the picture is 64
+colour bars of 10 pixels whose order flips every 80 lines. The far end is a monitor model that
+measures both syncs and the colour pins with no tolerance and rebuilds the frame. The full
+640x480 frame passes on the whole chip with `VGA_FULL=1` (about 4 minutes of simulation), and
+its image is byte-identical to the one the model run draws; CI and the gate-level run draw 8
+visible lines.
+
 ### Loading and running a program over SPI
 
 A transfer is mode 0, MSB first: a command byte `{rw, addr[6:0]}` (`HST-FRM-004`; write `addr`,
@@ -266,6 +340,10 @@ where it holds (`HST-FRM-006`, `HST-WIN-001`). The map is in `spec/hst.md`. The 
    `PMAP_SET`, `PMAP_IN`, `PMAP_SIDE`, `OSHIFT`, `ISHIFT` (`HST-MAP-004`).
 3. Write per-pin modes if the program needs them (any time before step 7): `OD` (`0x40`),
    `OINV0/1`, `IINV0/1`, `SDEPTH0/1` (`0x41` to `0x46`). The I2C test writes `OD` = `0x03`.
+   If the program uses the MAC units, write their configuration in the same way: `MSEL` at
+   `0x50` picks the sequencer whose fields `0x51` to `0x66` then write (tick divider, deadline
+   timer, CRC); the shared stuffer, coder, detector and CRC-select fields are at `0x67` to
+   `0x6C` (`MAC-MAP-001`). The 1-Wire, NEC and USB tests do this.
 4. Load the program in one transfer: command `0x70`, the pointer byte `s << 5` (`PMEM_PTR`), then
    two bytes per instruction, high byte first, into `PMEM_DATA` (`HST-PGM-001`, `HST-PGM-002`).
    The pointer carries from the word index into the sequencer index, so one 258-byte transfer can
@@ -289,39 +367,55 @@ longer than 32 words can run in phases this way, outside any deadline window (`P
 ## 5. Flexibility
 
 The judging question is whether the chip can be reprogrammed for protocols it was not designed
-for. Golem's answer is structural: there is no protocol logic in the chip as built. UART, SPI,
-I2C, SWD and JTAG exist only as files in `test/asm/`, and the whole-chip tests load them over
-the host link like any other program. A new protocol is a new program, a pin configuration and
-a host-side word format.
+for. Golem's answer is structural: there is no logic for any one protocol in the chip as built.
+UART, SPI, I2C, SWD, JTAG, USB, WS2812, 1-Wire, NEC and VGA exist only as files in `test/asm/`,
+and the whole-chip tests load them over the host link like any other program. A new protocol is
+a new program, a pin configuration, MAC settings if it uses the units, and a host-side word
+format.
 
-SWD and JTAG are the latest examples, both added after the chip was wired: SWD on 2026-12-30
-(#327) and JTAG on 2026-12-31 (#343). Each PR changed only files under `test/`: the programs, a
-far-end target and their tests. No RTL or spec file changed. SWD was one of the workload
-study's protocols, so it shows the reprogramming path on the finished chip, not a protocol
-outside what the instruction set was sized for. JTAG was a planned target (`PLAN.md`'s Must tier
-lists JTAG/SWD, and the `SEQ-PIN-002` and `SEQ-MAC-002` Notes size the pin group for its
-`out pins, 2`), but the study had no JTAG program, and none existed until #343.
+Every program since the chip was wired was added that way. SWD (#327, 2026-12-30) and JTAG (#343,
+2026-12-31) came after the core chip was wired; USB low speed (#355, with #367 on 2027-01-01),
+WS2812 (#361), 1-Wire (#362), NEC (#364) and VGA (#363), all on 2026-12-31, came after the MAC
+units were wired (#299, the same day). Each PR changed only files under `test/`: the programs,
+a far-end model and their tests. No RTL or spec file changed. SWD and USB were workload-study
+protocols, and the MAC units were designed for USB, so they show the reprogramming path on the
+finished chip, not protocols outside what the chip was sized for. JTAG was a planned target
+(`PLAN.md`'s Must tier lists JTAG/SWD, and the `SEQ-PIN-002` and `SEQ-MAC-002` Notes size the
+pin group for its `out pins, 2`), but the study had no JTAG program, and none existed until
+JTAG's PR, #343.
+
+1-Wire, WS2812, NEC and VGA were added at the owner's request to show protocols the competition
+does not list (it lists UART, SPI, I2C, USB low speed, 10 Mbit Ethernet, JTAG, SWD, PS/2 and
+CAN). None of the four is named in `PLAN.md` or in `spec/`, and none was among the workload
+study's programs (UART, SPI, I2C, SWD, USB low speed), so none was a planned target. 1-Wire and
+NEC use the tick divider; WS2812 and VGA run at one tick per clock.
 
 A program can drive and sample any pin with exact tick timing, make a clock with side-set in the
 same tick as data, shift 1 to 32 bits in either bit order, wait or branch on pins, flags and
-counters, use open drain, and coordinate up to four sequencers through IRQ flags. Status per
-protocol ("written" means on `main` and passing on the chip RTL; the rest is analysis):
+counters, use open drain, divide its tick by a fractional ratio, put a CRC, a bit stuffer and a
+line coder between its shift registers and the pins, break a blocked wait with a deadline, and
+coordinate up to four sequencers through IRQ flags. Status per protocol ("written" means on
+`main` and passing on the chip RTL; the rest is analysis):
 
 | Protocol | Status | What it needs from Golem |
 |----------|--------|--------------------------|
-| UART, SPI master, I2C master | Written, tested on the whole chip | Nothing beyond this build. Real-world bit rates need the tick generator (section 8). |
-| SWD | Written, tested on the whole chip (#327): a read and a write program on two sequencers, `test/asm/swd.py`, `test_programs.test_swd_loaded_over_host_spi` | Nothing beyond this build; the program and the host handle parity, since the CRC unit is not wired. |
+| UART, SPI master, I2C master | Written, tested on the whole chip | Nothing beyond this build. Real-world bit rates come from the tick divider (`MAC-CLK-001`); the whole-chip tests run them at one tick per clock (section 8). |
+| SWD | Written, tested on the whole chip (#327): a read and a write program on two sequencers, `test/asm/swd.py`, `test_programs.test_swd_loaded_over_host_spi` | Nothing beyond this build; the host computes and checks parity. |
 | JTAG | Written, tested on the whole chip (#343): one program, `test/asm/jtag.py`, `test_programs.test_jtag_loaded_over_host_spi` | Nothing beyond this build: 4 pins, `out pins, 2` for TDI/TMS, side-set TCK; the host computes TMS. No `TRST`. |
+| USB low speed (device) | Written, tested on the whole chip (#355, #367): a receiver and a transmitter, `test/asm/usb.py`, `test_chip_usb.test_mac_flg_001_usb_ls_handshake_over_the_chip` | The MAC units: NRZI, bit stuffing that stalls the sequencer's tick, CRC16 with a residue flag, tick resync, SOP/EOP detection and a deadline timer. The two sequencers hand off through IRQ flags. One token per run, no IN transactions (section 4). |
+| WS2812 | Written, tested on the whole chip (#361): `test/asm/ws2812.py`, `test_programs.test_ws2812_loaded_over_host_spi` | Nothing beyond one output pin; a 64 us reset gap, and the host must keep the FIFO fed (section 4). |
+| 1-Wire master | Written, tested on the whole chip (#362): `test/asm/onewire.py`, `test_programs.test_onewire_loaded_over_host_spi` | Open drain on a `uio` pin and the tick divider (1 us per tick); the host checks the CRC8. Standard speed only. |
+| NEC infrared TX and RX | Written, tested on the whole chip (#364): `test/asm/nec.py`, `test_programs.test_nec_loaded_over_host_spi` and `test_nec_at_the_real_rate` | The tick divider on each sequencer; the receiver's input on a `uio` pin. No repeat codes sent; the host checks the address pair (section 4). |
+| VGA 640x480 | Written, tested on the whole chip (#363): four programs, `test/asm/vga.py`, `test_programs.test_vga_short_frame_loaded_over_host_spi` and `test_vga_full_frame_loaded_over_host_spi` (`VGA_FULL=1`) | All four sequencers, handing off through IRQ flags; 2 clocks per pixel (57.14 Hz frame), 2 bits per colour channel. |
 | PS/2 | Not written, not analysed in the specs | Named only in `PLAN.md`'s list of cut programs. Two open-drain lines with a device-driven clock fit `WAIT` on the clock pin plus `IN`/`OUT`; parity as for SWD. |
 | CAN | Not written | Needs an external transceiver and stuffing after five equal bits of either value with the stuffed bit counted in the next run, which the v1 stuffer does not do (`spec/mac.md`, "What this file does not specify"). |
-| USB low speed | Study program on the study branch | Needs the MAC units: NRZI, bit stuffing that stalls the sequencer's tick, CRC5/CRC16 with a residue flag, tick resync and SOP/EOP detection. Two sequencers (RX and TX) hand off through an IRQ flag. Specified (`spec/mac.md`), RTL exists, not wired. |
 | 10BASE-T | Dropped | Needs Manchester coding, which the v1 coder does not have (`MAC-CLM-006` Note), and an external analogue front end. `PLAN.md`'s Focus removed it from the goal. |
 
 The limits a new protocol will meet: 32 words per sequencer (escapes: split across sequencers
 with IRQ handoff, or park-and-reload); 5-bit immediates; `JMP pin` reaches only the eight `uio`
-pins; 8 IRQ flags; the host link's bandwidth, about 150 k 32-bit words per second across all
-sequencers at 6 MHz (`fif.md`, "Observations"), which is why anything with a deadline under about
-10 us must run on chip.
+pins; 8 IRQ flags; one stuffer, one coder and one detector, shared by all sequencers; the host
+link's bandwidth, about 150 k 32-bit words per second across all sequencers at 6 MHz (`fif.md`,
+"Observations"), which is why anything with a deadline under about 10 us must run on chip.
 
 There is no FPGA demonstration. `PLAN.md`'s submission package planned a video of a Nexys Video
 board running a protocol written after the spec freeze, but no bitstream for that board is
@@ -338,24 +432,27 @@ in terms of the block's ports and exactly one check, an emet block or a prose Ac
 designer and a verifier work from the same requirement in separate runs, fenced from each other's
 files, so a mismatch points at an ambiguous spec and is fixed there (section 7).
 
-Counts, taken from this branch on 2026-12-31 (its `spec/`, `rtl/`, `test/` and `formal/` are
-`main`'s at e850c7e):
+Counts, taken on 2027-01-02 from `main` at fc3f7e8:
 
 | What | Count | How counted |
 |------|-------|-------------|
 | Requirements | 231 IDs, 1 withdrawn: `TOP` 27, `SEQ` 77, `HST` 31, `PMM` 12, `FIF` 24, `MAC` 51, `UTX` 9 | `### <ID>` headings in `spec/*.md` |
-| Live requirements cited by at least one check | 180 of 230 | IDs found in `test/` and `formal/` `.py`, `.v` and `.sby` files, `_` read as `-`, after removing comments (`#`, `//`, `/* */`); a mention in a comment is not a citation, one in a docstring or string is |
-| Not cited | 48 `MAC-*` (block not wired), `PMM-PAR-005`, `TOP-CLK-002` | the difference of the two lists. The `SEQ-MAC-*` IDs are checked on the Python reference model only (`test/test_seq_model.py`); their RTL and formal checks, and those of `MAC-RST-002`, `MAC-CLM-003` and `-004`, run only on a netlist with the MAC ports (`test/mac_ports.py`, #300), so they do not run on this build |
-| SymbiYosys jobs | 6: `seq`, `seq_ref`, `hst`, `fif`, `top`, `uart_tx` | `formal/*.sby`, all run by `make formal` |
-| Formal assertions / covers | 183 / 150 (`seq` 95/67, `seq_ref` 35/19, `fif` 21/27, `hst` 19/29, `uart_tx` 7/4, `top` 6/4) | non-comment lines with `assert (` / `cover (` in `formal/*_props.v`; a line inside a loop over the sequencers counts once. The `seq` and `seq_ref` counts include lines under `GOLEM_SEQ_MAC`, which are off on this build |
-| cocotb tests | 115 in 11 modules, 5 of them skipped on this build (4 in `test_seq_rtl.py`, 1 in `test_chip_mac.py`, all waiting for the MAC ports) | `@cocotb.test` decorator lines in `test/*.py` (a mention in a docstring is not counted) |
-| pytest tests | 113 reference model, 43 assembler and programs, 105 emet compiler | `def test_` functions in `test/test_seq_model.py`, `test/asm/test_*.py` and `formal/emet/test/`, before parametrisation |
-| Hardcaml expect tests (designer's) | 102 | `let%expect_test` in `rtl/test/*.ml` |
+| Live requirements cited by at least one check | 229 of 230 | IDs found in `test/` and `formal/` `.py`, `.v` and `.sby` files, `_` read as `-`, after removing comments (`#`, `//`, `/* */`); a mention in a comment is not a citation, one in a docstring or string is |
+| Not cited | `PMM-PAR-005` | the difference of the two lists. `PMM-PAR-005` is a rule on programs, checked by inspection as its Acceptance asks; it is named only in comments (`test/asm/__init__.py`, `test/test_top.py`, #377). The `SEQ-MAC-*` checks in RTL simulation and formal switch on where `src/golem.v` has the MAC ports (`test/mac_ports.py`), which it has since #299, so they run on this build |
+| SymbiYosys jobs | 6: `seq`, `seq_ref`, `hst`, `fif`, `top`, `uart_tx` | `formal/*.sby`, all run by `make formal`. None is for `golem_mac`, whose checks are prose Acceptance lines (`spec/mac.md`) |
+| Formal assertions / covers | 183 / 150 (`seq` 95/67, `seq_ref` 35/19, `fif` 21/27, `hst` 19/29, `uart_tx` 7/4, `top` 6/4) | non-comment lines with `assert (` / `cover (` in `formal/*_props.v`; a line inside a loop over the sequencers counts once. The `seq` and `seq_ref` counts include lines under `GOLEM_SEQ_MAC`, which are on in this build |
+| cocotb tests | 182 in 14 modules; on RTL 1 is skipped unless asked for (the full VGA frame, `VGA_FULL=1`), and at gate level also the NEC test at the real rate | `@cocotb.test` decorator lines in `test/*.py` (a mention in a docstring is not counted) |
+| pytest tests | 113 reference model, 79 assembler and programs, 105 emet compiler, 6 traceability generator | `def test_` functions in `test/test_seq_model.py`, `test/asm/test_*.py`, `formal/emet/test/` and `test/test_traceability.py`, before parametrisation. No `make` target runs the last file |
+| Hardcaml expect tests (designer's) | 117 | `let%expect_test` in `rtl/test/*.ml` |
 
 A citation is not proof that a check can fail when the requirement is broken. Since #292 the
 agents' rules say a test may cite a requirement only if it fails when that requirement is broken;
-designer PRs #223 and #266 were partly about making such checks falsifiable. The traceability
-matrix with mutation-kill scores that `PLAN.md` asks for is not built (section 8).
+designer PRs #223 and #266 were partly about making such checks falsifiable. Since #368 a
+generated traceability matrix, `test/traceability.md` (from `test/traceability.py`), maps each
+requirement to the properties and tests that cite it. Its mutation-kill column, which `PLAN.md`
+asks for, is filled for the sequencer array only (section 8); the other blocks read "not
+measured". The matrix counts a mention in a comment as a citation, so its "no named property
+or test" list differs from the count in the table above.
 
 ### emet, the property language
 
@@ -391,28 +488,32 @@ Between them, the two sequencer jobs prove most of `SEQ-*`. The header of `forma
 lists the clauses that job proves (among them the reset family, the stall cause of every edge
 and the closed list of `PC` writers) and says that `seq_ref.sby` proves the other `SEQ-*`
 requirements. Their checks of the MAC connection (`SEQ-MAC-001` to `-006` and `SEQ-IRQ-004`'s
-`irq_set`, #300) switch on only where `src/golem.v` has the MAC ports (`test/mac_ports.py`),
-which this build does not, so they do not run. Neither job checks structural claims about the
-elaborated graph (#231).
+`irq_set`, #300) switch on where `src/golem.v` has the MAC ports (`test/mac_ports.py`), which
+it has since #299, so they run in `make formal`. Neither job checks structural claims about the
+elaborated graph (#231). No formal job covers `golem_mac` itself (see "Simulation against
+reference models").
 
 The harnesses assume the reset anchor their spec states (`SEQ-RST-006`, `FIF-RST-003`,
 `UTX-RST-002`) and, for the host link, `HST-FRM-002`'s host obligations. `seq_ref` also
-assumes, for a sequencer that is executing, that no instruction reads MAC flag 7 (`claim_ref`,
-which has no port in this build; #301), and that no instruction reads a pin at the two edges
-after a clear edge, where the input synchronisers hold unconstrained values (`TOP-RST-006`;
-`formal/seq_ref.sby`, header).
+assumes that the MAC inputs other than `claim_ref` (MAC flag 7, left free) sit at their bypass
+values (`SEQ-MAC-001`), so it compares the sequencers with the units bypassed, and that no
+instruction reads a pin at the two edges after a clear edge, where the input synchronisers hold
+unconstrained values (`TOP-RST-006`; `formal/seq_ref.sby`, header).
 
 `formal/top.sby` adds netlist checks (`formal/top_netlist.py`), such as two flip-flops on each
 host-link input (`TOP-SYN-002`).
 
 ### Simulation against reference models
 
-`test/seq_model.py` (the executable model `SEQ-EXE-006` calls for), `test/hst_model.py` and
-`test/fif_model.py` are written from the spec alone, and the RTL is compared with them cycle by
-cycle: `test/test_seq_rtl.py` (every opcode, `JMP` condition and stall cause, `srst` and `clear`
-mid-instruction), `test_pmm_par_rtl.py`, `test_hst_rtl.py`, `test_fif_chip_rtl.py`.
-`test/asm/bench.py` runs the programs on the model with a tick divider; the I2C fast-mode timing
-check runs there at 12 cycles per tick (`test/asm/test_i2c.py`).
+`test/seq_model.py` (the executable model `SEQ-EXE-006` calls for), `test/hst_model.py`,
+`test/fif_model.py` and `test/mac_model.py` are written from the spec alone, and the RTL is
+compared with them cycle by cycle: `test/test_seq_rtl.py` (every opcode, `JMP` condition and
+stall cause, `srst` and `clear` mid-instruction, and the MAC connection), `test_pmm_par_rtl.py`,
+`test_hst_rtl.py`, `test_fif_chip_rtl.py`, and `test_mac_rtl.py` (#344: `golem_mac` at its own
+ports, every output compared every cycle, 57 tests) with `test_mac_crc32_rtl.py` for the
+`CRC_W` = 32 build. `test/asm/bench.py` runs the programs on the model with a tick divider, and
+on the sequencer and MAC models together for USB and NEC; the I2C fast-mode timing check runs
+there at 12 cycles per tick (`test/asm/test_i2c.py`).
 
 Two counterexamples against the RTL (issues #174 and #207) traced to sampling races in the test
 harness, not to the RTL, and were resolved in the harness (PR #185; issue #212) rather than by
@@ -424,10 +525,11 @@ RTL changes.
 `SCK` (4 clocks per level), loads each program, connects a far-end model with pull-ups on
 released `uio` pins, and fails if a program drives a pad it does not own. `test/test_top.py`
 checks the `TOP-*` requirements the same way and `test/test.py` checks reset values under
-random inputs. `test/test_chip_mac.py` (#300) is also in this bench; its one test is skipped
-until the MAC ports are wired. These are the default bench (`test/Makefile`), run on RTL for
-every PR and on the gate-level netlist (`GATES=yes`, IHP CMOS5L cell models) by the `gds`
-workflow on `main`.
+random inputs. `test/test_chip_mac.py` (#300: the host's `SRST` reaches the MAC units'
+per-sequencer state) and `test/test_chip_usb.py` are also in this bench, and run now that the
+chip has the MAC ports. These are the default bench (`test/Makefile`), run on RTL for every PR
+and on the gate-level netlist (`GATES=yes`, IHP CMOS5L cell models) by the `gds` workflow on
+`main`.
 
 ### CI gates
 
@@ -435,9 +537,10 @@ workflow on `main`.
 tests, generated Verilog matches the OCaml), `sim` (reference-model tests, emet output up to date,
 all cocotb and assembler tests) and `formal` (emet compiler tests, every SymbiYosys job).
 `gds.yaml` (on `main` and nightly, not a PR gate) hardens, runs the precheck and the gate-level
-tests. It takes hours on this die: in gds run 52604828586 the `gds` job alone took about 4 hours,
-`precheck` about 5 hours 10 minutes and the whole run about 9 hours. A PR also needs the
-reviewer's approval (section 7).
+tests. It takes hours on this die: in the MAC build's run 53215730759 the `gds` job took 3 hours
+33 minutes and `precheck` 1 hour 4 minutes; before the MAC, in run 52604828586, the `gds` job
+alone took about 4 hours, `precheck` about 5 hours 10 minutes and the whole run about 9 hours.
+A `gds` job is cancelled at 6 hours. A PR also needs the reviewer's approval (section 7).
 
 ## 7. How AI was used
 
@@ -445,10 +548,11 @@ Almost all of the repository was written by Claude agents running in GitHub Acti
 wrote `PLAN.md`, the agents' rules (`CLAUDE.md`, `agents/`) and the workflows in `.github/`,
 and made the decisions the specs record as the owner's (issue #9 for the host link, #10 for the
 instruction set, #11 for program memory, #12 for the FIFOs, #13 for the MAC units). On `main`,
-103 of the 114 commits since 2026-12-13 (first parent, to e850c7e) are by `claude[bot]` (squash
-merges, one per PR). This write-up was also drafted by an agent from the repository's own
-files. The owner, Eyal Rechef, read it before submission, in addition to the reviewer agent's
-review rounds on PR #328.
+121 of the 132 commits since 2026-12-13 (first parent, to fc3f7e8) are by `claude[bot]` (squash
+merges, one per PR); the other 11 are the owner's. This write-up was also drafted by an agent
+from the repository's own files. The owner, Eyal Rechef, read the write-up of PR #328, in
+addition to the reviewer agent's review rounds on that PR. This update adds the MAC units and the
+programs written since (USB, WS2812, 1-Wire, NEC, VGA).
 
 ### Roles and lanes
 
@@ -497,9 +601,12 @@ instructions meet a stricter review.
   and host link (#187) on 2026-12-24, FIFOs (#255) on 2026-12-25, MAC RTL (#284) and the assembler
   (#283) on 2026-12-26, chip wiring (#294), the three programs (#293) and their whole-chip tests
   (#295) on 2026-12-27.
-- Separate designer and verifier runs against one spec surfaced spec ambiguities as spec PRs; 33
-  of the commits on `main` are spec changes or spec clarification batches (by commit-subject
-  prefix).
+- The MAC units were wired on 2026-12-31 (#299, merged 07:16 UTC); the USB, WS2812, 1-Wire, NEC
+  and VGA programs, with their far-end models and whole-chip tests, merged the same day between
+  18:22 and 23:09 UTC in five PRs, each changing only `test/`.
+- Separate designer and verifier runs against one spec surfaced spec ambiguities as spec PRs; 38
+  of the first-parent commits on `main` are spec changes or spec clarification batches (subject
+  starting `spec:` or `Spec clarifications`).
 - Independent checks drove RTL fixes, for example `miso` held at 0 when `CSn` falls after a read
   (#262, `HST-RDL-002`).
 - The machinery became more robust through recorded failures: one reviewer signal per commit,
@@ -526,51 +633,79 @@ instructions meet a stricter review.
 - **The flagship verification idea is under-used.** emet carries one block, its proof job does not
   close (#164), and the chip blocks are checked with prose Acceptance lines, Python models, cocotb
   and hand-written SymbiYosys monitors.
+- **The MAC build did not fit the `gds` job at first.** Three runs failed before one passed
+  (section 8): one hit the 6-hour limit in detailed routing, one missed hold at the fast corner,
+  and one passed GDS and gate level but its precheck hit the 6-hour limit.
 - **Owner-only documents drift.** Agents cannot edit `README.md`, and its Status section
-  described the September gate build until this write-up's PR (#328) rewrote it.
+  described the September gate build until this write-up's PR (#328) rewrote it, and then
+  described the MAC units as not wired until this update.
 
 ## 8. Status and limitations
 
-This build, as of 2026-12-31 (`main` at e850c7e, #343):
+This build, as of 2027-01-02 (`main` at fc3f7e8):
 
-- **MAC units not wired.** `golem_mac` (tick generator, deadline timer, CRC, stuffer, NRZI
-  coder, SOP/EOP detector) is specified (`spec/mac.md`), has RTL and expect tests, and is
-  emitted into `src/golem.v`, but `tt_um_rechefe_golem` does not instantiate it. The top ties
-  `tick_en` to 1 and `mac_flags` and `mac_crc` to 0, and `maccfg` writes go nowhere
-  (`rtl/src/top.ml`). Wiring is issue #296; its checks are on `main` (#300) and switch on when
-  the netlist has the MAC ports.
-- **No tick generator, so every clock is a tick.** Programs run at their tick counts in clock
-  cycles: the UART program is 8 cycles per bit (6 Mbit/s at 48 MHz) and the SPI master 6 cycles
-  per bit (8 MHz SCK). Slower rates need the tick generator, or delays and counted loops that
-  spend instruction words. The whole-chip tests check protocol behaviour (framing, bit order,
-  handshakes, stretching, NAK), not real-world bus timing; I2C fast-mode timing is checked only on
-  the reference model at 12 cycles per tick.
-- **Not written on `main`:** PS/2, CAN and USB programs (section 5); a host SDK (the
-  cocotb `Chip` class in `test/test_programs.py` is the only host implementation).
-- **Deferred by `PLAN.md`'s Focus:** mutation-kill scores with `mcy` (Definition of done item 3;
-  issue #51) and the traceability matrix. `formal/emet/generated/traceability.md` exists for the
-  `UTX` block only and reads "not measured" for mutation kill.
-- **Uncited outside the MAC block:** `PMM-PAR-005` (a rule on programs) and `TOP-CLK-002`
-  (timing closure).
-- **No read-back** of `PC`, instruction memory or write-only registers, and no FIFO flush.
+- **MAC units wired.** `golem_mac` (tick divider, deadline timer, CRC, stuffer, NRZI coder,
+  SOP/EOP detector) is instantiated by `tt_um_rechefe_golem` since #299 and drives the
+  sequencers' `tick_en`, `mac_flags`, `mac_crc`, chain, trap and `irq_set` (`rtl/src/top.ml`).
+  The chip's CRC is 16 bits (`CRC_W` = 16); `golem_mac_crc32` is emitted for tests only (#346).
+  The checks that switch on with the MAC ports (`test/mac_ports.py`, #300) now run.
+- **Tick divider off by default.** Out of reset every clock is a tick (`MAC-RST-001`). UART,
+  SPI, I2C, SWD, JTAG, WS2812 and VGA are tested that way: the UART program is 8 cycles per bit
+  (6 Mbit/s at 48 MHz) and the SPI master 6 cycles per bit (8 MHz SCK). 1-Wire, NEC and USB set
+  the divider. The whole-chip tests of UART, SPI and I2C check protocol behaviour (framing, bit
+  order, handshakes, stretching, NAK), not real-world bus timing, and set no divider; I2C
+  fast-mode timing is checked only on the reference model at 12 cycles per tick.
+- **Not written on `main`:** PS/2 and CAN programs (section 5); the host side of USB
+  (enumeration, IN transactions); a host SDK (the cocotb `Chip` class in
+  `test/test_programs.py` is the only host implementation).
+- **Mutation kill measured on one block.** An `mcy` run on `golem_seq_array` (#379, merged
+  2027-01-02) made 49 mutants: 31 killed by `test/test_seq_rtl.py`, 13 by the `seq_ref` proof
+  and 5 proven equivalent, so 44 of 44 non-equivalent mutants were killed. The sample is small:
+  #379 puts the one-sided 95% lower bound near 93%, under the 95% in `PLAN.md`'s Definition of
+  done item 3. The score is one block-level figure recorded against every live `SEQ-*` ID, the
+  run is not part of `make ci`, and the other blocks are not measured (issue #51). No `make`
+  target or CI job checks that the matrix is current; it was current at e681587 (`python3
+  test/traceability.py --check`).
+- **Checked by inspection only:** `PMM-PAR-005` (a rule on programs), named in comments.
+- **No read-back** of `PC`, instruction memory or write-only registers (the MAC configuration
+  region included), and no FIFO flush.
 - **Clock:** 48 MHz (`src/config.json`, `TOP-CLK-002`).
 
-At 48 MHz (20.833 ns) on the 8x4 die, setup is met at all three corners, slow (1.08 V, 125 °C),
-typical (1.20 V, 25 °C) and fast (1.32 V, -40 °C), in gds run 52784721474 (2026-12-30/31). That
-run hardened #330's configuration (wire RC values and a repair step after global routing, in
-`src/config.json` only), which is now on `main` as 9d5dddf. Its signoff setup slacks, read from
-that run's STA summary on #329, are +0.58 ns slow, +8.04 ns typical and +12.40 ns fast, and
-hold is met at all three (worst +0.08 ns, fast). The slow-corner margin is small, so RTL that
-grows the core, such as the MAC wiring, can use it up. The final layout is at 51.7% utilisation
-with 45,849 standard cells, and the flow still reports 13 max-slew violations at the slow
-corner, as warnings. Its gate-level tests and precheck passed. Before #330, run 52604828586 met
-setup at typical and fast and missed it at the slow corner: `spec/top.md` (`TOP-CLK-002`, from
-that run's STA reports) gives a worst setup slack of -8.07 ns there, against +2.91 ns at
-typical and +9.03 ns at fast, and the discussion on #329 traces the failing paths: reg-to-reg,
-from the sequencer PCs through the program-memory read mux. Earlier, a 40 MHz experiment (run
-52368009639) also missed setup at the slow corner, and on the 6x4 die the chip missed setup at
-typical and slow and the job failed (run 52267922940). The competition requires 8x4; this
-failure is why the change was made then (#307).
+**The MAC build.** At 48 MHz (20.833 ns) on the 8x4 die, gds run 53215730759 on 72e1145
+(2027-01-01/02) hardened the chip with the MAC units. Its `src/`, `rtl/` and `info.yaml` are the
+same as `main`'s at fc3f7e8. The `gds` job passed in 3 hours 33 minutes. The flow reported no
+setup violations and no hold violations at any of the three corners, slow (1.08 V, 125 °C),
+typical (1.20 V, 25 °C) and fast (1.32 V, -40 °C), and max-slew warnings at the slow corner
+only. Global placement starts at 55.0% utilisation, against 46.4% before the MAC. `gl_test`
+passed (the whole-chip bench on the netlist, with the two tests named in section 1 skipped), and
+`precheck` passed in 1 hour 4 minutes. This write-up does not give slack figures for the MAC
+build.
+
+Three changes to `src/config.json` made it pass, each job inside 6 hours: #354 runs OpenROAD on
+the runner's 4 threads (it had routed on one) and drops the clock nets' non-default routing
+rule; #366 derates global-routing capacity less (10% instead of 30%, after about 1200
+overflows) and widens the post-global-routing hold margin from 0.05 to 0.1 ns; and #376 makes
+Magic, not KLayout, write the submitted GDS, because KLayout's GDS made every via a cell
+instance and the precheck's single-threaded DRC connectivity extraction then ran for over 6
+hours. The earlier MAC attempts: run 52926314909 hit the 6-hour limit in detailed routing, run
+53011278387 failed hold at the fast corner (with setup warnings at the slow corner and max-cap
+warnings at all three, which #366's routing change addressed), and run 53109096296 passed GDS
+and gate level but its precheck hit the 6-hour limit.
+
+**Before the MAC (history).** Pre-MAC, gds run 52784721474 (2026-12-30/31) met setup at all
+three corners with #330's configuration (wire RC values and a repair step after global
+routing, in `src/config.json` only; on `main` as 9d5dddf). Its pre-MAC signoff setup slacks,
+read from that run's STA summary on #329, were +0.58 ns slow, +8.04 ns typical and +12.40 ns
+fast, and hold was met at all three (worst +0.08 ns, fast); the final layout was at 51.7%
+utilisation with 45,849 standard cells, with 13 max-slew violations at the slow corner as
+warnings. Before #330, run 52604828586 met setup at typical and fast and missed it at the
+slow corner: `spec/top.md` (`TOP-CLK-002`, from that run's STA reports) gives a worst setup
+slack of -8.07 ns there, against +2.91 ns at typical and +9.03 ns at fast, and the discussion
+on #329 traces the failing paths: reg-to-reg, from the sequencer PCs through the
+program-memory read mux. Earlier, a 40 MHz experiment (run 52368009639) also missed setup at
+the slow corner, and on the 6x4 die the chip missed setup at typical and slow and the job
+failed (run 52267922940). The competition requires 8x4; this failure is why the change was
+made then (#307).
 
 ## 9. Repository map
 
@@ -583,10 +718,11 @@ failure is why the change was made then (#307).
 | `rtl/src/*.ml`, `rtl/bin/`, `rtl/test/` | Hardcaml source (`top.ml` shows what is wired), generator, expect tests |
 | `src/golem.v`, `src/config.json`, `info.yaml` | Generated Verilog (never hand-edited); flow config and metadata |
 | `docs/info.md` | Datasheet page: pins and a first test |
-| `test/asm/` | Assembler, UART/SPI/I2C/SWD/JTAG programs with far-end models, model bench and tests |
-| `test/test_programs.py`, `test_top.py`, `test.py` | Whole-chip tests (RTL and gate level) |
+| `test/asm/` | Assembler, UART/SPI/I2C/SWD/JTAG/USB/WS2812/1-Wire/NEC/VGA programs with far-end models, model bench and tests |
+| `test/test_programs.py`, `test_chip_usb.py`, `test_chip_mac.py`, `test_top.py`, `test.py` | Whole-chip tests (RTL and gate level) |
 | `test/test_*_rtl.py`, `test/Makefile.*`, `test/tb_*.v` | Block-level cocotb tests |
-| `test/seq_model.py`, `hst_model.py`, `fif_model.py` | Python reference models |
+| `test/seq_model.py`, `hst_model.py`, `fif_model.py`, `mac_model.py` | Python reference models |
+| `test/traceability.md`, `test/traceability.py` | Generated traceability matrix and its generator |
 | `formal/*.sby`, `formal/*_props.v`, `formal/top_netlist.py` | SymbiYosys jobs and monitors |
 | `formal/emet/` | emet compiler, its tests and its generated monitors |
 | `CLAUDE.md`, `agents/` | Agent rules, role files, and `agents/README.md` on the dispatch machinery |
