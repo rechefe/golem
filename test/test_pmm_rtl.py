@@ -24,7 +24,8 @@ Two conventions these tests share, both consequences of driving this module alon
 - The tests in this module **share one memory**: cocotb runs them against a single
   elaboration, `clear` writes no word (`PMM-RST-001`) and the module has no other reset, so
   whatever an earlier test wrote is still there. Each test below therefore writes every word
-  it reads before reading it, rather than assuming a blank memory.
+  it reads before reading it, rather than assuming a blank memory. Those write edges are
+  `PMM-RST-002`'s anchor.
 """
 
 from __future__ import annotations

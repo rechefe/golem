@@ -9,7 +9,9 @@
    Neither module is yet instantiated together by `tt_um_rechefe_golem`, so this wrapper
    instantiates both directly, by module name, the way `test/tb_seq_rst001.v` instantiates
    `golem_seq_array` alone. Only each module's own ports are driven or read (never internals),
-   per this role's lane (agents/verifier.md: "In src/golem.v read only module headers"). */
+   per this role's lane (agents/verifier.md: "In src/golem.v read only module headers"). The memory
+   is not initialised here: test_pmm_par_rtl.py anchors it with write edges before a sequencer
+   runs (PMM-RST-002). */
 module tb_pmm_seq ();
 
   initial begin

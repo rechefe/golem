@@ -144,6 +144,53 @@ async def test_top_pin_003_rst_004_attn_is_uo_out_0_alone(dut):
         assert (uio_out, uio_oe, uo & ~(1 << 3 | 1)) == (0, 0, 0)
 
 
+# PMM-PAR-005: the park-and-reload below parks at word 1 of PHASE_1 and swaps there. No protocol
+# runs, so no deadline window is open.
+PHASE_1 = assemble("""
+    irq set 0
+    done: jmp done
+    """)
+PHASE_2 = assemble("""
+    irq set 0
+    irq set 1
+    done: jmp done
+    """)
+
+
+@cocotb.test()
+async def test_pmm_par_001_irq_raises_attn_and_host_parks(dut):
+    """PMM-PAR-001: a phase ending in `irq set 0` and a self-`jmp` raises ATTN through IRQSET, the
+    host reads IRQ, clears RUN[s] and reads `parked` in SSTAT<s>. The parked word is then rewritten
+    to `irq set 1`, which raises nothing until RUN[s] rises: the parked sequencer applies nothing
+    (SEQ-EXE-005).
+
+    The Acceptance's last clause is read off hst.md's register map, not off a trace: the addresses
+    that return state are ID, SSTAT, SLVL, RUN, SRST, IRQ, ATTN_CAUSE, ATTN_MASK, SERR, PMEM_PTR
+    (the load pointer, not PC) and RXD (words a program pushed). PMEM_DATA is write-only. None
+    returns PC or a word of instruction memory.
+
+    PMM-RST-002: every word the sequencer reads is loaded over the link before RUN rises."""
+    s = 2
+    chip, _ = await bench(dut, {s: PHASE_1})
+    await chip.write(ATTN_MASK, 0x08)  # bit 3, IRQSET
+    await chip.idle(10)
+    assert not chip.uo & 1, "ATTN high before the program ran"
+    assert await chip.read1(IRQ) == 0
+    await chip.write(RUN, 1 << s)
+    await chip.run_until(lambda: chip.uo & 1, limit=100)
+    assert await chip.read1(IRQ) == 0x01
+    assert not await chip.read1(SSTAT + 2 * s) & 1, "parked while RUN is set"
+
+    await chip.write(RUN, 0)
+    assert await chip.read1(SSTAT + 2 * s) & 1, "not parked"
+    addr, data = PHASE_2.load_bursts(s)[1]  # PMEM_PTR and the words
+    await chip.write(addr, *data)
+    await chip.idle(100)
+    assert await chip.read1(IRQ) == 0x01, "a parked sequencer applied the rewritten word"
+    await chip.write(RUN, 1 << s)  # the rewritten word does raise its flag once it is applied
+    assert await chip.read1(IRQ) == 0x03
+
+
 # ---------------------------------------------------------------------------------------------
 # The pin array
 

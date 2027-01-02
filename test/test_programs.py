@@ -151,7 +151,7 @@ async def start(dut, far, programs, *, uio_used=0, uo_used=0):
     chip.far, chip.uio_used, chip.uo_used = far, uio_used, uo_used
     await chip.cycle()
     assert await chip.read1(ID) == 0x47
-    for s, program in programs.items():
+    for s, program in programs.items():  # PMM-RST-002: loaded over the link before RUN rises
         for addr, data in program.load_bursts(s):
             await chip.write(addr, *data)
     return chip
