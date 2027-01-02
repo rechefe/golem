@@ -281,7 +281,7 @@ CRC16; sequencer 1 transmits the handshake and owns a deadline timer, so a packe
 stored in time gets no answer (`MAC-TMR-*`). The whole-chip test checks that a good data packet
 is ACKed and read back whole, that a bad CRC16 gets no answer and raises a flag, that a packet
 with stuffed bits is ACKed, that a packet the RX FIFO cannot take is not ACKed (#367), and that
-a NAK the host queues replaces the ACK. The answer starts 2.62 bit times after the EOP on the
+a NAK the host queues replaces the ACK. The answer starts 2.88 bit times after the EOP on the
 whole chip, inside USB 2.0's window of 2 to 7.5. Limits: the host queues one expected token,
 read once from the TX FIFO, and the CRC5 is checked by an exact match of the whole token, so
 the device answers one address, endpoint and PID; there are no IN transactions; the data PID is
@@ -312,7 +312,8 @@ whole chip, with the dividers and the far end's timing scaled down: two frames o
 repeat code and a bad inverted byte in. A second test, on RTL only, runs the real rate: a 9 ms
 leader of 38 kHz carrier and a received repeat code. Limits: the receiver checks only the
 command's inverse (the address pair does not fit in the 32 words and is the host's to check);
-a frame cut short is not timed out; the input must be a `uio` pin (`SEQ-JMP-004`); the
+a frame cut short is not timed out, so the next frame is lost and, for cuts after 14 to 18
+bits, a wrong word can be pushed with no flag (`test/asm/nec.py`); the input must be a `uio` pin (`SEQ-JMP-004`); the
 transmitter sends no repeat codes.
 
 **VGA 640x480** (`test/asm/vga.py`, #363): four sequencers. Sequencer 0 times the line and
@@ -682,7 +683,8 @@ overflows) and widens the post-global-routing hold margin from 0.05 to 0.1 ns; a
 Magic, not KLayout, write the submitted GDS, because KLayout's GDS made every via a cell
 instance and the precheck's single-threaded DRC connectivity extraction then ran for over 6
 hours. The earlier MAC attempts: run 52926314909 hit the 6-hour limit in detailed routing,
-run 53011278387 failed hold at the fast corner, and run 53109096296 passed GDS and gate level
+run 53011278387 failed hold at the fast corner (with setup warnings at the slow corner and
+max-cap warnings at all three, which #366's routing change addressed), and run 53109096296 passed GDS and gate level
 but its precheck hit the 6-hour limit.
 
 **Before the MAC (history).** Pre-MAC, gds run 52784721474 (2026-12-30/31) met setup at all
